@@ -56,7 +56,8 @@
       if (V <= 0) return 0;
       if (V >= T.Vmax) return T.H;
       let lo = 0, hi = 2 * T.R;
-      while (hi - lo > 1e-12) { const mid = (lo + hi) / 2; if (cylVolume(T.R, T.L, mid) < V) lo = mid; else hi = mid; }
+      // (or to the precision of the numbers for a tank kilometres wide, where 10⁻¹² m is out of reach: a hang before)
+      for (let k = 0; k < 200 && hi - lo > Math.max(1e-12, 4e-16 * hi); k++) { const mid = (lo + hi) / 2; if (cylVolume(T.R, T.L, mid) < V) lo = mid; else hi = mid; }
       return (lo + hi) / 2;
     }
     if (!T.hs) return V / T.A;

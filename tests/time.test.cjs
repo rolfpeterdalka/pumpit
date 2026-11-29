@@ -760,6 +760,10 @@ console.log('\nHorizontal cylinder (F2)');
   check('full: π·R²·L, half full at h = R', near(T.Vmax, Math.PI * 5, 1e-12) && near(TM.tanks.volumeOf(T, 1), Math.PI * 2.5, 1e-12) && near(TM.tanks.levelOf(T, Math.PI * 2.5), 1, 1e-11));
   const hs = [0.1, 0.5, 1.3, 1.9];
   check('the level from the volume (bisection to 1e-12 m)', hs.every((h) => near(TM.tanks.levelOf(T, TM.tanks.volumeOf(T, h)), h, 2e-12)));
+  // a tank 10 km wide (10000 typed in m instead of mm): 1e-12 m is below the precision of its levels
+  const W = TM.tanks.prepare({ id: 1, type: 'reservoir', elevation: q(0, 'm'), liquidElev: q(0, 'm'), tank: { model: 'open', bottom: q(0, 'm'), shape: 'horizontalCylinder', diameter: q(10000, 'm'), length: q(5, 'm') } },
+    { pipes: [], junctions: [] }, (x, c) => U.toSI(x.value, x.unit, c));
+  check('a tank 10 km wide: the level of a nearly full tank comes back (was a tab that hung)', Math.abs(TM.tanks.levelOf(W, TM.tanks.volumeOf(W, 9000)) - 9000) < 1e-6);
   // filled from below at 0.1 m³/s: 1 m³ every 10 s
   const m = base();
   junction(m, 'flow', 1, { elevation: q(0, 'm'), Q: q(0.1, 'm³/s'), dir: 'in' });

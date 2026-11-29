@@ -966,5 +966,16 @@ console.log('\nThe drawing of junctions with a stray coordinate');
     new Set(js.map((j) => j.x + ',' + j.y)).size === 5 && js.every((j) => j.x < 1000 && j.y < 1000) && notes.includes('layout'), js.map((j) => j.x + ',' + j.y).join(' '));
 }
 
+console.log('\nA count of an .imp record far beyond the record');
+{
+  const I = PumpIt.importItems;
+  const items = I.parse('a, L:xs, T:tb, b');
+  const t0 = Date.now();
+  const w = I.walk(['1', '1000000000', '7', '8', 'k', '1000000', '1000000', 's'], 0, items, 0);
+  const r = I.reader(['1', '1000000000', '7', '8'], w, 0);
+  ok('the walk and its list stay small and quick (was a tab that hung on 1e9 elements)',
+    Date.now() - t0 < 1000 && r.list('xs').length < 100 && r.list('xs')[0] === '7' && w.by.tb.n * (1 + w.by.tb.nY) < 10000, String(r.list('xs').length));
+}
+
 console.log(`\n${passed} checks passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -62,18 +62,22 @@
   const schemaOf = (type) => PARSED[type] || null;
 
   // a count: its absolute value (−n and −0 keep the size of the parent, whose items the child then holds); an empty one
-  // is that of the parent (I-09)
-  function count(v, parN) {
+  // is that of the parent (I-09). A count is never more than the fields left in the record (room), or the count of the
+  // parent: one beyond them (1e9 in a broken file) would hang the tab building its lists
+  // (with some slack, for a record whose writer left out the empty fields at its end)
+  const SLACK = 64;
+  function count(v, parN, room) {
     const s = str(v);
-    if (s === '') return parN || 0;
     const n = Number(s);
-    return Number.isInteger(n) ? Math.abs(n) : parN || 0;
+    const c = s === '' ? parN || 0 : Number.isInteger(n) ? Math.abs(n) : parN || 0;
+    return Math.min(c, Math.max(parN || 0, Math.floor(Math.max(0, room)) + SLACK));
   }
 
   // the walk of a block of record f from place p: { items: [{ name, kind, at, size, n, nY, cfgs }], by: { name → item },
   // start, end }. np: the pipes of the junction; par: the walk of the parent record, for a child scenario
   function walk(f, p, items, np, par) {
     const out = { items: [], by: {}, start: p };
+    const L = f.length;
     let pos = p;
     items.forEach((it, k) => {
       const pi = par && par.items[k];
@@ -81,14 +85,14 @@
       if (it.kind === 'field' || it.kind === 'skip') x.size = 1;
       else if (it.kind === 'event') x.size = 8;
       else if (it.kind === 'perPipe') { x.w = it.w; x.size = it.w * np; }
-      else if (it.kind === 'list' || it.kind === 'group') { x.w = it.w || 1; x.n = count(f[pos], pi && pi.n); x.size = 1 + x.n * x.w; }
+      else if (it.kind === 'list' || it.kind === 'group') { x.w = it.w || 1; x.n = count(f[pos], pi && pi.n, (L - pos - 1) / x.w); x.size = 1 + x.n * x.w; }
       else if (it.kind === 'table') {
-        x.nY = count(f[pos + 1], pi && pi.nY);
-        x.n = count(f[pos + 2], pi && pi.n);
+        x.nY = count(f[pos + 1], pi && pi.nY, L - pos - 4);
+        x.n = count(f[pos + 2], pi && pi.n, (L - pos - 4 - x.nY) / (1 + x.nY));
         x.size = 4 + x.nY + x.n * (1 + x.nY);
       } else if (it.kind === 'cfg') {
         const c = out.by[it.count];
-        x.n = c ? count(f[c.at], pi && pi.n) : 0;
+        x.n = c ? count(f[c.at], pi && pi.n, L - pos) : 0;
         x.cfgs = [];
         let qp = pos;
         for (let i = 0; i < x.n; i++) { const w = walk(f, qp, CFG_ITEMS, np, pi && pi.cfgs && pi.cfgs[i]); x.cfgs.push(w); qp = w.end; }
