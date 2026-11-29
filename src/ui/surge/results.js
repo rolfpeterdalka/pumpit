@@ -17,7 +17,7 @@
   // the unit categories of the series of the junctions (the protection devices add theirs: the level of a tank, the gas of
   // a vessel, the relief of a valve, the air of an air valve)
   const FIELD_CAT = {
-    P: 'pressure', P1: 'pressure', P2: 'pressure', net: 'massFlow', m: 'massFlow', s: 'percent', dH: 'head', T: 'torque', V: 'volume',
+    P: 'pressure', Ps: 'pressure', P1: 'pressure', P2: 'pressure', net: 'massFlow', m: 'massFlow', s: 'percent', dH: 'head', T: 'torque', V: 'volume',
     level: 'length', mt: 'massFlow', Pg: 'pressure', Vg: 'volume', mr: 'massFlow', x: 'percent', Va: 'volume', ma: 'mass', mair: 'massFlow',
     // the dynamic check valves of phase G3: the angle of a swinging disc and the torque on it, the travel of a sliding disc
     // and the force on it

@@ -12,17 +12,18 @@
 
   // What a conversion of the field of objKey may need, as the core reads the same quantities: the ambient pressure
   // of the scenario; for a liquid its density; for a gas the normal density and, for a volume at the conditions of
-  // the point, the density at the junction from the results of the current scenario. The core reads the ambient
+  // the point, the density at the junction from the steady results of the scenario (the value stored is the one the steady state
+  // reads, not the one of the time of the cursor: review of f309c58, item 4). The core reads the ambient
   // pressure itself, typed as a gauge pressure, against the standard atmosphere (U.PATM): its own field converts
-  // against that fixed reference, never against itself.
+  // against that fixed reference, never against itself. eff, res: of another scenario (its effective model and results).
   const isPatm = (objKey, path) => objKey === 'sys' && path === 'patm';
-  function context(objKey, path) {
-    const eff = app.eff(), sys = eff.system, ctx = {};
+  const steadyOk = () => { const r = app.steadyResults ? app.steadyResults() : app.currentResults(); return r && r.ok ? r : null; };
+  function context(objKey, path, eff = app.eff(), res = steadyOk()) {
+    const sys = eff.system, ctx = {};
     if (isPatm(objKey, path)) ctx.patm = U.PATM;
     else try { ctx.patm = U.toSI(sys.patm.value, sys.patm.unit, 'pressure'); } catch (e) { /* no ambient pressure */ }
     if (M.isCompressible(eff)) {
       try { ctx.rhoN = PumpIt.fluids.normalDensity(PumpIt.fluids.evaluateGas(sys).MW); } catch (e) { /* incomplete gas */ }
-      const res = app.okResults();
       const jr = res && objKey.startsWith('j:') ? res.junctions[objKey.slice(2)] : null;
       if (jr && jr.rho > 0) ctx.rho = jr.rho;
     } else {
@@ -88,7 +89,7 @@
           onClick: () => {
             if (result === null) return false;
             // 12 significant digits drop the noise of the binary arithmetic (15 m → 15000.000000000002 mm)
-            app.setVal(objKey, path, { value: Number(result.toPrecision(12)), unit: sel.value });
+            convertKeeping(objKey, path, cat, { value: Number(result.toPrecision(12)), unit: sel.value });
           },
         },
       ],
@@ -96,5 +97,33 @@
     update();
   }
 
-  PumpIt.ui.valueConvert = { open, context, reason };
+  // The pair written in the current scenario, while every descendant keeps the quantity it had: a conversion that needs
+  // the ambient pressure or the density (0 kgf/cm²(g) → 101.325 kPa(a)) gives another quantity in a child with another
+  // ambient pressure, which then keeps its pair (item 14 of the review of f309c58). One undo step.
+  function convertKeeping(objKey, path, cat, pair) {
+    const m = app.model, sid = m.scenarios.current, was = app.getVal(objKey, path);
+    const free = !was || U.convertNeeds(was.unit, pair.unit, cat, {}) === null;
+    const desc = free ? [] : M.descendants(m, sid);
+    const si = (id, q) => {
+      try {
+        const eff = M.effective(m, id), r = app.results && app.results[id];
+        const v = U.toSI(q.value, q.unit, cat, context(objKey, path, eff, r && r.ok ? r : null).ctx);
+        return Number.isFinite(v) ? v : NaN;
+      } catch (e) { return NaN; }
+    };
+    const before = desc.map((id) => { const q = M.effValue(m, id, objKey, path); return { q, v: q ? si(id, q) : NaN }; });
+    app.setVal(objKey, path, pair);
+    let kept = false;
+    desc.forEach((id, n) => {
+      const b = before[n], q = M.effValue(m, id, objKey, path);
+      if (!b.q || M.deepEqual(q, b.q)) return;
+      const v = q ? si(id, q) : NaN;
+      if (Number.isFinite(b.v) && Number.isFinite(v) && Math.abs(v - b.v) <= 1e-9 * Math.max(1, Math.abs(b.v))) return;
+      M.setField(m, id, objKey, path, b.q);
+      kept = true;
+    });
+    if (kept) app.changed();
+  }
+
+  PumpIt.ui.valueConvert = { open, context, reason, convertKeeping };
 })(window);

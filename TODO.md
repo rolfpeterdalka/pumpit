@@ -31,3 +31,8 @@
 ## Calculation (from the review of 319654f)
 
 - [ ] Pump: an efficiency curve that cannot be fitted (for example, its points at one flow) stops the whole calculation. Leave the efficiency and the shaft power unknown with a warning, as the NPSH required curve does now; in the compressible mode the compressor needs a fallback for its discharge temperature.
+
+## Interface (from the review of f309c58)
+
+- [ ] Header: show that a number is being edited. While a field shows a number not yet confirmed (typed, the focus still in it), the indicator says "Calculated" and the results are those of the value before (1 kgf/cm²(g) typed in the surface pressure of J1 of the gravity example: still 74.6622 m³/h, 86.7312 m³/h once confirmed). Mark the pending edit while the text differs from the stored value, and go back to "Calculated" with the new result once it is confirmed.
+- [x] Results over time: the times of the extremes and of the log tell fractions of a second apart (a run of 0.2 s had both extremes at 00:00:00).

@@ -52,14 +52,24 @@
     return col.c ? F.conv(v, col.c, col.u, ctx) : v;
   }
 
-  function cellValue(col, r, ctx, table) {
+  // The decimals of a fixed-format column (the classic ones of the pipe table) for its rows: those of its format, more
+  // when its smallest value other than zero would show fewer than two significant digits (15.22 m³/h in m³/s is
+  // 0.0042, not 0.00: review of f309c58, item 2). The screen and the Excel file show the same decimals.
+  function decimalsOf(col, rows, ctx) {
+    const base = (col.x.split('.')[1] || '').length;
+    let small = Infinity;
+    for (const r of rows) { const x = Math.abs(number(col, r, ctx)); if (Number.isFinite(x) && x > 0 && x < small) small = x; }
+    if (!Number.isFinite(small)) return base;
+    return Math.min(10, Math.max(base, 1 - Math.floor(Math.log10(small))));
+  }
+  // d: the decimals of a fixed-format column (decimalsOf), those of its format when not given
+  function cellValue(col, r, ctx, table, d) {
     if (col.t === 'id') return (table === 'pipes' ? 'P' : 'J') + r.id;
     if (col.t === 'txt') return Cat.value(col, r, ctx) ?? '';
     const x = number(col, r, ctx);
-    // fixed-format columns (the classic ones of the pipe table) show the same decimals as the Excel file
-    if (col.x && Number.isFinite(x)) return F.fixed(x, (col.x.split('.')[1] || '').length);
+    if (col.x && Number.isFinite(x)) return F.fixed(x, d ?? (col.x.split('.')[1] || '').length);
     return Number.isNaN(x) ? '—' : F.fmt(x, 5);
   }
 
-  PumpIt.ui.resultColumns = { level, colsFor, isGas, regimeOf, colLabel, unitSelect, rowsFor, ctxOf, number, cellValue };
+  PumpIt.ui.resultColumns = { level, colsFor, isGas, regimeOf, colLabel, unitSelect, rowsFor, ctxOf, number, cellValue, decimalsOf };
 })(typeof window !== 'undefined' ? window : globalThis);

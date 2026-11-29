@@ -1611,5 +1611,52 @@ console.log('\nVelocity of a gas junction at the end of its inlet pipe (review o
   }
 }
 
+// Review of f309c58, items 8 and 15: times that differ only by rounding are the same time, and a row superseded at its
+// own time is never the value in use
+console.log('\nReview of f309c58: times in other units, and two rows at the same time');
+{
+  const grav = () => PumpIt.examples.get('gravity').build();
+  const J1 = (m) => m.junctions.find((j) => j.id === 1);
+  const Q1 = (r) => [...r.series.pipes[1].Q].map((x) => +(x * 3600).toFixed(4));
+  // a step at 7.8 s, given in s and in min (0.13 min is 7.800000000000001 s)
+  const stepAt = (t2, tU, stepU) => {
+    const m = grav();
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(31.2, 's'), step: stepU === 'min' ? q(0.13, 'min') : q(7.8, 's') });
+    J1(m).time = timeData('level', 'time', [], [table([0, t2], [50, 65], tU, 'm')], { interp: 'step' });
+    return Q1(simulate(m));
+  };
+  const ref = stepAt(7.8, 's', 's');
+  check('a step at 7.8 s enters at 7.8 s', ref[1] === 92.1734 && ref[0] === 74.6622, ref.join(' · '));
+  check('the same step at 0.13 min: the same series', JSON.stringify(stepAt(0.13, 'min', 's')) === JSON.stringify(ref));
+  check('a step of 0.13 min and the point at 7.8 s: the same series', JSON.stringify(stepAt(7.8, 's', 'min')) === JSON.stringify(ref));
+  // steps of 0.7 s and a point at 2.1 s (3 × 0.7 is 2.0999999999999996)
+  {
+    const m = grav();
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(4.2, 's'), step: q(0.7, 's') });
+    J1(m).time = timeData('level', 'time', [], [table([0, 2.1], [50, 65], 's', 'm')], { interp: 'step' });
+    const s = Q1(simulate(m));
+    check('steps of 0.7 s: the point at 2.1 s enters at the third step', s[2] === 74.6622 && s[3] === 92.1734, s.join(' · '));
+  }
+  // a condition time ≥ 0.13 min with steps of 7.8 s fires at 7.8 s
+  for (const [v, u] of [[7.8, 's'], [0.13, 'min']]) {
+    const m = grav();
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(31.2, 's'), step: q(7.8, 's') });
+    J1(m).time = timeData('level', 'single', [{ q: 'time', op: '>=', value: q(v, u) }], [table([0, 1], [65, 65], 's', 'm')], { interp: 'step' });
+    const r = simulate(m);
+    check(`the condition time ≥ ${v} ${u} holds at 7.8 s`, r.events.some((e) => e.kind === 'event' && Math.abs(e.t - 7.8) < 1e-9) && !r.events.some((e) => e.kind === 'event' && e.t > 8));
+  }
+  // resume from the value in use: (0, 65), (10, 50), (10, 80), (20, 50) m is the same function as without (10, 50)
+  const resume = (rows) => {
+    const m = grav();
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(8, 's'), step: q(2, 's') });
+    J1(m).time = timeData('level', 'single', [{ q: 'time', op: '>=', value: q(2, 's') }], [table(rows.map((x) => x[0]), rows.map((x) => x[1]), 's', 'm')], { interp: 'step', resume: 'current' });
+    const r = simulate(m);
+    return { Q: Q1(r), tau: events(r, 'core.time.log.table.resumed').map((e) => e.params.tau) };
+  };
+  const a = resume([[0, 65], [10, 50], [10, 80], [20, 50]]), b = resume([[0, 65], [10, 80], [20, 50]]);
+  check('resume from the value in use skips a row superseded at its own time: τ* = 20 s in both tables', a.tau.length === 1 && near(a.tau[0], 20, 1e-9) && near(b.tau[0], 20, 1e-9), a.tau.join(',') + ' / ' + b.tau.join(','));
+  check('... and the same series, without a jump', JSON.stringify(a.Q) === JSON.stringify(b.Q) && a.Q.every((x) => x === 74.6622), a.Q.join(' · '));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

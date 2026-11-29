@@ -3,15 +3,18 @@
 (function (root) {
   const PumpIt = root.PumpIt;
 
-  // least squares, order 0..4, with x scaled to keep the normal matrix well conditioned
-  function polyfit(x, y, order) {
+  // least squares, order 0..4, in t = (x − x0) / s with x0 and s the centre and half width of the points: t runs from
+  // −1 to 1, which keeps the normal matrix well conditioned however far the points are from zero (points from 100 to
+  // 100.8, fitted in x itself, lose their digits to the powers of 100). { c, x0, s }: the coefficients in t.
+  function fitScaled(x, y, order) {
     const n = x.length;
     const ord = Math.max(0, Math.min(order, n - 1, 4));
-    const xs = Math.max(...x.map(Math.abs)) || 1;
+    const lo = Math.min(...x), hi = Math.max(...x);
+    const x0 = (lo + hi) / 2, s = (hi - lo) / 2 || 1;
     const m = ord + 1;
     const A = Array.from({ length: m }, () => new Float64Array(m + 1));
     for (let k = 0; k < n; k++) {
-      const t = x[k] / xs;
+      const t = (x[k] - x0) / s;
       const pw = [1];
       for (let i = 1; i <= 2 * ord; i++) pw[i] = pw[i - 1] * t;
       for (let i = 0; i < m; i++) {
@@ -19,9 +22,24 @@
         A[i][m] += pw[i] * y[k];
       }
     }
-    const c = gaussSmall(A, m);
-    // back to unscaled x: a_i = c_i / xs^i
-    return c.map((ci, i) => ci / xs ** i);
+    return { c: gaussSmall(A, m), x0, s };
+  }
+  // the coefficients in x of a polynomial in t = (x − x0) / s (exact in theory; far from zero, digits cancel)
+  function expand(c, x0, s) {
+    const a = new Array(c.length).fill(0);
+    let pw = [1]; // the coefficients in x of t^i
+    for (let i = 0; i < c.length; i++) {
+      for (let k = 0; k < pw.length; k++) a[k] += c[i] * pw[k];
+      const next = new Array(pw.length + 1).fill(0);
+      for (let k = 0; k < pw.length; k++) { next[k] -= pw[k] * x0 / s; next[k + 1] += pw[k] / s; }
+      pw = next;
+    }
+    return a;
+  }
+  // the coefficients in x, for a caller that wants a plain polynomial (the solver evaluates in t: see makeCurve)
+  function polyfit(x, y, order) {
+    const f = fitScaled(x, y, order);
+    return expand(f.c, f.x0, f.s);
   }
 
   function gaussSmall(A, m) {
@@ -54,16 +72,19 @@
     return ys[i - 1] + w * (ys[i] - ys[i - 1]);
   }
 
-  // generic fitted curve: { kind: 'poly', a } | { kind: 'xy', x, y }
+  // generic fitted curve: { kind: 'poly', c, x0, s } (the polynomial in t = (x − x0) / s) | { kind: 'xy', x, y }
   function makeCurve(x, y, fit) {
     const pts = x.map((xi, i) => [xi, y[i]]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).sort((p, q) => p[0] - q[0]);
     const X = pts.map((p) => p[0]), Y = pts.map((p) => p[1]);
     if (!X.length) throw new Error(PumpIt.i18n.t('core.curves.noPoints'));
     if (fit === 'xy') return { kind: 'xy', x: X, y: Y, xmin: X[0], xmax: X[X.length - 1] };
-    const a = polyfit(X, Y, Number(fit));
-    return { kind: 'poly', a, xmin: X[0], xmax: X[X.length - 1] };
+    const f = fitScaled(X, Y, Number(fit));
+    return { kind: 'poly', c: f.c, x0: f.x0, s: f.s, xmin: X[0], xmax: X[X.length - 1] };
   }
-  const evalCurve = (c, x) => (c.kind === 'xy' ? interp(c.x, c.y, x) : polyval(c.a, x));
+  const pv = (c, x) => polyval(c.c, (x - c.x0) / c.s);
+  const evalCurve = (c, x) => (c.kind === 'xy' ? interp(c.x, c.y, x) : pv(c, x));
+  // the slope of a fitted polynomial, as a curve of the same kind
+  const derivative = (c) => ({ kind: 'poly', c: polyder(c.c).map((v) => v / c.s), x0: c.x0, s: c.s });
 
   // the highest point of a curve between its first and last points (of an efficiency curve: the best efficiency
   // point): the highest point given, for an interpolated curve; otherwise the best of 200 steps, refined by golden
@@ -79,38 +100,38 @@
     const a = c.xmin, n = 200, h = (c.xmax - c.xmin) / n;
     if (!(h > 0)) return none;
     let best = 0;
-    for (let i = 1; i <= n; i++) if (polyval(c.a, a + i * h) > polyval(c.a, a + best * h)) best = i;
+    for (let i = 1; i <= n; i++) if (pv(c, a + i * h) > pv(c, a + best * h)) best = i;
     if (best === 0 || best === n) return none;
     let lo = a + (best - 1) * h, hi = a + (best + 1) * h;
     const r = (Math.sqrt(5) - 1) / 2;
     for (let i = 0; i < 60; i++) {
       const x1 = hi - r * (hi - lo), x2 = lo + r * (hi - lo);
-      if (polyval(c.a, x1) < polyval(c.a, x2)) lo = x1; else hi = x2;
+      if (pv(c, x1) < pv(c, x2)) lo = x1; else hi = x2;
     }
     let x = (lo + hi) / 2;
-    const d1 = polyder(c.a), d2 = polyder(d1);
+    const d1 = derivative(c), d2 = derivative(d1);
     for (let i = 0; i < 4; i++) {
-      const s2 = polyval(d2, x), nx = x - polyval(d1, x) / s2;
+      const s2 = pv(d2, x), nx = x - pv(d1, x) / s2;
       if (!(s2 < 0) || !(Math.abs(nx - x) <= 2 * h)) break;
       x = nx;
     }
-    return { x, y: polyval(c.a, x) };
+    return { x, y: pv(c, x) };
   }
 
   // The checks of a fitted curve that must not go below zero (a loss, an NPSH required) or must rise (the loss of a
   // component in the compressible mode, which the flow is found from). A fit may leave the range of its points even
   // when every point is within it: a parabola through (0, 0), (100, 10) and (110, 50) is below zero between the first two.
   const SAMPLES = 400;
-  // the zeros of a polynomial on [a, b]: where it changes sign between samples, refined by bisection
+  // the zeros of a fitted polynomial on [a, b]: where it changes sign between samples, refined by bisection
   function zerosOf(p, a, b) {
     const out = [];
-    let x0 = a, y0 = polyval(p, a);
+    let x0 = a, y0 = pv(p, a);
     for (let i = 1; i <= SAMPLES; i++) {
-      const x1 = a + (b - a) * i / SAMPLES, y1 = polyval(p, x1);
+      const x1 = a + (b - a) * i / SAMPLES, y1 = pv(p, x1);
       if (y1 === 0) out.push(x1);
       else if (y0 !== 0 && (y0 < 0) !== (y1 < 0)) {
         let lo = x0, hi = x1;
-        for (let k = 0; k < 100; k++) { const mid = (lo + hi) / 2; if ((polyval(p, mid) < 0) === (y0 < 0)) lo = mid; else hi = mid; }
+        for (let k = 0; k < 100; k++) { const mid = (lo + hi) / 2; if ((pv(p, mid) < 0) === (y0 < 0)) lo = mid; else hi = mid; }
         out.push((lo + hi) / 2);
       }
       x0 = x1; y0 = y1;
@@ -124,7 +145,7 @@
     if (c.kind === 'xy') { for (const x of c.x) if (x > a && x < b) xs.push(x); }
     else {
       for (let i = 1; i < SAMPLES; i++) xs.push(a + (b - a) * i / SAMPLES);
-      xs.push(...zerosOf(polyder(c.a), a, b));
+      xs.push(...zerosOf(derivative(c), a, b));
     }
     let best = { x: NaN, y: Infinity };
     for (const x of xs) { const y = evalCurve(c, x); if (y < best.y) best = { x, y }; }
@@ -157,9 +178,9 @@
       for (let i = 1; i < xs.length; i++) if (evalCurve(c, xs[i]) < evalCurve(c, xs[i - 1]) - tol) return false;
       return true;
     }
-    const d = { kind: 'poly', a: polyder(c.a) };
-    return d.a.length === 0 || curveMin(d, a, b).y * (b - a) >= -tol;
+    const d = derivative(c);
+    return d.c.length === 0 || curveMin(d, a, b).y * (b - a) >= -tol;
   }
 
-  PumpIt.hyd = Object.assign(PumpIt.hyd || {}, { polyfit, polyval, polyder, interp, makeCurve, evalCurve, curveMax, curveMin, belowZero, curveRises });
+  PumpIt.hyd = Object.assign(PumpIt.hyd || {}, { polyfit, polyval, polyder, expand, interp, makeCurve, evalCurve, derivative, curveMax, curveMin, belowZero, curveRises });
 })(typeof window !== 'undefined' ? window : globalThis);

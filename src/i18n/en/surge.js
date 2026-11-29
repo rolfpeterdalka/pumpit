@@ -501,7 +501,7 @@ PumpIt.i18n.add('en', {
       warningsHint: 'Warnings of the run of the water hammer.',
       kinds: { event: 'event', info: 'info', warning: 'warning' },
       fields: {
-        P: 'Pressure', P1: 'Inlet pressure', P2: 'Outlet pressure', net: 'Net mass flow into the network', m: 'Mass flow', s: 'Speed', dH: 'Head', T: 'Torque', V: 'Cavity volume',
+        P: 'Pressure', Ps: 'Static pressure', P1: 'Inlet pressure', P2: 'Outlet pressure', net: 'Net mass flow into the network', m: 'Mass flow', s: 'Speed', dH: 'Head', T: 'Torque', V: 'Cavity volume',
         level: 'Level of the liquid', mt: 'Flow into the tank or vessel', Pg: 'Gas pressure', Vg: 'Gas volume', mr: 'Relieved flow', x: 'Opening', Va: 'Air volume', ma: 'Air mass', mair: 'Air flow in',
         th: 'Angle of the disc', Td: 'Torque on the disc', xd: 'Travel of the disc', Fd: 'Force on the disc',
       },

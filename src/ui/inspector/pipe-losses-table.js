@@ -66,18 +66,25 @@
     // the elevation (m) where a pipe connects: its own value, or the bottom
     const zOf = (pk) => (fin(pk[field]) ? (depth ? zL - toM(pk[field]) : toM(pk[field])) : zB);
 
-    function switchTo(to) {
+    // jj: the junction as it is at the click (a level typed and confirmed by the click on the switch is the one the
+    // connections convert with: review of f309c58, item 1)
+    function switchTo(to, jj) {
+      const dep = jj.connBy === 'depth', fld = dep ? 'depth' : 'elev';
+      const zL = fin(jj.liquidElev) ? toM(jj.liquidElev) : NaN, zB = fin(jj.elevation) ? toM(jj.elevation) : NaN;
+      const u = (jj.liquidElev && jj.liquidElev.unit) || 'm';
+      const zOf = (pk) => (fin(pk[fld]) ? (dep ? zL - toM(pk[fld]) : toM(pk[fld])) : zB);
+      const field = fld;
       const pairs = [['connBy', to]];
       // a blank active cell is the bottom: so is the other reference, whatever old value it held (a blank, not the
       // elevation of the bottom, so that it follows a later change of the bottom); only where it holds a value
       const other = to === 'depth' ? 'depth' : 'elev';
       for (const p of pipes) {
-        const pk = j.pipeK && j.pipeK[p.id];
+        const pk = jj.pipeK && jj.pipeK[p.id];
         if (pk && !fin(pk[field]) && fin(pk[other])) pairs.push(['pipeK.' + p.id + '.' + other, null]);
       }
       if (!Number.isFinite(zL)) return pairs; // without a level nothing converts: the values wait in their own field
       for (const p of pipes) {
-        const pk = j.pipeK && j.pipeK[p.id];
+        const pk = jj.pipeK && jj.pipeK[p.id];
         if (!pk || !fin(pk[field])) continue;
         const z = zOf(pk);
         // only the field of the new reference: the losses and the old reference stay as they are (or inherited)
@@ -100,8 +107,10 @@
         if (jj.connBy !== 'depth') return [['pipeK.' + pid + '.elev', { value: inUnit(z, uu), unit: uu }]];
         return fin(jj.liquidElev) ? [['pipeK.' + pid + '.depth', { value: inUnit(toM(jj.liquidElev) - z, uu), unit: uu }]] : [];
       };
+      const jj = app.effObj(key) || j;
+      if ((jj.connBy === 'depth') === (to === 'depth')) { app.renderAll(); return; } // already there
       app.pushUndo();
-      M.setKeeping(app.model, app.model.scenarios.current, key, switchTo(to), measure, keep);
+      M.setKeeping(app.model, app.model.scenarios.current, key, switchTo(to, jj), measure, keep);
       app.changed();
     }
     const g = el('div', { class: 'seg', role: 'radiogroup', id: idOf(key, 'connBy'), 'aria-label': tx('connBy') });

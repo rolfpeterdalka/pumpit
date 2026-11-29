@@ -32,21 +32,24 @@
     if (!on) s.appendChild(hint(F.esc(tx('off'))));
     // the model: a finite tank starts from the bottom at the junction, with room for its level
     const model = el('select', { id: `tk-${id}-model` }, TK().MODELS.map((m) => F.option(m, tx('models.' + m), (j.tank && j.tank.model || 'infinite') === m)).join(''));
+    // (the junction as it is at the change: a level typed and confirmed by it sets the height of a new tank)
     model.addEventListener('change', () => {
-      if (model.value === 'infinite' || (j.tank && typeof j.tank === 'object')) app.setVal(key, 'tank.model', model.value);
-      else app.setVal(key, 'tank', Object.assign(TK().newTank(j), { model: model.value }));
+      const lj = app.effObj(key) || j;
+      if (model.value === 'infinite' || (lj.tank && typeof lj.tank === 'object')) app.setVal(key, 'tank.model', model.value);
+      else app.setVal(key, 'tank', Object.assign(TK().newTank(lj), { model: model.value }));
     });
     s.appendChild(wrap(key, 'tank.model', tx('model'), model));
     if (!finite) return;
     const tk = j.tank, closed = tk.model === 'closed', cyl = tk.shape === 'horizontalCylinder';
     s.appendChild(qty(key, 'tank.bottom', tx('bottom'), 'length'));
     if (!cyl) s.appendChild(qty(key, 'tank.height', tx('height'), 'length'));
-    // the section: a table starts from the constant section it replaces, when it has no points yet
+    // the section: a table starts from the constant section it replaces (as it is at the change: an area typed and
+    // confirmed by it), when it has no points yet or only those a new tank starts with (review of f309c58, item 13)
     const shape = el('select', { id: `f-j_${id}-tank_shape` }, TK().SHAPES.map((x) => F.option(x, tx('shapes.' + x), tk.shape === x)).join(''));
     shape.addEventListener('change', () => {
+      const lt = ((app.effObj(key) || j).tank) || tk;
       const pairs = [['tank.shape', shape.value]];
-      const tb = tk.table;
-      if (shape.value === 'table' && !(tb && Array.isArray(tb.h) && tb.h.length)) pairs.push(['tank.table', tableFrom(tk)]);
+      if (shape.value === 'table' && lt.shape !== 'table' && !ownTable(lt.table)) pairs.push(['tank.table', tableFrom(lt)]);
       app.setVals(key, pairs);
     });
     s.appendChild(wrap(key, 'tank.shape', tx('shape'), shape));
@@ -118,7 +121,8 @@
     if (TK().isFinite(j)) s.appendChild(hint(F.esc(tv('liquidKept'))));
     const model = el('select', { id: `vs-${id}-model` }, VS.MODELS.map((m) => F.option(m, tv('models.' + m), (j.vessel && j.vessel.model || 'infinite') === m)).join(''));
     model.addEventListener('change', () => {
-      if (j.vessel && typeof j.vessel === 'object') app.setVal(key, 'vessel.model', model.value);
+      const lj = app.effObj(key) || j;
+      if (lj.vessel && typeof lj.vessel === 'object') app.setVal(key, 'vessel.model', model.value);
       else app.setVal(key, 'vessel', Object.assign(VS.newVessel(), { model: model.value }));
     });
     s.appendChild(wrap(key, 'vessel.model', tv('model'), model));
@@ -129,11 +133,15 @@
     // of the vessel
     const adiabatic = app.eff().system.gasMode === 'adiabatic';
     const thermal = el('select', { id: `vs-${id}-thermal` }, VS.THERMAL.map((m) => F.option(m, m === 'system' ? tv('thermals.system', { mode: tv('thermals.' + (adiabatic ? 'adiabatic' : 'isothermal')) }) : tv('thermals.' + m), (v.thermal || 'system') === m)).join(''));
+    // (the vessel as it is at the change: a volume typed and confirmed by it is the one the table starts with; the
+    // table of a new vessel, no heat at its single point, takes it too: review of f309c58, item 11)
     thermal.addEventListener('change', () => {
+      const lv = ((app.effObj(key) || j).vessel) || v;
       const pairs = [['vessel.thermal', thermal.value]];
-      const d = v.time;
-      if (thermal.value === 'heatVolume' && !(d && Array.isArray(d.tables) && d.tables[0])) {
-        const V = v.volume && Number.isFinite(v.volume.value) ? v.volume : M.q(1, 'm³');
+      const d = lv.time, tb0 = d && Array.isArray(d.tables) && d.tables[0];
+      const fresh = !tb0 || (Array.isArray(tb0.t) && tb0.t.length <= 1 && (tb0.v || []).every((x) => x === 0));
+      if (thermal.value === 'heatVolume' && lv.thermal !== 'heatVolume' && fresh) {
+        const V = lv.volume && Number.isFinite(lv.volume.value) ? lv.volume : M.q(1, 'm³');
         const nd = VS.newHeatTable(V.value);
         nd.tables[0].v2Unit = V.unit;
         pairs.push(['vessel.time', nd]);
@@ -175,12 +183,20 @@
     s.appendChild(hint(F.esc(tv(v.known === false ? 'startCalculated' : 'startIsGiven'))));
   }
 
+  // whether a table of a tank holds points of the user: not those a new tank starts with (0 and its height, 10 m² of
+  // section, in m and m³: TK().newTank)
+  function ownTable(tb) {
+    if (!(tb && Array.isArray(tb.h) && tb.h.length)) return false;
+    const auto = tb.h.length === 2 && tb.h[0] === 0 && tb.V[0] === 0 && tb.V[1] === 10 * tb.h[1] && tb.hUnit === 'm' && tb.vUnit === 'm³';
+    return !auto;
+  }
   // a table of volume by height with the bottom and the top of a constant section (m and m³)
   function tableFrom(tk) {
     try {
       const H = U.toSI(tk.height.value, tk.height.unit, 'length'), A = U.toSI(tk.area.value, tk.area.unit, 'area');
-      if (H > 0 && A > 0) return { h: [0, +H.toPrecision(6)], V: [0, +(A * H).toPrecision(6)], hUnit: 'm', vUnit: 'm³' };
+      if (H > 0 && A > 0) return { h: [0, +H.toPrecision(12)], V: [0, +(A * H).toPrecision(12)], hUnit: 'm', vUnit: 'm³' };
     } catch (e) { /* an incomplete section: the table of a new tank */ }
     return { h: [0, 10], V: [0, 100], hUnit: 'm', vUnit: 'm³' };
   }
+  UI.tankSection = { tableFrom, ownTable };
 })(window);

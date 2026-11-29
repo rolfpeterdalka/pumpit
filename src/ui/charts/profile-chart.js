@@ -14,10 +14,13 @@
   if (typeof document !== 'undefined') document.addEventListener('toggle', (e) => { if (e.target.id === 'pf-values') valuesOpen = e.target.open; }, true);
 
   // shortest chain of pipes between two junctions (breadth-first, any direction)
-  function findPath(eff, a, b) {
+  // usable(p): whether pipe p may be on the path (the pipes in service: a closed bypass of fewer pipes took the place of
+  // the line in service, and the chart said the bypass had no results: review of f309c58, item 18)
+  function findPath(eff, a, b, usable = () => true) {
     if (a === b) return [];
     const adj = new Map();
     for (const p of eff.pipes) {
+      if (!usable(p)) continue;
       if (!adj.has(p.up)) adj.set(p.up, []);
       if (!adj.has(p.down)) adj.set(p.down, []);
       adj.get(p.up).push([p, p.down, true]);
@@ -61,7 +64,9 @@
       <label>${tx('unit')}<select class="unit-sel" data-t="profile" data-c="${cat}" data-cat="${cat}">${U.list(cat).map((x) => F.option(x, F.unit(x), x === u)).join('')}</select></label>`;
     const res = app.currentResults();
     if (!res || !res.ok) { box.innerHTML = `<div class="empty">${tx('needsResults')}</div>`; notes.textContent = ''; return; }
-    const path = findPath(eff, a, b);
+    // the shortest path through pipes that carry the results (not closed, not isolated), else through any pipe
+    const live = (p) => { const r = res.pipes[p.id]; return !!r && !r.isolated && !r.closed && !p.closed; };
+    const path = findPath(eff, a, b, live) || findPath(eff, a, b);
     if (!path || !path.length) { box.innerHTML = `<div class="empty">${tx('noPath')}</div>`; notes.textContent = ''; return; }
     const ctx = { rho: res.fluid.rho, patm: res.patm };
     const cv = (v) => U.fromSI(v, u, cat, ctx);

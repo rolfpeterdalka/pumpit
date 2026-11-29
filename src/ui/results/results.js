@@ -20,9 +20,10 @@
     const rows = C.rowsFor(table, res, eff);
     if (!rows.length) return `<div class="empty">${tx('noItems')}</div>`;
     const ctx = C.ctxOf(res);
+    const dec = cols.map((c) => (c.x && !c.t ? C.decimalsOf(c, rows, ctx) : undefined));
     const th = cols.map((c) => `<th class="${c.t ? 'txt' : ''}">${F.esc(C.colLabel(table, c))}${c.c ? C.unitSelect(table, c) : ''}</th>`).join('');
-    const body = rows.map((r) => `<tr data-key="${r.key}">${cols.map((c) => {
-      const txt = C.cellValue(c, r, ctx, table);
+    const body = rows.map((r) => `<tr data-key="${r.key}">${cols.map((c, i) => {
+      const txt = C.cellValue(c, r, ctx, table, dec[i]);
       if (c.t === 'id') return `<td class="txt">${F.objId(txt)}</td>`; // the object: a button that finds it on the drawing
       return `<td class="${c.t ? 'txt' : 'num'}${txt === '—' ? ' na' : ''}">${F.esc(txt)}</td>`;
     }).join('')}</tr>`).join('');

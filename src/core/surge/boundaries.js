@@ -248,13 +248,26 @@
       for (const m of ext) o += m;
       Object.assign(nx, { P, V: Cg / u, out: o, net: into, ext });
     }
+    const hasV = ports.length > 1 && !shape.node.kind.startsWith('fixed'), hasPs = !shape.node.isRes;
+    const staticP = () => {
+      const nd = shape.node, P0 = b.st.P;
+      if (nd.kind === 'fixedStatic') return nd.value;
+      let vin = 0;
+      for (const pt of ports) {
+        const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2;
+        if ((pt.down ? mm : -mm) >= 0) vin = Math.max(vin, Math.abs(mm) / (net.env.rho * p.A));
+      }
+      return P0 - net.env.rho * vin * vin / 2;
+    };
     const b = {
       jid: j.id, j, jc, def, ports, kind: 'node',
       // the state: the pressure of the node, the volume of its cavity, the liquid that left the node volume, the discharges,
       // the flow into the node from its pipes (at the start that of the steady state, which gives the network row0.net)
       st: { P: Number.isFinite(row0.P0in) ? row0.P0in : NaN, V: V0, out: 0, ext: shape.ext.map(() => 0), net: Number.isFinite(row0.net) ? -row0.net : 0 },
       nx: null, gas: gasAt,
-      fields: ['P', 'net'].concat(ports.length > 1 && !shape.node.kind.startsWith('fixed') ? ['V'] : []),
+      // Ps: the static pressure of the junction, which the drawing writes beside it (§10.3): the imposed one of a static
+      // boundary, otherwise that of the pipe the liquid comes in by, as the steady results give it (a reservoir: at rest)
+      fields: ['P', 'net'].concat(hasV ? ['V'] : [], hasPs ? ['Ps'] : []),
       input(jt, v) {
         jt.q.apply(jc, v);
         shape = nodeShape(net, jc, def);
@@ -372,7 +385,11 @@
       commit() { b.st = b.nx; },
       stateName: () => undefined,
       // net: the flow the junction gives the network (out of it into its pipes), as in the steady results
-      values(o) { o[0] = b.st.P; o[1] = -b.st.net; if (o.length > 2) o[2] = b.st.V; },
+      values(o) {
+        o[0] = b.st.P; o[1] = -b.st.net;
+        if (hasV) o[2] = b.st.V;
+        if (hasPs) o[hasV ? 3 : 2] = staticP();
+      },
       // a row as the steady results give it, for the conditions of events (§8.4)
       row() {
         const P0 = b.st.P;

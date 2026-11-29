@@ -1159,5 +1159,48 @@ console.log('\nReview of a952425: a static imposed pressure with an end K');
   }
 }
 
+// Review of f309c58, item 6: the velocity of a junction is that of the end of its inlet pipe that touches it, which
+// moves with its flow (the far end lags by the travel of the wave); item 12: beside a static imposed pressure, that
+// pressure (its node holds the stagnation pressure)
+console.log('\nReview of f309c58: the velocity of a valve as a trigger, and the static pressure of a boundary');
+{
+  const line = (which) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'valve', 2, { elevation: q(0, 'm'), lossModel: 'K', K: 0 });
+    J(m, 'flow', 3, { elevation: q(0, 'm'), Q: q(Math.PI / 16, 'm³/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 1000, 0.5, 0, 1000); pipe(m, 2, 2, 3, 500, 0.5, 0, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.1, 3);
+    M.getObj(m, 'j:3').surge = { use: true, what: 'Q', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.001], v: [Math.PI / 16, 0], tUnit: 's', vUnit: 'm³/s' }], repeat: false, interp: 'step' };
+    const cond = which === 'velocity' ? { q: 'velocity', obj: 'j:2', op: '<', value: q(0.5, 'm/s') } : { q: 'flowMass', obj: 'j:2', op: '<', value: q(97.998, 'kg/s') };
+    M.getObj(m, 'j:1').surge = { use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [cond], tables: [{ t: [0, 0.001], v: [2000, 1900], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    const r = simulate(m);
+    return { t: r.log.filter((e) => e.kind === 'event').map((e) => e.t), P: [...r.junctions[1].series.P] };
+  };
+  const v = line('velocity'), w = line('flowMass');
+  check('the velocity of the valve and its mass flow start the table at the same step, 0.6 s', v.t.length === 1 && near(v.t[0], 0.6, 1e-9) && w.t.length === 1 && near(w.t[0], 0.6, 1e-9), v.t.join(',') + ' / ' + w.t.join(','));
+  check('... and the same pressure of J1 at every step', v.P.every((x, i) => x === w.P[i]));
+  const m = base();
+  m.system.fluid = M.newModel().system.fluid;
+  J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'static' });
+  J(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(20, 'L/s'), dir: 'out' });
+  pipe(m, 1, 1, 2, 50, 0.05, 0, 1000);
+  for (const j of m.junctions) j.pipeK = {};
+  control(m, 0.05, 0.8);
+  const r = simulate(m), o = r.junctions[1], X = r.extremes.junctions[1];
+  check('a static imposed pressure: the static pressure of the junction is the imposed one at every step', o.fields.includes('Ps') && [...o.series.Ps].every((x) => near(x, 200e3, 1e-6)), f3(kPa(o.series.Ps[0])) + ' kPa(a); node ' + f3(kPa(o.series.P[0])));
+  check('... and its extremes', near(X.Ps.max, 200e3, 1e-6) && near(X.Ps.min, 200e3, 1e-6));
+  check('... as the steady results give it', near(r.steady.junctions[1].Pin, 200e3, 1e-6));
+  const k = base();
+  J(k, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm') });
+  J(k, 'flow', 2, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out' });
+  pipe(k, 1, 1, 2, 100, 0.1, 0, 1000);
+  for (const j of k.junctions) j.pipeK = {};
+  control(k, 0.1, 0.5);
+  const rk = simulate(k);
+  check('a reservoir keeps its pressure at rest, an imposed demand the static pressure at its inlet', !rk.junctions[1].fields.includes('Ps') && rk.junctions[2].fields.includes('Ps') && near(rk.junctions[2].series.Ps[0], rk.steady.junctions[2].Pin, 1e-6 * rk.steady.junctions[2].Pin));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

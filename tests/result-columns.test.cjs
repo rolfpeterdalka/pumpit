@@ -145,7 +145,7 @@ console.log('\nPump and valve (example of the pump between tanks)');
 {
   const m = EX.get('pump').build();
   const c = H.makeCurve([0, 40, 80, 120].map((x) => U.toSI(x, 'm³/h', 'volFlow')), [0, 0.58, 0.76, 0.70], '2');
-  const peak = -c.a[1] / (2 * c.a[2]); // the vertex of the fitted parabola
+  const ca = H.expand(c.c, c.x0, c.s), peak = -ca[1] / (2 * ca[2]); // the vertex of the fitted parabola
   for (const s of m.scenarios.list) {
     const { eff, res } = solve(m, s.id);
     const r = rowsOf('pumps', res, eff)[0];
@@ -172,10 +172,10 @@ console.log('\nPump and valve (example of the pump between tanks)');
 console.log('\nBest efficiency point of a curve');
 {
   const exact = H.makeCurve([10, 20, 30], [0.5, 0.8, 0.7], '2'); // a parabola through three points
-  const a = exact.a, top = -a[1] / (2 * a[2]);
+  const a = H.expand(exact.c, exact.x0, exact.s), top = -a[1] / (2 * a[2]);
   ok('the vertex of a fitted parabola, to the precision of the numbers', near(H.curveMax(exact).x, top, 1e-13), `${H.curveMax(exact).x} × ${top}`);
   const quartic = H.makeCurve([0, 1, 2, 3, 4], [0, 0.55, 0.8, 0.62, 0.1], '4');
-  const q4 = H.curveMax(quartic), slope = H.polyval(H.polyder(quartic.a), q4.x);
+  const q4 = H.curveMax(quartic), slope = H.evalCurve(H.derivative(quartic), q4.x);
   ok('the peak of a curve of order 4: no slope there', Math.abs(slope) < 1e-12 && q4.x > 1 && q4.x < 3, `x = ${q4.x.toFixed(6)}`);
   ok('the highest point given, for an interpolated curve', H.curveMax(H.makeCurve([0, 10, 20, 30], [0, 0.6, 0.8, 0.7], 'xy')).x === 20);
   ok('a curve highest at an end has no best point', Number.isNaN(H.curveMax(H.makeCurve([0, 10, 20], [0.2, 0.5, 0.7], '1')).x) && Number.isNaN(H.curveMax(H.makeCurve([0, 10, 20], [0.2, 0.5, 0.7], 'xy')).x));

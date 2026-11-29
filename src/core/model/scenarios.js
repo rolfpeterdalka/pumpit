@@ -24,8 +24,15 @@
       }
       if (s.parent) exclusiveMode(s, e);
     }
+    for (const j of e.junctions) for (const f of DATA_BLOCKS) if (j[f] && !wholeData(j[f])) j[f] = null;
     return e;
   }
+  // The time data of a junction (time) and its data of the water hammer (surge) are whole or none: a child that changed
+  // one field (the interpolation) of data its parent then removed kept a fragment, { interp: 'step' }, that the checklist
+  // passed and the inspector could not show (review of f309c58, item 17). A fragment is no data.
+  const DATA_BLOCKS = ['time', 'surge'];
+  const wholeData = (d) => typeof d === 'object' && !Array.isArray(d) && typeof d.what === 'string' && typeof d.start === 'string'
+    && (Array.isArray(d.tables) || d.what === 'trip' || d.what === 'start');
 
   // The mode of calculation of a scenario is one choice: the time simulation (sol|time.on) or the water hammer
   // (sol|surge.on), never both (decision W-19). A scenario that turns one on turns the other off at its own level, so
@@ -80,6 +87,7 @@
     if (!s.parent) {
       const o = M.getObj(m, objKey);
       M.setPath(o, path, M.clone(value));
+      if (value === null) dropFragmentsBelow(m, sid, objKey + '|' + path);
       return;
     }
     const k = objKey + '|' + path;
@@ -91,6 +99,16 @@
     // (a block that could not be split still holds the field: the value stays an override of its own)
     if (split && M.deepEqual(inherited, value)) delete s.overrides[k];
     else s.overrides[k] = M.clone(value);
+    if (value === null) dropFragmentsBelow(m, sid, k);
+  }
+  // A block removed in a scenario (set to null): the overrides of single fields of it in the descendants would rebuild
+  // a fragment of it there, so they go; a descendant that overrides the block whole keeps its own (item 17 of the review
+  // of f309c58). The undo step of the edit holds them.
+  function dropFragmentsBelow(m, sid, k) {
+    for (const id of descendants(m, sid)) {
+      const s = scen(m, id);
+      for (const ok of Object.keys(s.overrides)) if (ok.startsWith(k + '.')) delete s.overrides[ok];
+    }
   }
 
   // (the two switches of the mode of calculation are one choice: either marks both)
@@ -115,9 +133,10 @@
   }
 
   // A file written before the fields of these blocks were saved one by one: the overrides of a whole block of the
-  // friction of a pipe or of the losses at the pipes of a junction become overrides of the fields that differ from the
+  // friction of a pipe, of the losses at the pipes of a junction or of the time data of a junction (of the time
+  // simulation and of the water hammer: review of f309c58, item 3) become overrides of the fields that differ from the
   // parent, from the base to the leaves; no effective value changes.
-  const SPLIT_ON_LOAD = /^(friction|pipeK|pipeK\.[^.]+)$/;
+  const SPLIT_ON_LOAD = /^(friction|pipeK|pipeK\.[^.]+|time|surge)$/;
   function splitBlocksOnLoad(m) {
     const order = [];
     const walk = (id) => m.scenarios.list.filter((s) => s.parent === id).forEach((s) => { order.push(s); walk(s.id); });

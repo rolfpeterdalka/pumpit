@@ -28,15 +28,15 @@
     return /^[=+\-@]/.test(v) ? "'" + v : v;
   };
 
-  // TSV to paste into a spreadsheet
+  // TSV to paste into a spreadsheet: every number with its precision (12 significant digits, without the noise of the
+  // binary arithmetic), whatever the screen shows; a spreadsheet formats it (review of f309c58, item 2)
   function tableTSV(table, res, eff) {
     const cols = C.colsFor(table, res);
     const ctx = C.ctxOf(res);
     const lines = C.rowsFor(table, res, eff).map((r) => cols.map((c) => {
       if (c.t) return pasteText(C.cellValue(c, r, ctx, table));
       const x = C.number(c, r, ctx);
-      const d = c.x ? (c.x.split('.')[1] || '').length : -1;
-      return Number.isFinite(x) ? (d >= 0 ? x.toFixed(d) : String(+x.toPrecision(8))).replace('.', F.decimalSep()) : '';
+      return Number.isFinite(x) ? String(+x.toPrecision(12)).replace('.', F.decimalSep()) : '';
     }).join('\t'));
     return [cols.map((c) => header(table, c)).join('\t')].concat(lines).join('\n');
   }
@@ -50,12 +50,14 @@
       const v = C.number(c, r, ctx);
       return Number.isFinite(v) ? v : '—';
     }));
+    const source = C.rowsFor(table, res, eff);
     const columns = cols.map((c, i) => {
       const head = header(table, c);
+      const d = c.x && !c.t ? C.decimalsOf(c, source, ctx) : -1, fixed = d > 0 ? '0.' + '0'.repeat(d) : d === 0 ? '0' : null;
       const cells = rows.map((row) => row[i]);
       const longest = c.t ? cells.reduce((m, v) => Math.max(m, String(v).length), 0) : 10;
       const width = (table === 'pipes' && PIPE_WIDTHS[c.k]) || Math.min(40, Math.max(9, Math.ceil(head.length / 2) + 3, longest + 2));
-      return { header: head, width, format: c.t ? 'text' : c.x || autoFormat(cells) };
+      return { header: head, width, format: c.t ? 'text' : fixed || autoFormat(cells) };
     });
     return { name: t('results.tabs.' + table), columns, rows };
   }

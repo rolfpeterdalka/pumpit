@@ -501,7 +501,7 @@ PumpIt.i18n.add('es', {
       warningsHint: 'Avisos de la corrida del golpe de ariete.',
       kinds: { event: 'evento', info: 'información', warning: 'aviso' },
       fields: {
-        P: 'Presión', P1: 'Presión de entrada', P2: 'Presión de salida', net: 'Caudal másico neto hacia la red', m: 'Caudal másico', s: 'Velocidad de giro', dH: 'Altura', T: 'Par', V: 'Volumen de la cavidad',
+        P: 'Presión', Ps: 'Presión estática', P1: 'Presión de entrada', P2: 'Presión de salida', net: 'Caudal másico neto hacia la red', m: 'Caudal másico', s: 'Velocidad de giro', dH: 'Altura', T: 'Par', V: 'Volumen de la cavidad',
         level: 'Nivel del líquido', mt: 'Caudal hacia el tanque o el calderín', Pg: 'Presión del gas', Vg: 'Volumen del gas', mr: 'Caudal aliviado', x: 'Apertura', Va: 'Volumen de aire', ma: 'Masa de aire', mair: 'Caudal de aire que entra',
         th: 'Ángulo del disco', Td: 'Par sobre el disco', xd: 'Carrera del disco', Fd: 'Fuerza sobre el disco',
       },

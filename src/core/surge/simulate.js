@@ -165,6 +165,9 @@
       sol.pipes[id] = {
         P0in: a.P0, P0out: b.P0, Pin: a.ps, Pout: b.ps, HGLin: a.ps / (rho * g) + a.z, HGLout: b.ps / (rho * g) + b.z,
         EGLin: a.P0 / (rho * g) + a.z, EGLout: b.P0 / (rho * g) + b.z, m: a.m, Q: a.m / rho, V: a.m / (rho * p.A),
+        // the velocity at each end: a junction reads that of the end of its inlet pipe that touches it (the two ends
+        // differ by the travel of the wave along the pipe)
+        Vin: a.m / (rho * p.A), Vout: b.m / (rho * p.A), mout: b.m, Qout: b.m / rho,
       };
     }
     for (const id of P.watch.junctions) {

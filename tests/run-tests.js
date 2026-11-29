@@ -49,6 +49,12 @@ console.log('\nProperties and correlations');
   check('Convert bar(g) → kPa(g) without it', U.convertNeeds('bar(g)', 'kPa(g)', 'pressure', {}) === null && rel(U.convert(1, 'bar(g)', 'kPa(g)', 'pressure', {}), 100) < 1e-12);
   const c = H.polyfit([0, 1, 2, 3], [5, 3, -3, -13], 2);
   check('Exact polynomial fit (5 − 2x²)', Math.abs(c[0] - 5) < 1e-9 && Math.abs(c[1]) < 1e-9 && Math.abs(c[2] + 2) < 1e-9);
+  // points far from zero: the fit is made in t = (x − x0) / s, so an order 4 through 5 points still passes through them
+  // (fitted in x itself, the powers of 100 left 3.6 m between the curve and the point at 100.4 m³/h)
+  const far = [100, 100.2, 100.4, 100.6, 100.8].map((v) => v / 3600), farH = [60, 59, 44, 43, 42];
+  const fc = H.makeCurve(far, farH, '4');
+  check('Order 4 fit of points far from zero passes through them', far.every((x, i) => Math.abs(H.evalCurve(fc, x) - farH[i]) < 1e-6));
+  check('Coefficients in x of a scaled fit', rel(H.polyval(H.polyfit([10, 20, 30], [1, 4, 9], 2), 25), 6.25) < 1e-12);
 }
 
 console.log('\nSingle pipe between reservoirs (Darcy + Colebrook)');

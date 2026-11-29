@@ -89,16 +89,19 @@
   };
 
   // ------------------------------------------------------------ times on the screen
-  // a time of the clock: "hh:mm:ss", with the days in front past a day ("2 d 06:30:00")
-  function clock(sec) {
+  // a time of the clock: "hh:mm:ss", with the days in front past a day ("2 d 06:30:00"); dec: the decimals of the
+  // seconds ("00:00:00,2"), for the times of a run whose steps are not whole seconds (clockDigits)
+  function clock(sec, dec = 0) {
     if (!Number.isFinite(sec)) return '—';
-    const neg = sec < 0;
-    let s = Math.round(Math.abs(sec));
+    const neg = sec < 0, p = 10 ** dec;
+    const all = Math.round(Math.abs(sec) * p);
+    let s = Math.floor(all / p);
+    const frac = all - s * p;
     const d = Math.floor(s / 86400); s -= d * 86400;
     const h = Math.floor(s / 3600); s -= h * 3600;
     const m = Math.floor(s / 60); s -= m * 60;
     const two = (x) => String(x).padStart(2, '0');
-    const tail = `${two(h)}:${two(m)}:${two(s)}`;
+    const tail = `${two(h)}:${two(m)}:${two(s)}${dec ? F.decimalSep() + String(frac).padStart(dec, '0') : ''}`;
     return (neg ? '−' : '') + (d ? `${d} ${U.label('d')} ${tail}` : tail);
   }
   // a time in a unit of time: up to six significant digits, without trailing zeros ("40", "2,5"), and with its unit
@@ -112,5 +115,14 @@
   // the unit of time that reads best for a span (s, min, h or d)
   const unitFor = (span) => (span >= 4 * 86400 ? 'd' : span >= 3 * 3600 ? 'h' : span >= 180 ? 'min' : 's');
 
-  UI.timeFormat = { clock, num, inUnit, unitFor };
+  // the decimals of the seconds that tell the times of a run apart (its steps and its events), up to three: none when
+  // they are whole seconds (review of f309c58: the extremes of a run of 0.2 s were all at 00:00:00)
+  function clockDigits(run) {
+    const ts = [...(run && run.times ? run.times : [])].concat((run && run.events ? run.events : []).map((e) => e.t));
+    let dec = 0;
+    while (dec < 3 && ts.some((x) => Number.isFinite(x) && Math.abs(x * 10 ** dec - Math.round(x * 10 ** dec)) > 1e-6)) dec++;
+    return dec;
+  }
+
+  UI.timeFormat = { clock, num, inUnit, unitFor, clockDigits };
 })(window);

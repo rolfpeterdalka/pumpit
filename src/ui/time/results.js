@@ -42,7 +42,10 @@
   }
   // the time of a row: the clock, and the time in the unit chosen for the run
   const timeUnit = (run) => app.prefs.timeUnit && U.has('time', app.prefs.timeUnit) ? app.prefs.timeUnit : TF().unitFor(run.tf - run.t0);
-  const timeCells = (run, tk) => `<td class="num">${F.esc(TF().clock(tk))}</td><td class="num">${TF().num(tk, timeUnit(run))}</td>`;
+  // a time of the clock of the run shown, with the decimals of its seconds that tell its times apart
+  const digits = new WeakMap();
+  const clk = (sec) => { const run = app.timeRun(); if (run && !digits.has(run)) digits.set(run, TF().clockDigits ? TF().clockDigits(run) : 0); return TF().clock(sec, run ? digits.get(run) : 0); };
+  const timeCells = (run, tk) => `<td class="num">${F.esc(clk(tk))}</td><td class="num">${TF().num(tk, timeUnit(run))}</td>`;
   const timeHead = (run) => `<th>${F.esc(tx('clock'))}</th><th>${F.esc(tx('time'))} <select class="tr-tunit" aria-label="${F.esc(tx('timeUnit'))}">${U.list('time').map((u) => F.option(u, F.unit(u), u === timeUnit(run))).join('')}</select></th>`;
 
   // ------------------------------------------------------------ the summary of the run (in the summary tab)
@@ -52,11 +55,11 @@
     if (!r.ok) return `<div class="card"><div class="card-head"><h3>${F.esc(tx('summary'))}</h3></div><ul class="warn-list">${r.errors.map((e) => `<li><span class="lvl critical">${F.esc(t('results.error'))}</span><span>${F.esc(e)}</span></li>`).join('')}</ul></div>`;
     const kv = [
       [tx(r.gas ? 'methodGas' : 'method'), t('time.system.methods.' + r.method)],
-      [tx('span'), `${TF().clock(r.t0)} → ${TF().clock(r.tf)}`],
+      [tx('span'), `${clk(r.t0)} → ${clk(r.tf)}`],
       [tx('steps'), `${r.N} · ${tx('recorded', { n: r.times.length })}`],
       [tx('elapsed'), Number.isFinite(r.elapsed) ? `${F.fmt(r.elapsed / 1000, 3)} s` : '—'],
     ];
-    if (r.stopped) kv.push([tx('stoppedAt'), `${TF().clock(r.stopped.t)}${r.stopped.errors.length ? ' · ' + r.stopped.errors.join(' ') : ''}`]);
+    if (r.stopped) kv.push([tx('stoppedAt'), `${clk(r.stopped.t)}${r.stopped.errors.length ? ' · ' + r.stopped.errors.join(' ') : ''}`]);
     return `<div class="card"><div class="card-head"><h3>${F.esc(tx('summary'))}</h3><span class="muted small">${F.esc(tx('summaryHint'))}</span></div><div class="kv">${kv.map(([k, v]) => `<div><span class="eyebrow">${F.esc(k)}</span><b>${F.esc(v)}</b></div>`).join('')}</div></div>`;
   }
 
@@ -66,7 +69,7 @@
     if (!r) return '';
     if (!r.warnings.length) return `<div class="card"><div class="card-head"><h3>${F.esc(tx('warnings'))}</h3></div><div class="empty">${F.esc(tx('noWarnings'))}</div></div>`;
     const li = r.warnings.map((w) => {
-      const when = w.n ? ` <span class="muted small">${F.esc(tx('inSteps', { n: w.n, t1: TF().clock(w.t1), t2: TF().clock(w.t2) }))}</span>` : '';
+      const when = w.n ? ` <span class="muted small">${F.esc(tx('inSteps', { n: w.n, t1: clk(w.t1), t2: clk(w.t2) }))}</span>` : '';
       return `<li data-key="${w.obj || ''}"><span class="lvl ${w.level}">${C.level(w.level)}</span><span>${F.esc(w.text)}${when}</span></li>`;
     }).join('');
     return `<div class="card"><div class="card-head"><h3>${F.esc(tx('warnings'))}</h3><span class="muted small">${F.esc(tx('warningsHint'))}</span></div><ul class="warn-list">${li}</ul></div>`;
@@ -171,7 +174,7 @@
     if (by === 'object') ev.sort((a, b) => (a.obj < b.obj ? -1 : a.obj > b.obj ? 1 : a.t - b.t || a.n - b.n));
     const seg = `<div class="seg small" role="radiogroup">${['time', 'object'].map((k) => `<button type="button" data-tev="${k}" role="radio" aria-checked="${k === by}" class="${k === by ? 'on' : ''}">${F.esc(tx(k === 'time' ? 'byTime' : 'byObject'))}</button>`).join('')}</div>`;
     const kindTxt = { event: 'info', info: 'info', warning: 'warning' };
-    const body = ev.map((e) => `<tr data-key="${e.obj}"><td class="num">${F.esc(TF().clock(e.t))}</td><td class="txt">${F.esc(objName(e.obj))}</td><td class="txt"><span class="lvl ${kindTxt[e.kind]}">${F.esc(tx('eventKinds.' + e.kind))}</span></td><td class="txt">${F.esc(PumpIt.time.record.eventText(e, fmtEvent))}</td></tr>`).join('');
+    const body = ev.map((e) => `<tr data-key="${e.obj}"><td class="num">${F.esc(clk(e.t))}</td><td class="txt">${F.esc(objName(e.obj))}</td><td class="txt"><span class="lvl ${kindTxt[e.kind]}">${F.esc(tx('eventKinds.' + e.kind))}</span></td><td class="txt">${F.esc(PumpIt.time.record.eventText(e, fmtEvent))}</td></tr>`).join('');
     return `<div class="card"><div class="card-head"><h3>${F.esc(tx('tabs.events'))}</h3><div class="btn-row">${seg}</div></div>
       ${ev.length ? `<div class="table-scroll"><table class="grid"><thead><tr><th>${F.esc(tx('clock'))}</th><th class="txt">${F.esc(tx('object'))}</th><th class="txt">${F.esc(tx('eventKind'))}</th><th class="txt">${F.esc(tx('message'))}</th></tr></thead><tbody>${body}</tbody></table></div>` : `<div class="empty">${F.esc(tx('noEvents'))}</div>`}</div>`;
   }
@@ -186,7 +189,7 @@
   }
   // an extreme: its value and the time it came
   const at = (x, cat, k, ctx) => (x ? `${val(x.v, cat, k, ctx)}` : '—');
-  const when = (x) => (x ? F.esc(TF().clock(x.t)) : '—');
+  const when = (x) => (x ? F.esc(clk(x.t)) : '—');
   function extremesTab(run) {
     const ctx = ctxOf();
     const X = run.extremes;
@@ -291,7 +294,7 @@
     const sheet = (name, cols) => {
       if (!cols.length) return;
       const rows = [];
-      for (let i = 0; i < n; i++) rows.push([run.times[i], TF().clock(run.times[i])].concat(cols.map((c) => c.get(i))));
+      for (let i = 0; i < n; i++) rows.push([run.times[i], clk(run.times[i])].concat(cols.map((c) => c.get(i))));
       out.push({ name, columns: base.concat(cols.map((c, k) => ({ header: c.header, width: Math.min(40, Math.max(12, c.header.length + 2)), format: c.text ? 'text' : auto(rows.map((r) => r[k + 2])) }))), rows });
     };
     const num = (v) => (Number.isFinite(v) ? v : '—');
@@ -316,7 +319,7 @@
       }
       sheet(tx('sheets.' + kind), cols);
     }
-    const ev = run.events.map((e) => [e.t, TF().clock(e.t), objName(e.obj), tx('eventKinds.' + e.kind), PumpIt.time.record.eventText(e, fmtEvent)]);
+    const ev = run.events.map((e) => [e.t, clk(e.t), objName(e.obj), tx('eventKinds.' + e.kind), PumpIt.time.record.eventText(e, fmtEvent)]);
     if (ev.length) {
       out.push({ name: tx('sheets.events'), columns: [base[0], base[1], { header: tx('object'), width: 18, format: 'text' }, { header: tx('eventKind'), width: 14, format: 'text' }, { header: tx('message'), width: 60, format: 'text' }], rows: ev });
     }

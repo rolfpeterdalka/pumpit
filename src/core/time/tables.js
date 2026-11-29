@@ -33,12 +33,18 @@
     return a + (b - a) * f;
   }
 
+  // two times that differ only by the rounding of the numbers (3 × 0.7 s is 2.0999999999999996 s; 0.13 min is
+  // 7.800000000000001 s) are the same time: a point of a table, or the value of a condition on the time, is reached at
+  // the step that lands on it (decision T-01)
+  const TIME_TOL = 1e-9;
+  const sameTime = (a, b) => Math.abs(a - b) <= TIME_TOL * Math.max(Math.abs(a), Math.abs(b), 1e-3);
+  const atOrBefore = (a, b) => a <= b || sameTime(a, b);
   // the last point whose time is not after τ (τ ≥ t[0]); with two points at the same time it is the second one
   function lastAtOrBefore(t, tau) {
     let lo = 0, hi = t.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (t[mid] <= tau) lo = mid; else hi = mid - 1;
+      if (atOrBefore(t[mid], tau)) lo = mid; else hi = mid - 1;
     }
     return lo;
   }
@@ -50,11 +56,11 @@
   function valueAt(T, tau, o) {
     const { t, n } = T;
     let at;
-    if (n === 1 || tau < t[0]) at = { i: 0 };
-    else if (tau > t[n - 1] && o.repeat && t[n - 1] > t[0]) {
+    if (n === 1 || !atOrBefore(t[0], tau)) at = { i: 0 };
+    else if (!atOrBefore(tau, t[n - 1]) && o.repeat && t[n - 1] > t[0]) {
       const P = t[n - 1] - t[0];
       at = inside(t, t[0] + (((tau - t[0]) % P) + P) % P, o);
-    } else if (tau > t[n - 1]) at = { past: tau - t[n - 1] };
+    } else if (!atOrBefore(tau, t[n - 1])) at = { past: tau - t[n - 1] };
     else at = inside(t, tau, o);
     const first = column(T, T.c, T.space, T.min, at, o, T.max);
     const r = { v: first.v, past: first.past };
@@ -65,7 +71,7 @@
   function inside(t, tau, o) {
     const n = t.length, i = lastAtOrBefore(t, tau);
     if (i >= n - 1 || o.interp === 'step') return { i };
-    return { i, f: (tau - t[i]) / (t[i + 1] - t[i]) };
+    return { i, f: Math.max(0, (tau - t[i]) / (t[i + 1] - t[i])) };
   }
   // the value of one column of values c at the place at: inside the table, or past its last point by at.past
   function column(T, c, space, min, at, o, max) {
@@ -91,7 +97,9 @@
 
   // the first time τ*, from the first point on, at which a prepared table takes the value x (SI, of the quantity of the
   // table; item 5 of D.10): at a point, or between two points on the straight line of a linear table. Null when the table
-  // never takes it. The comparison is made in the space of the table (1/√K for a valve by K) and allows for rounding
+  // never takes it. The comparison is made in the space of the table (1/√K for a valve by K) and allows for rounding.
+  // Of two points at the same time only the second counts (decision T-04: the first is never in force), so a table that
+  // steps at 10 s from the value x to another one takes x before 10 s and not at 10 s (decision T-35)
   function timeOfValue(T, x, o) {
     const { t, c, n } = T;
     const y = T.space ? T.space.to(x) : x;
@@ -99,6 +107,7 @@
     // two infinities (a valve with K = 0) only by equality: the rounding is of finite numbers
     const same = (a, b) => a === b || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
     for (let i = 0; i < n; i++) {
+      if (i < n - 1 && sameTime(t[i + 1], t[i])) continue; // superseded at its own time
       if (same(c[i], y)) return t[i];
       if (i === n - 1 || o.interp === 'step' || !(t[i + 1] > t[i])) continue;
       const a = c[i], b = c[i + 1];
@@ -107,5 +116,5 @@
     return null;
   }
 
-  PumpIt.time = Object.assign(PumpIt.time || {}, { tables: { prepare, valueAt, timeOfValue, hasSecond } });
+  PumpIt.time = Object.assign(PumpIt.time || {}, { tables: { prepare, valueAt, timeOfValue, hasSecond, sameTime } });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -880,7 +880,7 @@ console.log('\nThe links of an event and of a condition');
     ],
     tables: [{ t: [0, 1], v: [100, 100], tUnit: 'h', vUnit: '%' }, { t: [0, 1], v: [100, 100], tUnit: 'h', vUnit: '%' }],
   };
-  src.junctions[1].surge = { when: [{ q: 'flowVol', obj: 'p:2', op: '>=', value: M.q(1, 'm³/h') }] };
+  src.junctions[1].surge = { use: true, what: 'speed', basis: 'relative', start: 'single', when: [{ q: 'flowVol', obj: 'p:2', op: '>=', value: M.q(1, 'm³/h') }], tables: [{ t: [0, 1], v: [100, 100], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'linear' };
   app.model = src; app.undoStack = [];
   ok('P2 the pump with its conditions calculates', valid(app.model, 'base') === 'ok', valid(app.model, 'base'));
   app.selSet = new Set(['j:1', 'j:2', 'j:3', 'j:4', 'p:1', 'p:2', 'p:3']);
@@ -2415,6 +2415,198 @@ console.log('\nA paste brings the named events of the copied junctions (review o
     E.junctions[E.junctions.length - 1].time.combined === 'Both (2)' && E.junctions[1].time.combined === 'Both' && valid(E));
   app.undo();
   ok('P2-2 undo takes the events of the paste away too', app.model.events.length === 4 && app.model.events.map((e) => e.name).join(',') === 'Late,Flowing,Both,Unused');
+}
+
+// ------------------------------------------------------------ review of f309c58
+// The edits of the inspector that the panel of before could undo (a number typed and confirmed by the click on another
+// control), the data of a junction written field by field across scenarios, the conversion of a value that keeps the
+// physics of the scenarios below, a named event removed, the decimals of the tables of results and the path of a profile.
+console.log('\nReview of f309c58: the inspector, the scenarios and the results');
+{
+  const cx = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P = cx.PumpIt, UI = P.ui, M = P.model, U = P.units;
+  const confirms = [];
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (title, text, okLabel, onOk) => confirms.push(onOk) };
+  UI.canvas = { dropDraft() {} };
+  UI.scene3d = { carryView() {} };
+  const sections = [];
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  UI.forms = { section: () => new Node('div'), hint: () => new Node('div'), unitOptions: () => '', badNumber: () => false };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), cx, { filename: f });
+  run('src/ui/app/state.js');
+  const app = P.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/inspector/value-convert.js');
+  run('src/ui/time/data-section.js');
+  run('src/ui/time/events-section.js');
+  run('src/ui/time/tank-section.js');
+  run('src/ui/results/catalog.js');
+  run('src/ui/common/pipe-labels.js');
+  run('src/ui/results/columns.js');
+  run('src/ui/results/export.js');
+  UI.lineChart = { lineChart() {}, valuesTable() {} };
+  cx.document = Object.assign({}, documentStub, { addEventListener() {} });
+  run('src/ui/charts/profile-chart.js');
+  run('src/ui/time/run.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, timeOn: () => true, okResults: () => null });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  P.i18n.setLanguage('pt-BR');
+  const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+  const find = (n, pred) => { if (pred(n)) return n; for (const c of n.children || []) { const r = find(c, pred); if (r) return r; } return null; };
+  const byId = (n, id) => find(n, (x) => x.id === id);
+  const timeOn = (m) => { m.solution.time = Object.assign(M.newTimeControl(), { on: true, start: M.q(0, 'min'), stop: M.q(20, 'min'), step: M.q(10, 'min') }); return m; };
+  const grav = () => { const m = timeOn(P.examples.get('gravity').build()); m.scenarios.list.push({ id: 's1', name: 'filho', parent: 'base', overrides: {}, notes: '' }); return m; };
+  const fresh = (sid = 'base') => { app.model = grav(); app.model.scenarios.current = sid; app.undoStack = []; app.redoStack = []; };
+  const J1 = (sid = app.model.scenarios.current) => M.getObj(M.effective(app.model, sid), 'j:1');
+  const Q1 = (sid) => { const eff = M.effective(app.model, sid); const v = M.validate(eff); if (!v.ok) return NaN; const r = P.time.run(eff); return [...r.series.pipes[1].Q].map((x) => +(x * 3600).toFixed(4)); };
+  const timeSection = sections[0]; // data-section registers first
+
+  // item 7: a level typed and confirmed by the click on Add time data is the value of the new table
+  fresh();
+  const host = new Node('div');
+  timeSection(host, 1);
+  const add = find(host, (x) => x.tagName === 'BUTTON');
+  app.setVal('j:1', 'liquidElev', M.q(65, 'm')); // the change of the field, which the click makes first
+  add.fire('click');
+  ok('f309c58 item 7: the table starts at the level confirmed by the click, 65 m', JSON.stringify(J1().time.tables[0].v) === '[65,65]', JSON.stringify(J1().time.tables[0].v));
+  ok('… and keeps 92.1734 m³/h at 0, 10 and 20 min', Q1('base').join() === '92.1734,92.1734,92.1734', Q1('base').join());
+
+  // item 3: a point edited in the child is an override of the tables only; the use of the parent still reaches it
+  fresh('s1');
+  app.model.scenarios.current = 'base';
+  app.setVal('j:1', 'time', UI.timeData.newData(J1(), P.junctionTypes.get('reservoir').time.quantities(J1(), {})[0]));
+  app.model.scenarios.current = 's1';
+  UI.timeData.writeData('j:1', 'time', (n) => { n.tables[0].v = [50, 40]; });
+  const own = () => Object.keys(app.model.scenarios.list.find((s) => s.id === 's1').overrides).sort().join(',');
+  ok('f309c58 item 3: a point edited in the child overrides only its tables', own() === 'j:1|time.tables', own());
+  app.model.scenarios.current = 'base';
+  app.setVal('j:1', 'time.use', false);
+  ok('… so the data put aside in the parent are aside in the child too', J1('s1').time.use === false && Q1('s1').join() === '74.6622,74.6622,74.6622', Q1('s1').join());
+
+  // item 17: the data removed in the parent take the fragments of the child with them; a fragment saved is no data
+  fresh('base');
+  app.setVal('j:1', 'time', UI.timeData.newData(J1(), P.junctionTypes.get('reservoir').time.quantities(J1(), {})[0]));
+  app.model.scenarios.current = 's1';
+  app.setVal('j:1', 'time.interp', 'step');
+  app.model.scenarios.current = 'base';
+  app.setVal('j:1', 'time', null);
+  ok('f309c58 item 17: removed in the parent, the child keeps no fragment', J1('s1').time === null && own() === '', own());
+  app.undo();
+  ok('… one undo brings back the data and the interpolation of the child', J1('s1').time.interp === 'step' && J1('base').time.interp === 'linear');
+  const broken = grav();
+  broken.scenarios.list[1].overrides['j:1|time.interp'] = 'step';
+  ok('… a file with a fragment over no data: none, and the checklist passes', M.getObj(M.effective(broken, 's1'), 'j:1').time === null && M.validate(M.effective(broken, 's1')).ok);
+  // the whole data of a child written in a file before: split on load, the fields the parent has follow it
+  const old = grav();
+  old.junctions[0].time = UI.timeData.newData(M.getObj(old, 'j:1'), P.junctionTypes.get('reservoir').time.quantities(M.getObj(old, 'j:1'), {})[0]);
+  old.scenarios.list[1].overrides['j:1|time'] = Object.assign(M.clone(old.junctions[0].time), { interp: 'step' });
+  M.splitBlocksOnLoad(old);
+  ok('… the whole data of a child of an older file are split on load', JSON.stringify(Object.keys(old.scenarios.list[1].overrides)) === '["j:1|time.interp"]', JSON.stringify(Object.keys(old.scenarios.list[1].overrides)));
+
+  // item 16: the unit of a condition takes the number typed; so does another control of the block
+  fresh();
+  app.setVal('j:1', 'time', Object.assign(UI.timeData.newData(J1(), P.junctionTypes.get('reservoir').time.quantities(J1(), {})[0]), { start: 'single', when: [{ q: 'time', op: '>=', value: M.q(1, 'h') }] }));
+  const live = () => J1().time.when[0];
+  const block = UI.timeData.conditionBlock('tc', '', live(), (c) => UI.timeData.writeData('j:1', 'time', (n) => { n.when[0] = c; }), live);
+  const inp = byId(block, 'tc-v'), us = byId(block, 'tc-u'), op = byId(block, 'tc-op');
+  inp.value = '30'; inp.fire('change');
+  us.value = 'min'; us.fire('change');
+  ok('f309c58 item 16: 30 typed and min chosen: 30 min', JSON.stringify(live().value) === '{"value":30,"unit":"min"}', JSON.stringify(live().value));
+  inp.value = '45'; inp.fire('change');
+  op.value = '>'; op.fire('change');
+  ok('… 45 typed and another operator chosen: both stay', live().op === '>' && live().value.value === 45, JSON.stringify(live()));
+
+  // item 9: another quantity keeps the start and its condition; tables typed by the user only after a confirmation
+  const qs = P.junctionTypes.get('reservoir').time.quantities(J1(), {});
+  const other = qs.find((x) => x.what !== J1().time.what);
+  UI.timeData.writeData('j:1', 'time', (n) => { n.tables[0].v = [50, 60]; });
+  confirms.length = 0;
+  const steady1 = () => 1, unitM = () => 'm';
+  UI.timeData.changeQuantity('j:1', 'time', qs, other.what, steady1, (n, lo, nq) => { n.what = nq.what; n.tables = UI.timeData.freshTables(lo, nq, n, steady1, unitM); });
+  ok('f309c58 item 9: tables typed by the user: nothing changes before the confirmation', confirms.length === 1 && J1().time.what !== other.what && J1().time.tables[0].v.join() === '50,60');
+  app.version = 0;
+  confirms[0]();
+  const after = J1().time;
+  ok('… confirmed: the quantity changes, the start and its condition stay', after.what === other.what && after.start === 'single' && after.when[0].value.value === 45 && after.when[0].op === '>' && after.tables[0].t.join() === '0,1' && after.tables[0].v.join() === '1,1', JSON.stringify(after));
+
+  // item 19: the table of a level of 164.01 ft keeps its digits, and is 100 % of the steady state when relative
+  fresh();
+  app.setVal('j:1', 'liquidElev', M.q(164.01, 'ft'));
+  const lvl = P.junctionTypes.get('reservoir').time.quantities(J1(), {})[0];
+  const nd = UI.timeData.newData(J1(), lvl);
+  ok('f309c58 item 19: the new table holds 49.990248 m', nd.tables[0].v[0] === 49.990248, String(nd.tables[0].v[0]));
+  const relT = UI.timeData.rebase(J1(), lvl, nd.tables, 'relative');
+  ok('… relative: exactly 100 %', relT[0].v.join() === '100,100', relT[0].v.join());
+  const absT = UI.timeData.rebase(J1(), lvl, relT, 'absolute');
+  ok('… and back: 49.990248 m', absT[0].v.join() === '49.990248,49.990248', absT[0].v.join());
+  app.setVal('j:1', 'time', Object.assign(nd, { basis: 'relative', tables: relT }));
+  ok('… which the checklist takes', M.validate(app.eff()).ok);
+
+  // item 14: a pressure of the base converted to kPa(a) keeps the pressure of a child with another ambient pressure
+  fresh('s1');
+  app.setVal('sys', 'patm', M.q(60, 'kPa(a)'));
+  app.model.scenarios.current = 'base';
+  app.setVal('j:1', 'surfP', M.q(0, 'kgf/cm²(g)'));
+  const pBefore = U.toSI(J1('s1').surfP.value, J1('s1').surfP.unit, 'pressure', { patm: 60e3 });
+  UI.valueConvert.convertKeeping('j:1', 'surfP', 'pressure', { value: 101.325, unit: 'kPa(a)' });
+  const sp = J1('s1').surfP;
+  ok('f309c58 item 14: the base takes 101.325 kPa(a), the child keeps 0 kgf/cm²(g) at its 60 kPa', J1('base').surfP.unit === 'kPa(a)' && sp.unit === 'kgf/cm²(g)' && sp.value === 0 && near(U.toSI(sp.value, sp.unit, 'pressure', { patm: 60e3 }), pBefore), JSON.stringify(sp));
+  app.undo();
+  ok('… one undo step', J1('base').surfP.unit === 'kgf/cm²(g)' && !app.model.scenarios.list[1].overrides['j:1|surfP']);
+  UI.valueConvert.convertKeeping('j:1', 'liquidElev', 'length', { value: 50000, unit: 'mm' });
+  ok('… a conversion that needs no ambient pressure reaches the child', J1('s1').liquidElev.unit === 'mm');
+
+  // item 4: the density of a conversion of a gas is that of the steady state, not that of the time of the cursor
+  app.model = P.examples.get('air').build();
+  app.steadyResults = () => ({ ok: true, junctions: { 2: { rho: 8.796974 } } });
+  app.currentResults = () => ({ ok: true, junctions: { 2: { rho: 6.010742 } } });
+  ok('f309c58 item 4: the density of the steady state', UI.valueConvert.context('j:2', 'Q').ctx.rho === 8.796974);
+
+  // item 10: an event removed takes its references with it, and a new one does not take its name back
+  fresh();
+  app.model.events = [{ name: 'Evento 1', cond: { q: 'time', op: '>=', value: M.q(5, 'min') } }];
+  app.setVal('j:1', 'time', Object.assign(UI.timeData.newData(J1(), lvl), { start: 'combined', combined: 'Evento 1' }));
+  app.model.scenarios.current = 's1';
+  app.setVal('j:1', 'time.combined', 'Evento 1');
+  app.model.scenarios.current = 'base';
+  const evs = UI.timeEvents.section();
+  const rm = find(evs, (x) => x.tagName === 'BUTTON' && x.html === P.i18n.t('time.system.events.remove'));
+  rm.fire('click');
+  ok('f309c58 item 10: removed, no junction waits for it any more', app.model.events.length === 0 && J1('base').time.combined === '' && J1('s1').time.combined === '');
+  ok('… and the checklist asks for an event', !M.validate(app.eff()).ok);
+  app.undo();
+  ok('… undo: the event and its links', app.model.events.length === 1 && J1('s1').time.combined === 'Evento 1');
+  app.model.events = [];
+  const evs2 = UI.timeEvents.section();
+  find(evs2, (x) => x.tagName === 'BUTTON' && x.html === P.i18n.t('time.system.events.add')).fire('click');
+  ok('… a new event takes a name no junction waits for', app.model.events.length === 1 && app.model.events[0].name !== 'Evento 1', app.model.events[0].name);
+
+  // items 11 and 13: the first table of a tank, and of the heat of a vessel, from the geometry as it is
+  const tk = { height: M.q(5, 'm'), area: M.q(100, 'm²') };
+  ok('f309c58 item 13: the table of a tank of 100 m² by 5 m: 500 m³', JSON.stringify(UI.tankSection.tableFrom(tk).V) === '[0,500]');
+  ok('… the table a new tank starts with is not one of the user', !UI.tankSection.ownTable(P.time.tanks.newTank(J1()).table) && UI.tankSection.ownTable({ h: [0, 5], V: [0, 40], hUnit: 'm', vUnit: 'm³' }));
+
+  // item 2: the decimals of a fixed column follow its smallest value
+  const C = UI.resultColumns;
+  const col = { k: 'Q', x: '0.00', c: 'volFlow', u: 'm³/s' };
+  const rowsQ = [{ Q: 15.22 / 3600 }, { Q: 0 }];
+  const qcol = Object.assign({}, col);
+  const realNumber = C.number;
+  C.number = (c, r) => r.Q;
+  ok('f309c58 item 2: 15.22 m³/h in m³/s shows 0.0042, not 0.00', C.decimalsOf(qcol, rowsQ, {}) === 4 && C.cellValue(qcol, rowsQ[0], {}, 'pipes', 4) === '0,0042');
+  ok('… a column of values of 1 or more keeps its two decimals', C.decimalsOf(qcol, [{ Q: 15.22 }, { Q: 0.5 }], {}) === 2);
+  C.number = realNumber;
+
+  // item 18: the path of a profile through pipes in service
+  const eff = { pipes: [{ id: 1, up: 1, down: 2 }, { id: 2, up: 2, down: 3 }, { id: 3, up: 1, down: 3, closed: true }] };
+  const via = (pp) => (pp ? pp.map((x) => 'P' + x.pipe.id).join(' → ') : 'none');
+  ok('f309c58 item 18: J1 to J3 through P1 and P2, not the closed P3', via(UI.profileChart.findPath(eff, 1, 3, (p) => !p.closed)) === 'P1 → P2' && via(UI.profileChart.findPath(eff, 1, 3)) === 'P3');
+
+  // TODO b: the times of a run of 0.2 s tell fractions of a second apart
+  const TF = UI.timeFormat;
+  const d = TF.clockDigits({ times: [0, 0.05, 0.1, 0.15, 0.2], events: [] });
+  ok('f309c58 TODO: steps of 0.05 s give 00:00:00,20 and 00:00:00,00', d === 2 && TF.clock(0.2, d) === '00:00:00,20' && TF.clock(0, d) === '00:00:00,00', TF.clock(0.2, d));
+  ok('… whole seconds keep hh:mm:ss', TF.clockDigits({ times: [0, 600, 1200], events: [] }) === 0 && TF.clock(600) === '00:10:00');
 }
 
 console.log(`\n${pass} checks passed, ${fail} failed`);

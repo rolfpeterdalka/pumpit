@@ -61,8 +61,9 @@
     }
     return { vals };
   }
-  // the pressure of a junction: its node, or the inlet of a device
-  const fieldOf = (o) => (o.fields.includes('P') ? 'P' : o.fields.includes('P1') ? 'P1' : null);
+  // the pressure of a junction: its static pressure (Ps: the imposed one of a static boundary, otherwise at the pipe the
+  // liquid comes in by), the pressure of its node when it has no Ps (a reservoir, at rest), or the inlet of a device
+  const fieldOf = (o) => (o.fields.includes('Ps') ? 'Ps' : o.fields.includes('P') ? 'P' : o.fields.includes('P1') ? 'P1' : null);
   function junctionAt(id, head) {
     const r = run(), o = r && r.junctions[id], f = o && fieldOf(o);
     if (!f) return null;

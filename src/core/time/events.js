@@ -190,8 +190,11 @@
   }
   // the value of a condition's quantity in a step: on its object, or its difference to the second one
   function valueOf(pc, S) {
-    if (pc.q === 'time') return S.t;
-    if (pc.q === 'elapsed') return S.t - S.ta;
+    // a time equal to the value of the condition but for the rounding of the numbers is that value (decision T-01)
+    if (pc.q === 'time' || pc.q === 'elapsed') {
+      const x = pc.q === 'time' ? S.t : S.t - S.ta;
+      return Number.isFinite(pc.v) && PumpIt.time.tables.sameTime(x, pc.v) ? pc.v : x;
+    }
     const a = read(pc.q, pc, S);
     return pc.second ? a - read(pc.q, pc.second, S) : a;
   }

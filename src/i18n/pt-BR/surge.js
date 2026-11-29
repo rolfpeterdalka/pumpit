@@ -501,7 +501,7 @@ PumpIt.i18n.add('pt-BR', {
       warningsHint: 'Avisos da corrida do golpe de aríete.',
       kinds: { event: 'evento', info: 'informação', warning: 'aviso' },
       fields: {
-        P: 'Pressão', P1: 'Pressão de entrada', P2: 'Pressão de saída', net: 'Vazão mássica líquida para a rede', m: 'Vazão mássica', s: 'Rotação', dH: 'Altura', T: 'Torque', V: 'Volume da cavidade',
+        P: 'Pressão', Ps: 'Pressão estática', P1: 'Pressão de entrada', P2: 'Pressão de saída', net: 'Vazão mássica líquida para a rede', m: 'Vazão mássica', s: 'Rotação', dH: 'Altura', T: 'Torque', V: 'Volume da cavidade',
         level: 'Nível do líquido', mt: 'Vazão para o tanque ou vaso', Pg: 'Pressão do gás', Vg: 'Volume do gás', mr: 'Vazão aliviada', x: 'Abertura', Va: 'Volume de ar', ma: 'Massa de ar', mair: 'Vazão de ar que entra',
         th: 'Ângulo do disco', Td: 'Torque sobre o disco', xd: 'Curso do disco', Fd: 'Força sobre o disco',
       },

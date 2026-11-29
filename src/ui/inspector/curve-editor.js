@@ -87,8 +87,11 @@
         const cv = H.makeCurve(c.x, c.y, c.fit);
         s.appendChild(miniPlot(c, cv));
         if (cv.kind === 'poly') {
-          const terms = cv.a.map((a, i) => `${i === 0 ? '' : a >= 0 ? ' + ' : ' − '}${F.fmt(i === 0 ? a : Math.abs(a), 4)}${i ? '·Q' + (i > 1 ? '<sup>' + i + '</sup>' : '') : ''}`).join('');
-          s.appendChild(hint(tx('fit', { terms })));
+          // in Q itself when the points start near zero; otherwise in t = (Q − x0) / s, from −1 to 1 over the points
+          // (the coefficients in Q of points far from zero are huge numbers that cancel, and 4 digits of them say nothing)
+          const plain = Math.abs(cv.x0) <= 2 * cv.s, a = plain ? H.expand(cv.c, cv.x0, cv.s) : cv.c, x = plain ? 'Q' : 't';
+          const terms = a.map((ai, i) => `${i === 0 ? '' : ai >= 0 ? ' + ' : ' − '}${F.fmt(i === 0 ? ai : Math.abs(ai), 4)}${i ? '·' + x + (i > 1 ? '<sup>' + i + '</sup>' : '') : ''}`).join('');
+          s.appendChild(hint(plain ? tx('fit', { terms }) : tx('fitT', { terms, x0: F.fmt(cv.x0, 6), s: F.fmt(cv.s, 4) })));
         }
         if (o.yCat === 'pct') pctHints(s, c, cv);
       } catch (e) { s.appendChild(hint(F.esc(e.message))); }

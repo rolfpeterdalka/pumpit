@@ -169,7 +169,8 @@
       <label>${F.esc(t('charts.profile.unit'))}<select class="unit-sel" data-t="surge.profile" data-c="${cat}" data-cat="${cat}">${U.list(cat).map((x) => F.option(x, F.unit(x), x === u)).join('')}</select></label>`;
     const run = app.surgeRun();
     if (!run) { box.innerHTML = `<div class="empty">${F.esc(tx('noRun'))}</div>`; return; }
-    const path = UI.profileChart.findPath(eff, a, b);
+    // the shortest path through the pipes of the water hammer; when only one through others exists, the pipe that is out
+    const path = UI.profileChart.findPath(eff, a, b, (p) => !!run.pipes[p.id]) || UI.profileChart.findPath(eff, a, b);
     if (!path || !path.length) { box.innerHTML = `<div class="empty">${F.esc(t('charts.profile.noPath'))}</div>`; return; }
     const off = path.find(({ pipe }) => !run.pipes[pipe.id]);
     if (off) { box.innerHTML = `<div class="empty">${F.esc(tx('pathOff', { pipe: 'P' + off.pipe.id }))}</div>`; return; }

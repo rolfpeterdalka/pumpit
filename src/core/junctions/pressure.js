@@ -24,6 +24,11 @@
       const P = net.si(j.P, 'pressure');
       return net.addNode({ kind: j.ptype === 'static' ? 'fixedStatic' : 'fixed', value: P, z, jid: j.id });
     },
+    // the static pressure of the junction is the one imposed, at the end of its pipe, whichever way the liquid flows
+    // (the rule of the inlet gave the stagnation pressure of a source: review of f309c58, item 12)
+    nodeResults(j, jr, rc) {
+      if (j.ptype === 'static' && rc.nd && rc.nd.kind === 'fixedStatic') jr.Pin = jr.Pout = rc.nd.value;
+    },
 
     // time simulation: the pressure follows a table; for a gas in the adiabatic model, its temperature a second column
     time: {

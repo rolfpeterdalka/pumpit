@@ -3,7 +3,7 @@
 // start (by the clock or after events, with the condition of each event), the tables of time × value, whether they
 // repeat and how they go between points. A pump driven by its speed also says what it does when the table stops it.
 // The section shows with the time simulation on, or when the junction has time data kept. Every change writes the time
-// data whole (one undo step).
+// data that changed, field by field (one undo step).
 (function (root) {
   const PumpIt = root.PumpIt;
   const UI = PumpIt.ui, M = PumpIt.model, U = PumpIt.units;
@@ -44,7 +44,7 @@
     try {
       const v = qt.steady(j, (x, cat) => U.toSI(x.value, x.unit, cat, ctx));
       if (unit === '%' && qt.cat !== 'percent') return 100;
-      return +U.fromSI(v, unit === '%' ? '%' : unit, qt.cat === 'none' ? 'none' : qt.cat, ctx).toPrecision(6);
+      return +U.fromSI(v, unit === '%' ? '%' : unit, qt.cat === 'none' ? 'none' : qt.cat, ctx).toPrecision(12);
     } catch (e) { return NaN; }
   }
 
@@ -55,7 +55,7 @@
     const sys = app.eff().system, unit = (sys.fluidGas && sys.fluidGas.T && sys.fluidGas.T.unit) || 'K';
     try {
       const T = qt.second.steady(j, (x, cat) => U.toSI(x.value, x.unit, cat), { T: PumpIt.fluids.evaluateGas(sys).T });
-      return +U.fromSI(T, unit, 'temperature').toPrecision(6);
+      return +U.fromSI(T, unit, 'temperature').toPrecision(12);
     } catch (e) { return NaN; }
   }
   const tempUnit = () => { const T = app.eff().system.fluidGas && app.eff().system.fluidGas.T; return (T && T.unit) || 'K'; };
@@ -73,7 +73,7 @@
     const conv = (x, vUnit) => {
       const y = v === 'relative' ? (U.toSI(x, vUnit, cat, ctx) / steady) * 100 : U.fromSI((x / 100) * steady, unit, cat, ctx);
       if (!Number.isFinite(y)) throw new Error('not finite');
-      return +y.toPrecision(6);
+      return +y.toPrecision(12);
     };
     try {
       return tables.map((tb0) => {
@@ -84,8 +84,8 @@
         if (qt.second && PumpIt.time.tables.hasSecond(tb)) {
           const K = (x, u) => U.toSI(x, u, 'temperature'), T0 = steady2In(j, qt, 'absolute'), Tu = tempUnit();
           const T0K = K(T0, Tu);
-          if (v === 'relative' && T0K > 0) tb.v2 = tb.v2.map((x) => +((K(x, tb.v2Unit) / T0K) * 100).toPrecision(6));
-          else if (v === 'absolute' && T0K > 0) tb.v2 = tb.v2.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(6));
+          if (v === 'relative' && T0K > 0) tb.v2 = tb.v2.map((x) => +((K(x, tb.v2Unit) / T0K) * 100).toPrecision(12));
+          else if (v === 'absolute' && T0K > 0) tb.v2 = tb.v2.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(12));
           tb.v2Unit = v === 'relative' ? '%' : Tu;
         }
         return tb;
@@ -103,6 +103,51 @@
   // a new condition: the time, from one hour on
   const newCondition = () => ({ q: 'time', op: '>=', value: { value: 1, unit: 'h' } });
 
+  // An edit of the time data (path 'time', or 'surge' for the water hammer) of the object key: fn changes a copy of the
+  // data as they are when the edit happens (the panel may still show those of before: a number typed and confirmed by
+  // the click that made the edit), and only the fields that changed are written, each one an override of its own in a
+  // scenario, so that the others follow the parent (review of f309c58, items 3 and 7). One undo step.
+  function writeData(key, path, fn) {
+    const o = app.effObj(key), d = o && o[path];
+    if (!d || typeof d !== 'object') return;
+    const next = M.clone(d);
+    fn(next, o);
+    // (a field that goes, as the tables of the trip of a pump, leaves data of another kind: written whole)
+    if (Object.keys(d).some((f) => next[f] === undefined)) { app.setVal(key, path, next); return; }
+    const pairs = [];
+    for (const f of Object.keys(next)) if (!M.deepEqual(d[f], next[f])) pairs.push([path + '.' + f, next[f]]);
+    if (pairs.length) app.setVals(key, pairs);
+  }
+  // whether the tables of data d still hold the steady value of their quantity qt (as new data start), so that another
+  // quantity loses nothing the user typed; steady(j, qt, unit): the steady value in a unit
+  function untouched(j, qt, d, steady) {
+    if (!qt || qt.noTable || !Array.isArray(d.tables)) return true;
+    return d.tables.every((tb) => {
+      const x = d.basis === 'relative' ? 100 : steady(j, qt, tb.vUnit);
+      return Number.isFinite(x) && (tb.v || []).every((v) => Math.abs(v - x) <= 1e-9 * Math.max(1, Math.abs(x))) && !PumpIt.time.tables.hasSecond(tb);
+    });
+  }
+  // the tables of data d for another quantity nq: the times kept, the values at its steady value (100 % in a relative
+  // table)
+  function freshTables(j, nq, d, steady, unitOf) {
+    const unit = d.basis === 'relative' ? '%' : unitOf(nq.cat, 'absolute');
+    const x = d.basis === 'relative' ? 100 : steady(j, nq, unit);
+    return (d.tables || []).map((tb) => ({ t: tb.t.slice(), v: tb.t.map(() => (Number.isFinite(x) ? x : 0)), tUnit: tb.tUnit, vUnit: unit }));
+  }
+  // a change of the quantity of the data of key (path 'time' or 'surge') to nq: the trigger, its conditions, the
+  // repetition and the interpolation stay; the tables start again at the steady value of nq, after a confirmation when
+  // they hold values of the user (item 9 of the review of f309c58). build(next, o) completes the data for nq.
+  function changeQuantity(key, path, qs, v, steady, build) {
+    const o = app.effObj(key), d = o && o[path];
+    const nq = qs.find((x) => x.what === v);
+    if (!d || !nq || d.what === v) return;
+    const apply = () => writeData(key, path, (n, lo) => build(n, lo, nq));
+    const qt = qs.find((x) => x.what === d.what);
+    if (untouched(o, qt, d, steady)) { apply(); return; }
+    app.renderAll(); // the selector shows the quantity in use until the user confirms
+    UI.dialogs.confirmBox(tx('whatTitle'), tx('whatDiscard', { what: tx('whats.' + d.what) }), tx('whatOk'), apply);
+  }
+
   I.addSection('junction', (host, id) => {
     const key = 'j:' + id;
     const j = app.effObj(key);
@@ -118,11 +163,16 @@
     if (!qs.length) { s.appendChild(UI.forms.hint(F.esc(tx('noQuantity')))); return; }
     if (!d) {
       const b = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('add')));
-      b.addEventListener('click', () => app.setVal(key, 'time', newData(j, qs[0])));
+      // the junction as it is at the click: a level typed and confirmed by this click is the steady value (item 7)
+      b.addEventListener('click', () => {
+        const lj = app.effObj(key);
+        const lq = lj && def.time.quantities(lj, PumpIt.time.inputs.regimeOf(app.eff()))[0];
+        if (lq && !(lj.time && typeof lj.time === 'object')) app.setVal(key, 'time', newData(lj, lq));
+      });
       s.appendChild(b);
       return;
     }
-    const write = (fn) => { const next = M.clone(d); fn(next); app.setVal(key, 'time', next); };
+    const write = (fn) => writeData(key, 'time', fn);
     const field = (label, ctl, opts) => UI.forms.wrap(key, 'time', label, ctl, opts);
     const select = (id2, options, value, onChange) => {
       const sel = el('select', { id: `td-${id}-${id2}` }, options.map(([v, l]) => F.option(v, l, String(v) === String(value))).join(''));
@@ -132,18 +182,22 @@
 
     s.appendChild(UI.forms.chk(key, 'time.use', tx('use')));
     const qt = qs.find((x) => x.what === d.what) || null;
-    // the quantity: a change brings the tables to a unit of its category
-    s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => write((n) => {
-      const nq = qs.find((x) => x.what === v);
-      n.what = v;
-      for (const tb of n.tables || []) if (n.basis !== 'relative') tb.vUnit = unitFor(nq.cat, 'absolute');
-    }))));
+    // the quantity: its tables start again at its steady value (the numbers of a level are no pressure), the trigger
+    // stays; tables the user typed go only after a confirmation
+    s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => {
+      changeQuantity(key, 'time', qs, v, steadyIn, (n, lo, nq) => { n.what = nq.what; n.tables = freshTables(lo, nq, n, steadyIn, unitFor); });
+    })));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
     // absolute or relative values: the numbers of the tables follow, when the steady value is known
     s.appendChild(field(tx('basis'), select('basis', PumpIt.time.inputs.BASES.map((b) => [b, tx('bases.' + b)]), d.basis, (v) => {
-      const tables = rebase(j, qt, d.tables || [], v);
-      if (!tables) { app.toast(tx('basisNoSteady')); app.renderAll(); return; }
-      write((n) => { n.tables = tables; n.basis = v; });
+      let none = false;
+      write((n, lo) => {
+        if (n.basis === v) return;
+        const tables = rebase(lo, qt, n.tables || [], v);
+        if (!tables) { none = true; return; }
+        n.tables = tables; n.basis = v;
+      });
+      if (none) { app.toast(tx('basisNoSteady')); app.renderAll(); }
     }), { info: tx('basisHint') }));
     // how the tables start: the conditions and the tables the trigger needs are added
     s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, tx('starts.' + x)]), d.start, (v) => write((n) => {
@@ -156,16 +210,17 @@
     // after an event, a table starts at its first point or where it takes the value in use (item 5 of D.10)
     if (d.start !== 'time') s.appendChild(field(tx('resume'), select('resume', PumpIt.time.inputs.RESUMES.map((x) => [x, tx('resumes.' + x)]), d.resume || 'start', (v) => write((n) => { n.resume = v; })), { info: tx('resumeHint') }));
     const nE = E().EVENTS[d.start] || 0, nT = E().TABLES[d.start] || 1;
-    for (let e = 0; e < nE; e++) s.appendChild(conditionBlock(`td-${id}-e${e}`, tx('event', { n: e + 1 }), (d.when || [])[e] || newCondition(), (c) => write((n) => { n.when = n.when || []; n.when[e] = c; })));
+    const liveWhen = (e) => () => { const lo = app.effObj(key); return lo && lo.time && (lo.time.when || [])[e]; };
+    for (let e = 0; e < nE; e++) s.appendChild(conditionBlock(`td-${id}-e${e}`, tx('event', { n: e + 1 }), (d.when || [])[e] || newCondition(), (c) => write((n) => { n.when = n.when || []; n.when[e] = c; }), liveWhen(e)));
     // the temperature of the gas a boundary supplies, a second column of its tables (item 3 of D.10): on, every table gets
     // it, at the steady temperature; off, the steady temperature applies
     const second = qt.second && d.tables.slice(0, nT).every((tb) => PumpIt.time.tables.hasSecond(tb));
     if (qt.second) {
       const c = el('input', { type: 'checkbox', id: `td-${id}-second` });
       c.checked = second;
-      c.addEventListener('change', () => write((n) => {
+      c.addEventListener('change', () => write((n, lo) => {
         for (const tb of n.tables || []) {
-          if (c.checked) { const T0 = steady2In(j, qt, n.basis); tb.v2 = tb.t.map(() => (Number.isFinite(T0) ? T0 : 0)); tb.v2Unit = n.basis === 'relative' ? '%' : tempUnit(); }
+          if (c.checked) { const T0 = steady2In(lo, qt, n.basis); tb.v2 = tb.t.map(() => (Number.isFinite(T0) ? T0 : 0)); tb.v2Unit = n.basis === 'relative' ? '%' : tempUnit(); }
           else { delete tb.v2; delete tb.v2Unit; }
         }
       }));
@@ -211,8 +266,12 @@
   // the name of a quantity of a condition: the head of a pump is, in the compressible mode, the isentropic head of a compressor
   const qLabel = (k, eff) => tx('cond.qs.' + (k === 'pumpHead' && eff && M.isCompressible(eff) ? 'pumpHeadGas' : k));
   const OP_LABEL = { '>': '>', '>=': '≥', '<': '<', '<=': '≤', '=': '=', '!=': '≠' };
-  function conditionBlock(pfx, title, c, onChange) {
+  // live(): the condition as it is when a control changes (the panel may show the one of before: a number typed and
+  // confirmed by the click on another control of the block), which every change starts from (item 16 of the review of
+  // f309c58); without it, c
+  function conditionBlock(pfx, title, c, onChange, live) {
     const eff = app.eff();
+    const cur = () => M.clone((live && live()) || c);
     const Q = E().QUANTITIES;
     const box = el('div', { class: 'td-block' });
     if (title) box.appendChild(el('div', { class: 'td-title' }, F.esc(title)));
@@ -249,40 +308,46 @@
     if (q.at) {
       const obs = objects();
       box.appendChild(lab(tx('cond.obj'), select('obj', (obs.some(([k]) => k === c.obj) ? [] : [['', '—']]).concat(obs), c.obj || '', (v) => {
-        const n = Object.assign({}, c, { obj: v || undefined });
-        if (q.at === 'state') { const ob = E().objectOf(eff, v); n.value = ob && ob.def.time.states.includes(c.value) ? c.value : ob ? ob.def.time.states[0] : ''; }
+        const n = Object.assign(cur(), { obj: v || undefined });
+        if (q.at === 'state') { const ob = E().objectOf(eff, v); n.value = ob && ob.def.time.states.includes(n.value) ? n.value : ob ? ob.def.time.states[0] : ''; }
         onChange(n);
       })));
-      if (E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end'), select('end', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end, (v) => onChange(Object.assign({}, c, { end: v })))));
+      if (E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end'), select('end', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end, (v) => onChange(Object.assign(cur(), { end: v })))));
       // the difference to the same quantity of a second object (a pressure difference takes a unit of its own)
       if (E().canDiffer(c.q)) {
         box.appendChild(lab(tx('cond.diff'), select('obj2', [['', tx('cond.noDiff')]].concat(obs), c.obj2 || '', (v) => {
-          const n = Object.assign({}, c);
-          if (v) { n.obj2 = v; if (E().needsEnd(q.at)) n.end2 = c.end2 === 'out' ? 'out' : 'in'; } else { delete n.obj2; delete n.end2; }
+          const n = cur();
+          if (v) { n.obj2 = v; if (E().needsEnd(q.at)) n.end2 = n.end2 === 'out' ? 'out' : 'in'; } else { delete n.obj2; delete n.end2; }
           const cat = E().valueCat(n);
           if (n.value && typeof n.value === 'object' && !PumpIt.units.has(cat, n.value.unit)) n.value = { value: n.value.value, unit: unitFor(cat, 'absolute') };
           onChange(n);
         })));
-        if (c.obj2 && E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end2'), select('end2', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end2, (v) => onChange(Object.assign({}, c, { end2: v })))));
+        if (c.obj2 && E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end2'), select('end2', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end2, (v) => onChange(Object.assign(cur(), { end2: v })))));
       }
     }
     const ops = q.at === 'state' ? E().STATE_OPS : E().NUMERIC_OPS;
-    box.appendChild(lab(tx('cond.op'), select('op', ops.map((o) => [o, OP_LABEL[o]]), c.op, (v) => onChange(Object.assign({}, c, { op: v })))));
+    box.appendChild(lab(tx('cond.op'), select('op', ops.map((o) => [o, OP_LABEL[o]]), c.op, (v) => onChange(Object.assign(cur(), { op: v })))));
     if (q.at === 'state') {
       const ob = c.obj && E().objectOf(eff, c.obj);
       const states = ob && ob.def && ob.def.time && ob.def.time.states ? ob.def.time.states : [];
-      box.appendChild(lab(tx('cond.value'), select('state', states.map((x) => [x, tx('cond.states.' + x)]), c.value, (v) => onChange(Object.assign({}, c, { value: v })))));
+      box.appendChild(lab(tx('cond.value'), select('state', states.map((x) => [x, tx('cond.states.' + x)]), c.value, (v) => onChange(Object.assign(cur(), { value: v })))));
     } else {
       const vcat = E().valueCat(c);
       const v = c.value && typeof c.value === 'object' ? c.value : { value: NaN, unit: unitFor(vcat, 'absolute') };
       const inp = el('input', { type: 'text', inputmode: 'decimal', id: `${pfx}-v`, autocomplete: 'off' });
       inp.value = F.inputStr(v.value);
-      inp.addEventListener('change', () => { if (PumpIt.ui.forms.badNumber(inp)) return; const n = F.parseNum(inp.value); onChange(Object.assign({}, c, { value: { value: Number.isFinite(n) ? n : null, unit: v.unit } })); });
+      let us = null;
+      inp.addEventListener('change', () => { if (PumpIt.ui.forms.badNumber(inp)) return; const n = F.parseNum(inp.value); onChange(Object.assign(cur(), { value: { value: Number.isFinite(n) ? n : null, unit: us ? us.value : v.unit } })); });
       const f = lab(tx('cond.value'), inp);
       if (vcat !== 'none' && vcat !== 'percent') {
         const label = tx('cond.value');
-        const us = el('select', { class: 'unit', id: `${pfx}-u`, 'aria-label': t('inspector.fields.unitOf', { label }) }, UI.forms.unitOptions(vcat, v.unit));
-        us.addEventListener('change', () => onChange(Object.assign({}, c, { value: { value: v.value, unit: us.value } })));
+        us = el('select', { class: 'unit', id: `${pfx}-u`, 'aria-label': t('inspector.fields.unitOf', { label }) }, UI.forms.unitOptions(vcat, v.unit));
+        // the number in the field, which a click on the selector may have just confirmed (as forms.qty)
+        us.addEventListener('change', () => {
+          if (PumpIt.ui.forms.badNumber(inp)) { us.value = v.unit; return; }
+          const n = F.parseNum(inp.value);
+          onChange(Object.assign(cur(), { value: { value: Number.isFinite(n) ? n : null, unit: us.value } }));
+        });
         f.querySelector('.ctl').appendChild(us);
       } else if (vcat === 'percent') f.querySelector('.ctl').appendChild(el('span', { class: 'muted small', style: 'align-self:center;padding:0 2px' }, '%'));
       box.appendChild(f);
@@ -345,5 +410,5 @@
     return html;
   }
 
-  UI.timeData = { newData, newCondition, DEFAULT_UNIT, modelData, conditionText, conditionBlock, rebase };
+  UI.timeData = { newData, newCondition, DEFAULT_UNIT, modelData, conditionText, conditionBlock, rebase, writeData, untouched, freshTables, changeQuantity };
 })(window);

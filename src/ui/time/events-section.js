@@ -36,6 +36,18 @@
     }
   }
 
+  // A name the junctions of any scenario start with (combined), or an event joins: a new event never takes it, so it
+  // cannot start a table that waited for an event removed (item 10 of the review of f309c58)
+  function referenced(list, name) {
+    if (list.some((e) => Array.isArray(e.of) && e.of.includes(name))) return true;
+    const uses = (d) => !!d && typeof d === 'object' && d.combined === name;
+    if (app.model.junctions.some((j) => DATA.some((f) => uses(j[f])))) return true;
+    return app.model.scenarios.list.some((s) => Object.keys(s.overrides).some((k) => {
+      const f = k.slice(k.indexOf('|') + 1);
+      return DATA.includes(f) ? uses(s.overrides[k]) : DATA.some((x) => f === x + '.combined') && s.overrides[k] === name;
+    }));
+  }
+
   function section() {
     const s = UI.forms.section(tx('title'), { info: tx('hint') });
     const list = (app.model.events || []).map((e) => M.clone(e));
@@ -64,7 +76,7 @@
         save();
       });
       box.appendChild(field(tx('kind'), kind));
-      if (!e.op) box.appendChild(UI.timeData.conditionBlock(`te-${i}`, '', e.cond || UI.timeData.newCondition(), (c) => { e.cond = c; save(); }));
+      if (!e.op) box.appendChild(UI.timeData.conditionBlock(`te-${i}`, '', e.cond || UI.timeData.newCondition(), (c) => { e.cond = c; save(); }, () => e.cond));
       else {
         // the events it joins: every other one, ticked
         const others = list.filter((x, k) => k !== i && x.name);
@@ -84,7 +96,15 @@
         box.appendChild(g);
       }
       const rm = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('remove')));
-      rm.addEventListener('click', () => { list.splice(i, 1); save(); });
+      // the event and every reference to it: the events that joined it leave it out, the junctions that started with it
+      // wait for no event (their checklist asks for one); one undo step
+      rm.addEventListener('click', () => {
+        const snap = JSON.stringify(app.model);
+        list.splice(list.indexOf(e), 1);
+        if (e.name) rename(list, e.name, '');
+        for (const x of list) if (Array.isArray(x.of)) x.of = x.of.filter((n) => n !== '');
+        app.setEvents(list, snap);
+      });
       const row = el('div', { class: 'btn-row' });
       row.appendChild(rm);
       box.appendChild(row);
@@ -93,7 +113,7 @@
     const add = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('add')));
     add.addEventListener('click', () => {
       let n = list.length + 1;
-      while (list.some((x) => x.name === tx('newName', { n }))) n++;
+      while (list.some((x) => x.name === tx('newName', { n })) || referenced(list, tx('newName', { n }))) n++;
       list.push({ name: tx('newName', { n }), cond: UI.timeData.newCondition() });
       save();
     });

@@ -269,6 +269,7 @@ PumpIt.i18n.add('pt-BR', {
       linear: 'Interpolação linear',
       clear: 'Limpar',
       fit: 'Ajuste (unidades da tabela): y = {terms}',
+      fitT: 'Ajuste (unidades da tabela): y = {terms}, com t = (Q − {x0}) / {s}',
       plotAria: 'Pontos e curva ajustada',
       pctPoints: 'Os pontos de eficiência devem ficar acima de 0 % e até 100 % (0 % só na vazão zero); a bomba fica pendente no checklist.',
       pctFit: 'A curva ajustada chega a {v} % entre os pontos, fora de 0 a 100 %: sem potência no eixo onde isso acontece. A interpolação linear segue os pontos.',

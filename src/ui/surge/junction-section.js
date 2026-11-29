@@ -3,7 +3,7 @@
 // of the water hammer, j.surge, kept apart from those of the time simulation (decision W-14): in use or kept aside, the
 // quantity a table drives (or the trip or the start of a pump), absolute or relative values, how the tables start (by the
 // clock or after events, with the editor of conditions of the time simulation), the tables of time × value in seconds,
-// whether they repeat and how they go between points. Every change writes the data whole (one undo step).
+// whether they repeat and how they go between points. Every change writes the fields that changed (one undo step).
 (function (root) {
   const PumpIt = root.PumpIt;
   const UI = PumpIt.ui, I = UI.inspector, M = PumpIt.model, U = PumpIt.units;
@@ -24,7 +24,7 @@
     try {
       const v = qt.steady(j, (x, cat) => U.toSI(x.value, x.unit, cat, ctx));
       if (unit === '%' && qt.cat !== 'percent') return 100;
-      return +U.fromSI(v, unit === '%' ? '%' : unit, qt.cat === 'none' ? 'none' : qt.cat, ctx).toPrecision(6);
+      return +U.fromSI(v, unit === '%' ? '%' : unit, qt.cat === 'none' ? 'none' : qt.cat, ctx).toPrecision(12);
     } catch (e) { return NaN; }
   }
   // new data: the trip of a pump at 0 s, or a table of the first quantity, its steady value held for a second
@@ -55,13 +55,17 @@
       const row = el('div', { class: 'btn-row' });
       for (const qt of qs) {
         const b = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('add.' + (qt.noTable ? qt.what : 'table'), { what: tx('whats.' + qt.what) })));
-        b.addEventListener('click', () => app.setVal(key, 'surge', newData(j, qt)));
+        // the junction as it is at the click (a value typed and confirmed by this click is the steady one)
+        b.addEventListener('click', () => {
+          const lj = app.effObj(key), lq = lj && SI().quantities(lj).find((x) => x.what === qt.what);
+          if (lq && !(lj.surge && typeof lj.surge === 'object')) app.setVal(key, 'surge', newData(lj, lq));
+        });
         row.appendChild(b);
       }
       s.appendChild(row);
       return;
     }
-    const write = (fn) => { const next = M.clone(d); fn(next); app.setVal(key, 'surge', next); };
+    const write = (fn) => UI.timeData.writeData(key, 'surge', fn);
     const field = (label, ctl, opts) => UI.forms.wrap(key, 'surge', label, ctl, opts);
     const select = (id2, options, value, onChange) => {
       const sel = el('select', { id: `sd-${id}-${id2}` }, options.map(([v, l]) => F.option(v, l, String(v) === String(value))).join(''));
@@ -70,14 +74,33 @@
     };
     s.appendChild(UI.forms.chk(key, 'surge.use', tx('use')));
     const qt = qs.find((x) => x.what === d.what) || null;
-    // the quantity: a change starts the data again for it
+    // the quantity: its tables start again at its steady value, the trigger and its conditions stay when the new quantity
+    // takes them; tables the user typed go only after a confirmation (item 9 of the review of f309c58)
     s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => {
-      const nq = qs.find((x) => x.what === v);
-      if (nq) app.setVal(key, 'surge', Object.assign(newData(j, nq), { use: d.use }));
+      UI.timeData.changeQuantity(key, 'surge', qs, v, steadyIn, (n, lo, nq) => {
+        const fresh = newData(lo, nq), oq = qs.find((x) => x.what === n.what);
+        const keepStart = nq.noTable ? SI().TRIP_STARTS.includes(n.start) : E().STARTS.includes(n.start);
+        const was = n;
+        for (const k of Object.keys(n)) delete n[k];
+        Object.assign(n, fresh, { use: was.use });
+        if (keepStart) {
+          n.start = was.start; n.when = M.clone(was.when || []);
+          if (was.combined !== undefined) n.combined = was.combined;
+        }
+        if (nq.noTable) { if (n.start === 'time') n.at = was.at && oq && oq.noTable ? was.at : n.at || { value: 0, unit: 's' }; return; }
+        if (oq && !oq.noTable && Array.isArray(was.tables)) {
+          Object.assign(n, { basis: was.basis, repeat: was.repeat, interp: was.interp });
+          if (was.resume !== undefined) n.resume = was.resume;
+          n.tables = UI.timeData.freshTables(lo, nq, was, steadyIn, unitFor);
+        }
+        while (n.when.length < (E().EVENTS[n.start] || 0)) n.when.push(newCondition());
+        while (n.tables.length < (E().TABLES[n.start] || 1)) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
+      });
     })));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
     const conditions = (n) => {
-      for (let e = 0; e < n; e++) s.appendChild(UI.timeData.conditionBlock(`sd-${id}-e${e}`, n > 1 ? tx('event', { n: e + 1 }) : tx('eventOne'), (d.when || [])[e] || newCondition(), (c) => write((x) => { x.when = x.when || []; x.when[e] = c; })));
+      const live = (e) => () => { const lo = app.effObj(key); return lo && lo.surge && (lo.surge.when || [])[e]; };
+      for (let e = 0; e < n; e++) s.appendChild(UI.timeData.conditionBlock(`sd-${id}-e${e}`, n > 1 ? tx('event', { n: e + 1 }) : tx('eventOne'), (d.when || [])[e] || newCondition(), (c) => write((x) => { x.when = x.when || []; x.when[e] = c; }), live(e)));
     };
     const combined = () => {
       const names = (app.eff().events || []).map((x) => x.name).filter((x) => typeof x === 'string' && x);
@@ -100,9 +123,14 @@
       // absolute or relative values: the numbers of every table follow in one edit, by the steady value the water hammer
       // reads (the same conversion as the time data); without it the tables and the basis stay, and a message tells why
       s.appendChild(field(tx('basis'), select('basis', SI().BASES.map((b) => [b, t('time.data.bases.' + b)]), d.basis, (v) => {
-        const tables = UI.timeData.rebase(j, qt, d.tables || [], v);
-        if (!tables) { app.toast(t('time.data.basisNoSteady')); app.renderAll(); return; }
-        write((x) => { x.tables = tables; x.basis = v; });
+        let none = false;
+        write((x, lo) => {
+          if (x.basis === v) return;
+          const tables = UI.timeData.rebase(lo, qt, x.tables || [], v);
+          if (!tables) { none = true; return; }
+          x.tables = tables; x.basis = v;
+        });
+        if (none) { app.toast(t('time.data.basisNoSteady')); app.renderAll(); }
       }), { info: t('time.data.basisHint') }));
       s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, t('time.data.starts.' + x)]), d.start, (v) => write((x) => {
         x.start = v;
