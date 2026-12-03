@@ -75,6 +75,7 @@
     }
     // the volume at the start: the one of the table, for a vessel whose volume follows one
     Vs.V0 = heatAt(Vs, t0).V;
+    if (!(Vs.V0 > 0)) throw new Error(PumpIt.i18n.t('core.time.vesselNoVolume', { id: j.id, t: PumpIt.solver.util.fmtSI(t0) + ' s' }));
     Vs.T0 = gp.adiabatic && j.gasT && Number.isFinite(j.gasT.value) ? si(j.gasT, 'temperature') : gp.T;
     Vs.P0 = si(j.surfP, 'pressure');
     start(Vs, gp, Vs.P0, Vs.T0);
@@ -116,7 +117,7 @@
   // (forward) or of its end (implicit). Null when the vessel would empty, or lose all its energy, in the interval
   function after(Vs, gp, s, f, dt, Qh = 0, Vn = s.V, at = s) {
     const Mn = s.M + dt * f.mnet;
-    if (!(Mn > 0)) return null;
+    if (!(Mn > 0) || !(Vn > 0)) return null;
     let Un, Tn;
     if (Vs.thermal === 'isothermal') { Tn = s.T; Un = Mn * gp.cv * Tn; }
     else {
@@ -126,7 +127,8 @@
       Tn = Un / (Mn * gp.cv);
       if (!(Tn > 0)) return null;
     }
-    return { M: Mn, U: Un, T: Tn, P: (Mn * gp.Z * gp.R * Tn) / Vn, V: Vn };
+    const Pn = (Mn * gp.Z * gp.R * Tn) / Vn;
+    return Number.isFinite(Pn) ? { M: Mn, U: Un, T: Tn, P: Pn, V: Vn } : null;
   }
 
   PumpIt.time = Object.assign(PumpIt.time || {}, { vessels: { MODELS, THERMAL, isFinite, newVessel, newHeatTable, thermalOf, check, checkHeat, prepare, start, heatAt, flows, after } });

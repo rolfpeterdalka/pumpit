@@ -145,7 +145,10 @@
     T.conns = M.pipesAt(eff, j.id).map((p) => {
       const pk = j.pipeK && j.pipeK[p.id];
       const z = def.pipeEndElevation ? def.pipeEndElevation(j, pk, si) : undefined;
-      return { pid: p.id, z: z === undefined ? zJ : z, up: p.up === j.id };
+      // a connection by depth keeps its depth: with the level unknown at the start, its elevation is set from the level
+      // found (review of d581ce0, H2)
+      const depth = j.connBy === 'depth' && pk && pk.depth && Number.isFinite(pk.depth.value) ? si(pk.depth, 'length') : undefined;
+      return { pid: p.id, z: z === undefined ? zJ : z, up: p.up === j.id, depth };
     });
     if (T.closed) {
       const g = tk.gas;

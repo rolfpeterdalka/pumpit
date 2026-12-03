@@ -220,10 +220,13 @@
     for (const j of m.junctions) if (j.alwaysControl) j.alwaysControl = false;
     return m;
   }
-  // a reservoir as a free node of the first step: a branch without a flow of its own at the elevation z (m)
+  // a reservoir as a free node of the first step: a branch without a flow of its own at the elevation z (m). It keeps
+  // the loss coefficients of each pipe in and out, which set the level found (review of d581ce0, H4)
   function freeNode(j, z) {
-    Object.assign(j, { type: 'branch', source: q(0, 'kg/s'), elevation: q(z, 'm') });
-    for (const f of ['tank', 'vessel', 'pipeK', 'connBy', 'liquidElev', 'time', 'gasT']) delete j[f];
+    const pk = j.pipeK || {};
+    Object.assign(j, { type: 'branch', source: q(0, 'kg/s'), elevation: q(z, 'm'), pipeK: {} });
+    for (const pid in pk) j.pipeK[pid] = { kOut: (pk[pid] && pk[pid].kOut) || 0, kIn: (pk[pid] && pk[pid].kIn) || 0 };
+    for (const f of ['tank', 'vessel', 'connBy', 'liquidElev', 'time', 'gasT']) delete j[f];
   }
 
   PumpIt.time = Object.assign(PumpIt.time || {}, { inputs: { BASES, INTERP, RESUMES, active, regimeOf, quantityOf, specialOf, check, prepare, tableOf, tauOf, stepModel } });

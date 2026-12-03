@@ -53,21 +53,37 @@
     const W = 880, Hh = 400, L = 70, R = 24, T = 18, B = 52;
     const all = o.series.flatMap((s) => s.pts).concat((o.points || []).map((p) => [p.x, p.y])).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
     if (!all.length) return `<div class="empty">${t('charts.noData')}</div>`;
-    const xv = all.map((p) => p[0]).concat(Number.isFinite(o.xMin) ? [o.xMin] : []);
-    const yv = all.map((p) => p[1]).concat(Number.isFinite(o.yMin) ? [o.yMin] : []);
-    let x0 = Math.min(...xv), x1 = Math.max(...xv);
-    let y0 = Math.min(...yv), y1 = Math.max(...yv);
-    if (x1 === x0) x1 = x0 + 1;
-    if (y1 === y0) { y1 += 1; y0 -= 1; }
+    // the extremes by a loop: spreading a long series into Math.min overflows the stack (two series of a day at 1 s,
+    // review of d581ce0)
+    let x0 = Number.isFinite(o.xMin) ? o.xMin : Infinity, x1 = Number.isFinite(o.xMin) ? o.xMin : -Infinity;
+    let y0 = Number.isFinite(o.yMin) ? o.yMin : Infinity, y1 = Number.isFinite(o.yMin) ? o.yMin : -Infinity;
+    for (const p of all) {
+      if (p[0] < x0) x0 = p[0];
+      if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1];
+      if (p[1] > y1) y1 = p[1];
+    }
+    // a range within the rounding of its values is a constant: a step below the spacing of the doubles would never move
+    // the tick loop (a flat pressure of 1976.0432 ± 5e-13 hung the tab, review of d581ce0)
+    const flat = (a, b) => !(b - a > 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
+    if (flat(x0, x1)) x1 = x0 + Math.max(1, Math.abs(x0) * 1e-6);
+    if (flat(y0, y1)) { const m = (y0 + y1) / 2, h = Math.max(1, Math.abs(m) * 1e-6); y0 = m - h; y1 = m + h; }
     const xs = niceStep(x1 - x0), ys = niceStep(y1 - y0);
     x0 = Math.floor(x0 / xs) * xs; x1 = Math.ceil(x1 / xs) * xs;
     y0 = Math.floor(y0 / ys) * ys; y1 = Math.ceil(y1 / ys) * ys;
-    const tick = (v, step) => { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return F.fixed(+v.toFixed(d), d); };
+    const tick = (v, step) => { const d = Math.min(20, Math.max(0, -Math.floor(Math.log10(step) + 1e-9))); return F.fixed(+v.toFixed(d), d); };
     const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
     const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (Hh - T - B);
+    // the ticks of an axis by an integer index, never more than 100
+    const ticks = (a, b, s) => {
+      const n = Math.min(100, Math.max(0, Math.round((b - a) / s)));
+      const out = [];
+      for (let i = 0; i <= n; i++) out.push(i === n ? b : a + i * s);
+      return out;
+    };
     let g = '';
-    for (let v = y0; v <= y1 + ys / 2; v += ys) g += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${tick(v, ys)}</text>`;
-    for (let v = x0; v <= x1 + xs / 2; v += xs) g += `<line class="gridline" y1="${T}" y2="${Hh - B}" x1="${X(v)}" x2="${X(v)}" opacity=".5"/><text x="${X(v)}" y="${Hh - B + 17}" text-anchor="middle">${o.xTick ? F.esc(o.xTick(v)) : tick(v, xs)}</text>`;
+    for (const v of ticks(y0, y1, ys)) g += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${tick(v, ys)}</text>`;
+    for (const v of ticks(x0, x1, xs)) g += `<line class="gridline" y1="${T}" y2="${Hh - B}" x1="${X(v)}" x2="${X(v)}" opacity=".5"/><text x="${X(v)}" y="${Hh - B + 17}" text-anchor="middle">${o.xTick ? F.esc(o.xTick(v)) : tick(v, xs)}</text>`;
     g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${Hh - B}" y2="${Hh - B}"/><line class="axis" x1="${L}" x2="${L}" y1="${T}" y2="${Hh - B}"/>`;
     g += `<text class="axis-label" x="${(L + W - R) / 2}" y="${Hh - 10}" text-anchor="middle">${F.esc(o.xLabel)}</text>`;
     g += `<text class="axis-label" transform="translate(16 ${(T + Hh - B) / 2}) rotate(-90)" text-anchor="middle">${F.esc(o.yLabel)}</text>`;

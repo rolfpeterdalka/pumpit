@@ -86,8 +86,11 @@
       // driven the other way by the velocity head itself, where the friction and the K of the pipe are below 1 (and none
       // at 1, a singular system). A first solution with that pressure taken as fixed starts the flows in the direction
       // the pressures drive, and so takes the root of that direction, as the water hammer does (§5.4 of
-      // docs/water-hammer.md); without one, the guess of 1 m/s in the drawn direction could take either
-      if (pass === 0 && !opts.guess && nodes.some((nd) => nd.kind === 'fixedStatic' && !nd.isolated)) {
+      // docs/water-hammer.md); without one, the guess of 1 m/s in the drawn direction could take either. A guess given
+      // (the flows of the step before, in the time simulation) does not replace it: a pressure and a valve changed at
+      // once kept the root of the step before, while the cursor and the steady model took the other (review of
+      // d581ce0, H1). The device states given are those of both solutions
+      if (pass === 0 && nodes.some((nd) => nd.kind === 'fixedStatic' && !nd.isolated)) {
         const first = S.newton(prep, guess, sc, { staticAsFixed: true });
         if (first.ok && first.converged) {
           first.L.forEach((l, k) => guess.m.set(l, first.m[k]));

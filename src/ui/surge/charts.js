@@ -87,8 +87,10 @@
         if (lo < 0 || ys[i] < ys[lo]) lo = i;
         if (hi < 0 || ys[i] > ys[hi]) hi = i;
       }
-      const keep = [...new Set([lo, hi, gap].filter((i) => i >= 0))].sort((u, w) => u - w);
-      for (const i of keep) out.push([xs[i], i === gap ? NaN : ys[i]]);
+      // the first and the last samples are always kept, so the trace spans the whole run (review of d581ce0)
+      const ends = b === 0 ? [0] : b === parts - 1 ? [n - 1] : [];
+      const keep = [...new Set([lo, hi, gap, ...ends].filter((i) => i >= 0))].sort((u, w) => u - w);
+      for (const i of keep) out.push([xs[i], Number.isFinite(ys[i]) ? ys[i] : NaN]);
     }
     return out;
   }

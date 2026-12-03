@@ -171,11 +171,10 @@
     const fin = xs.map((x, i) => [x, ys[i]]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
     if (!fin.length) return el('div');
     // one point, or points all at one time or one value, get a span of one unit
-    const x0 = Math.min(...fin.map((p) => p[0]));
-    let x1 = Math.max(...fin.map((p) => p[0]), Number.isFinite(xEnd) ? xEnd : -Infinity);
+    // the extremes by a loop (a long pasted table would overflow the stack as arguments of Math.min)
+    let x0 = Infinity, x1 = Number.isFinite(xEnd) ? xEnd : -Infinity, y0 = 0, y1 = 0;
+    for (const [x, y] of fin) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     if (!(x1 > x0)) x1 = x0 + 1;
-    const y0 = Math.min(0, ...fin.map((p) => p[1]));
-    let y1 = Math.max(0, ...fin.map((p) => p[1]));
     if (!(y1 > y0)) y1 = y0 + 1;
     const X = (x) => pad + ((x - x0) / (x1 - x0)) * (W - pad - 8);
     const Y = (y) => Hh - 16 - ((y - y0) / (y1 - y0)) * (Hh - 24);

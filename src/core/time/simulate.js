@@ -100,7 +100,8 @@
     if ((P.method === 'central' || P.method === 'implicit') && P.relax < 0.01) W('caution', 'core.time.warn.relaxation', { r: P.relax });
     if (P.gas && P.methodAsked === 'central') W('caution', 'core.time.warn.gasForward');
     if (!P.gas && P.methodAsked === 'implicit') W('caution', 'core.time.warn.implicitLiquid');
-    for (const T of P.tanks) for (const c of T.conns) if (c.z < T.zb - 1e-9) W('caution', 'core.time.warn.belowBottom', { id: T.jid, pipe: c.pid }, 'p:' + c.pid);
+    // (a connection by depth of a tank whose level is found at the start is checked once it is found)
+    for (const T of P.tanks) for (const c of T.conns) if (c.z < T.zb - 1e-9 && !(T.free && !T.known.level && Number.isFinite(c.depth))) W('caution', 'core.time.warn.belowBottom', { id: T.jid, pipe: c.pid }, 'p:' + c.pid);
     // a vessel whose volume follows a table that starts away from its volume (rule 1 of D.3, a caution as §4.5)
     for (const Vs of P.vessels) if (Vs.heat && differs(Vs.V0, Vs.Vfield)) W('caution', 'core.time.warn.vesselVolume', { id: Vs.jid }, 'j:' + Vs.jid);
   }
@@ -123,6 +124,15 @@
       const zs = T.zb + levels[i];
       for (const c of T.conns) if (st.closed.has(c.pid) && zs > c.z + 1e-9) st.closed.delete(c.pid);
     });
+    // a relief pressure that follows a table takes its value of this step before the gas pressure is found from it: the
+    // network saw the relief of the step before (review of d581ce0, H3)
+    if (k > 0) {
+      for (const jt of P.jts) {
+        if (jt.what !== 'pMax' || !P.tankIndex.has(jt.jid)) continue;
+        const s = st.trig.get(jt.jid), tb = TM.inputs.tableOf(jt, s);
+        if (tb) st.pMax[P.tankIndex.get(jt.jid)] = TM.tables.valueAt(tb, TM.inputs.tauOf(jt, s, t), jt.o).v;
+      }
+    }
     const press = pressOf(P, st, levels);
     const vessels = trial || P.vessels.map((Vs, i) => ({ P: st.vP[i], T: st.vT[i] }));
     const shut = new Set();
@@ -192,11 +202,24 @@
   }
   const stateOfV = (T, V) => (V >= T.Vmax * (1 - 1e-12) ? 'full' : V <= T.Vmax * 1e-12 ? 'empty' : 'normal');
 
+  // the state of the tanks at the end of an interval, found before any of it is taken: their volumes and the gas of the
+  // closed ones, or the error that stops the run, a closed tank full of liquid without a relief (§6.5). A run that stops
+  // keeps every tank, every vessel and the totals at the start of the interval (review of d581ce0, H6)
+  function tanksAfter(P, st, lims, tAt) {
+    const gas = [];
+    for (let i = 0; i < P.tanks.length; i++) {
+      const T = P.tanks[i];
+      if (!T.closed) continue;
+      const g = TM.tanks.gasAt(T, lims[i].V, st.C[i], st.pMax[i]);
+      if (g.full && !(st.pMax[i] < Infinity)) return { error: t('core.time.closedFull', { id: T.jid, t: fmtT(tAt) }) };
+      gas[i] = g;
+    }
+    return { lims, gas };
+  }
   // the new volumes of the tanks become the state: the accumulators, the warning of a deficit, the gas of the closed ones
-  // and the log of full, empty, relief and vent. A closed tank full of liquid without a relief stops the run (§6.5)
-  function commit(P, st, R, lims, tAt) {
-    let error = null;
-    lims.forEach((L, i) => {
+  // and the log of full, empty, relief and vent
+  function commit(P, st, R, next, tAt) {
+    next.lims.forEach((L, i) => {
       const T = P.tanks[i], o = R.totals.tanks[T.jid];
       st.V[i] = L.V;
       o.over += L.over; o.def += L.def;
@@ -204,27 +227,28 @@
       const s = stateOfV(T, L.V);
       if (s !== st.tankState[i]) { TM.record.log(R, tAt, 'j:' + T.jid, s === 'normal' ? 'event' : 'warning', 'core.time.log.tank.' + s); st.tankState[i] = s; }
       if (!T.closed) return;
-      const g = TM.tanks.gasAt(T, L.V, st.C[i], st.pMax[i]);
-      if (g.full && !(st.pMax[i] < Infinity)) { error = error || t('core.time.closedFull', { id: T.jid, t: fmtT(tAt) }); return; }
+      const g = next.gas[i];
       st.C[i] = g.C;
       logValve(R, tAt, T, st.valve[i], g.valve);
       st.valve[i] = g.valve;
     });
-    return error;
   }
   // the gas of the vessels after the interval from tk to tn (forward, §11 and item 1 of D.10): the flows of the step at
   // tk, its heat at tk, and the work of the boundary at the pressure of tk as the volume goes to that of tn. A vessel that
-  // would empty in it stops the run
+  // would empty in it, or whose table takes its volume to zero, stops the run. All the vessels are found before any is
+  // taken (review of d581ce0, H5 and H6)
   const vesselState = (st, i) => ({ M: st.vM[i], U: st.vU[i], T: st.vT[i], P: st.vP[i], V: st.vV[i] });
   function setVessel(st, i, s) { st.vM[i] = s.M; st.vU[i] = s.U; st.vT[i] = s.T; st.vP[i] = s.P; st.vV[i] = s.V; }
-  function commitVessels(P, st, info, tk, tn) {
+  function vesselsAfter(P, st, info, tk, tn) {
+    const states = [];
     for (let i = 0; i < P.vessels.length; i++) {
-      const Vs = P.vessels[i];
-      const s = TM.vessels.after(Vs, P.gp, vesselState(st, i), info[i], tn - tk, TM.vessels.heatAt(Vs, tk).Q, TM.vessels.heatAt(Vs, tn).V);
-      if (!s) return t('core.time.vesselEmpty', { id: Vs.jid, t: fmtT(tn) });
-      setVessel(st, i, s);
+      const Vs = P.vessels[i], end = TM.vessels.heatAt(Vs, tn);
+      if (!(end.V > 0)) return { error: t('core.time.vesselNoVolume', { id: Vs.jid, t: fmtT(tn) }) };
+      const s = TM.vessels.after(Vs, P.gp, vesselState(st, i), info[i], tn - tk, TM.vessels.heatAt(Vs, tk).Q, end.V);
+      if (!s) return { error: t('core.time.vesselEmpty', { id: Vs.jid, t: fmtT(tn) }) };
+      states.push(s);
     }
-    return null;
+    return { states };
   }
 
   // the implicit method of the gas vessels (item 4 of D.10): step k is solved with each vessel at the state of the end of
@@ -240,6 +264,8 @@
     const tPrev = P.timeOf(k - 1), dt = tk - tPrev;
     const from = P.vessels.map((Vs, i) => vesselState(st, i));
     const end = P.vessels.map((Vs) => TM.vessels.heatAt(Vs, tk));
+    const flat = end.findIndex((e) => !(e.V > 0));
+    if (flat >= 0) return { ok: false, errors: [t('core.time.vesselNoVolume', { id: P.vessels[flat].jid, t: fmtT(tk) })] };
     // the forward prediction from the flows of the step before
     let x = P.vessels.map((Vs, i) => {
       const s = TM.vessels.after(Vs, P.gp, from[i], TM.vessels.flows(Vs, prev.sol), dt, TM.vessels.heatAt(Vs, tPrev).Q, end[i].V);
@@ -317,6 +343,13 @@
         if (!(zs >= T.zb - 1e-9 && zs <= T.zb + T.H + 1e-9)) return t('core.time.levelOut', { id: T.jid, z: PumpIt.solver.util.fmtSI(zs) });
         st.V[i] = Math.min(T.Vmax, Math.max(0, TM.tanks.volumeOf(T, Math.min(T.H, Math.max(0, zs - T.zb)))));
         if (T.closed) st.C[i] = T.P0 * Math.pow(T.Vmax - st.V[i], T.n);
+        // the connections by depth hang from the surface found, not from the level typed before (review of d581ce0, H2)
+        const zf = T.zb + TM.tanks.levelOf(T, st.V[i]);
+        for (const c of T.conns) {
+          if (!Number.isFinite(c.depth)) continue;
+          c.z = zf - c.depth;
+          if (c.z < T.zb - 1e-9) TM.record.warnOnce(R, 'caution', 'core.time.warn.belowBottom', { id: T.jid, pipe: c.pid }, 'p:' + c.pid);
+        }
       } else {
         const zs = T.zb + TM.tanks.levelOf(T, st.V[i]);
         const Ps = P0 - rho * g * (zs - T.zref);
@@ -553,8 +586,9 @@
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
       }
       if (central) {
-        const err = commit(P, st, R, out.lims, tk);
-        if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
+        const nx = tanksAfter(P, st, out.lims, tk);
+        if (nx.error) return finish({ k, t: tk, reason: 'error', errors: [nx.error] });
+        commit(P, st, R, nx, tk);
       }
       const last = k === P.N && !sub;
       const tanks = tankInfo(P, st, out).concat(vesselInfo(P, st, out, tk));
@@ -574,7 +608,15 @@
       }
       // the interval this step stands for: [t_k, t_k+1] with the forward method, [t_k−1, t_k] with the central and the
       // implicit ones (whose first step stands for no interval)
-      const w = central || implicit ? tk - P.timeOf(k - 1) : P.method !== 'forward' ? 0 : tn - tk;
+      // the forward method: the state at the end of the interval, all of it found first; when some of it cannot be, the
+      // run stops at tk and the interval counts for nothing (review of d581ce0, H6)
+      let nextT = null, nextV = null, stop = null;
+      if (P.method === 'forward' && !last) {
+        nextT = tanksAfter(P, st, P.tanks.map((T, i) => limit(T, st.V[i] + (tn - tk) * tanks[i].Qnet)), tn);
+        nextV = nextT.error ? null : vesselsAfter(P, st, tanks.filter((x) => x.vessel), tk, tn);
+        stop = nextT.error || nextV.error || null;
+      }
+      const w = stop ? 0 : central || implicit ? tk - P.timeOf(k - 1) : P.method !== 'forward' ? 0 : tn - tk;
       wasOn = TM.record.recordTotals(R, P, w, out.sol, out.model, tanks, wasOn, tk);
       TM.record.recordExtremes(R, tk, out.sol, tanks);
       TM.record.recordStepWarnings(R, tk, out.sol);
@@ -584,10 +626,10 @@
       }
       if (k === 0 && !sub) memoryCheck(P, R, out.sol);
       if (last) return finish(null);
-      if (P.method === 'forward') {
-        const err = commit(P, st, R, P.tanks.map((T, i) => limit(T, st.V[i] + (tn - tk) * tanks[i].Qnet)), tn)
-          || commitVessels(P, st, tanks.filter((x) => x.vessel), tk, tn);
-        if (err) return finish({ k: k + 1, t: tn, reason: 'error', errors: [err] });
+      if (stop) return finish({ k: k + 1, t: tn, reason: 'error', errors: [stop] });
+      if (nextT) {
+        commit(P, st, R, nextT, tn);
+        nextV.states.forEach((s, i) => setVessel(st, i, s));
       }
       prev = out;
       if (cross) {

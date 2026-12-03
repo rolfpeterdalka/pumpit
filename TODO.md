@@ -32,6 +32,14 @@
 
 - [ ] Pump: an efficiency curve that cannot be fitted (for example, its points at one flow) stops the whole calculation. Leave the efficiency and the shaft power unknown with a warning, as the NPSH required curve does now; in the compressible mode the compressor needs a fallback for its discharge temperature.
 
+## Calculation (from the review of d581ce0)
+
+- [ ] Pipe roughness larger than the diameter is accepted (relative roughness above 1, where Colebrook has no meaning). In the gas plant example, pipe 4 with a roughness of 460 mm on 52.5 mm runs 500 iterations (about 1.6 s) and does not converge. Refuse a relative roughness of 1 or more in the checklist, or warn above a plausible limit (about 0.05).
+
+## Interface (from the Codex review of d581ce0)
+
+- [ ] Time chart: every step of a run is drawn. A day at 1 s puts 86,401 points in each curve, so the SVG gets heavy and slow to redraw. Thin long series for the screen as the water hammer charts do (the largest and the smallest of each stretch, the gaps and the first and last samples kept), leaving the exported values whole.
+
 ## Interface (from the review of f309c58)
 
 - [ ] Header: show that a number is being edited. While a field shows a number not yet confirmed (typed, the focus still in it), the indicator says "Calculated" and the results are those of the value before (1 kgf/cm²(g) typed in the surface pressure of J1 of the gravity example: still 74.6622 m³/h, 86.7312 m³/h once confirmed). Mark the pending edit while the text differs from the stored value, and go back to "Calculated" with the new result once it is confirmed.

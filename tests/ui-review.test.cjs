@@ -2609,5 +2609,67 @@ console.log('\nReview of f309c58: the inspector, the scenarios and the results')
   ok('… whole seconds keep hh:mm:ss', TF.clockDigits({ times: [0, 600, 1200], events: [] }) === 0 && TF.clock(600) === '00:10:00');
 }
 
+console.log('\nCharts of nearly constant and of very long series (review of d581ce0, items 1 and 2 and its TODO)');
+{
+  const cx = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js', 'src/ui/charts/line-chart.js']);
+  const UI = cx.PumpIt.ui, LC = UI.lineChart;
+  // every number of the drawing finite, and the path of the series there
+  const nums = (svg) => [...svg.matchAll(/ (?:x1|x2|y1|y2|cx|cy|x|y)="([^"]*)"/g)].map((m) => Number(m[1]));
+  const paths = (svg) => [...svg.matchAll(/<path d="([^"]+)"/g)].map((x) => x[1]);
+  // the drawing, stopped after 2 s (the tick loop never ended)
+  const drawn = (pts) => {
+    cx.o = { title: 't', xLabel: 'x', yLabel: 'y', series: [{ name: 's', pts, color: 'red' }] };
+    const t0 = Date.now();
+    let svg = '';
+    try { svg = vm.runInContext('PumpIt.ui.lineChart.lineChart(o)', cx, { timeout: 2000 }); } catch (e) { svg = 'ERR ' + e.message; }
+    return { svg, ms: Date.now() - t0 };
+  };
+  const ys = (svg) => [...(paths(svg)[0] || '').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+  const flat = drawn([[0, 1976.0431999999998], [0.1, 1976.0432000000003], [0.2, 1976.0432000000003]]);
+  const fp = paths(flat.svg);
+  ok('d581ce0 item 1: the stagnation pressure of 1976.0432 kPa ± rounding is drawn (the tick loop never ended)',
+    fp.length === 1 && nums(flat.svg).every(Number.isFinite) && (fp[0].match(/[ML]/g) || []).length === 3, `${flat.ms} ms ${flat.svg.slice(0, 40)}`);
+  ok('… as a horizontal line', new Set(ys(flat.svg).map((y) => y.toFixed(0))).size === 1);
+  const exact = drawn([[0, 1976.0432], [0.1, 1976.0432], [0.2, 1976.0432]]);
+  ok('… an exactly constant series: one horizontal line, as before', paths(exact.svg).length === 1 && new Set(ys(exact.svg)).size === 1 && nums(exact.svg).every(Number.isFinite));
+  const vary = drawn([[0, 1976.04], [0.1, 1976.045], [0.2, 1976.05]]);
+  const vy = ys(vary.svg);
+  ok('… a variation of 0.01 kPa is resolved: three heights, the last the highest', vy.length === 3 && vy[0] > vy[1] && vy[1] > vy[2] && vy[0] - vy[2] > 100, vy.join(' '));
+  const prof = drawn([[0, 30], [50, 30.000000000000004], [100, 30]]);
+  ok('… a flat profile at 30 m with one rounded point is drawn', paths(prof.svg).length === 1 && nums(prof.svg).every(Number.isFinite), `${prof.ms} ms`);
+  const big = drawn([[0, 1e20], [1, 1e20 + 32768], [2, 1e20]]);
+  ok('… and so is a nearly constant series of 1e20', paths(big.svg).length === 1 && nums(big.svg).every(Number.isFinite), big.svg.slice(0, 40));
+  const ticks = (svg) => (svg.match(/class="gridline"/g) || []).length;
+  ok('… with a bounded number of ticks', [flat, exact, vary, prof, big].every((d) => ticks(d.svg) > 2 && ticks(d.svg) < 60), [flat, exact, vary, prof, big].map((d) => ticks(d.svg)).join(' '));
+
+  // item 2: the static pressures at the inlet and at the outlet of a day at 1 s
+  const N = 86401, t = Array.from({ length: N }, (_, i) => i);
+  const pin = t.map((x) => 392.00261 + (x === 40000 ? 1 : 0)), pout = t.map((x) => 196.22184 - (x === 50000 ? 1 : 0));
+  const two = (series) => LC.lineChart({ title: 't', xLabel: 'x', yLabel: 'y', series });
+  const sIn = { name: 'in', pts: t.map((x, i) => [x, pin[i]]), color: 'red' }, sOut = { name: 'out', pts: t.map((x, i) => [x, pout[i]]), color: 'blue' };
+  let svg2 = '', err = '';
+  try { svg2 = two([sIn, sOut]); } catch (e) { err = e.message; }
+  const p2 = paths(svg2);
+  const lastX = (d) => Number(d.match(/L([\d.]+) [\d.]+$/)[1]);
+  const yOf = (d) => [...d.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+  ok('d581ce0 item 2: two series of 86,401 points are drawn (Maximum call stack size exceeded)', !err && p2.length === 2, err);
+  // the axis runs to 90,000 s: 86,400 s at 70 + 0.96 × 786 = 824.6
+  ok('… both reach the last instant, 86,400 s', p2.length === 2 && p2.every((d) => Math.abs(lastX(d) - 824.6) < 0.1 && (d.match(/[ML]/g) || []).length === N), p2.map(lastX).join(' '));
+  const y0 = p2.length === 2 ? yOf(p2[0]) : [], y1 = p2.length === 2 ? yOf(p2[1]) : [];
+  ok('… the extremes are drawn: the peak of 393 kPa above the inlet line, the dip of 195.2 kPa below the outlet one, all inside',
+    y0[40000] < y0[0] && y1[50000] > y1[0] && y0.concat(y1).every((y) => y >= 18 && y <= 348), `${y0[40000]} ${y0[0]} ${y1[50000]} ${y1[0]}`);
+  const one = two([sIn]), again = two([sIn, sOut]);
+  ok('… removing one and adding it again draws one and then the same two curves', paths(one).length === 1 && again === svg2);
+
+  // TODO: a constant surge trace of 600 s at 0.1 s reaches 600 s
+  UI.charts = UI.charts || { register() {} };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/ui/surge/charts.js'), 'utf8'), cx, { filename: 'src/ui/surge/charts.js' });
+  const xs = Array.from({ length: 6001 }, (_, i) => i / 10), cs = xs.map(() => 2000);
+  const th = UI.surgeCharts.thin(xs, cs);
+  ok('d581ce0 TODO: the thinned trace of 6,001 constant samples spans 0 to 600 s (ended at 599.7 s)', th[0][0] === 0 && th[th.length - 1][0] === 600 && th.length <= 4002, `${th.length} points, last ${th[th.length - 1][0]}`);
+  const tg = UI.surgeCharts.thin(xs, xs.map((x) => (x >= 200 && x < 300 ? NaN : 2000)));
+  ok('… and keeps the gap of the samples without a value', tg.some((p) => !Number.isFinite(p[1]) && p[0] === 200) && tg[tg.length - 1][0] === 600 && tg.every((p, i) => i === 0 || p[0] > tg[i - 1][0]));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

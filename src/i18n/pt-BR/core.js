@@ -265,6 +265,7 @@ PumpIt.i18n.add('pt-BR', {
       levelOut: 'J{id}: o nível no início dá {z} m, fora do tanque.',
       pressureOut: 'J{id}: a pressão do gás no início dá no vácuo ou abaixo dele.',
       vesselEmpty: 'Em {t}, o vaso de gás J{id} se esvaziaria dentro de um passo: o passo de tempo é longo demais para ele, e a simulação para aí.',
+      vesselNoVolume: 'Em {t}, a tabela de calor e volume do vaso de gás J{id} leva o volume dele a zero: o gás não cabe em volume nenhum, e a simulação para aí.',
       vesselStart: 'J{id}: o primeiro passo não dá pressão nem temperatura no vaso, então o estado dele no início não é conhecido.',
       implicitFailed: 'Em {t}, o método implícito dos vasos de gás não convergiu em {n} iterações, e a simulação para aí.',
       warn: {
