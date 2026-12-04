@@ -160,6 +160,7 @@ PumpIt.i18n.add('en', {
       pasted: 'Pasted: {junctions} junction(s) and {pipes} pipe(s).',
       eventsAdded: 'Named events added with the copy: {list}.',
       eventsRenamed: 'Named events of the copy whose name the model already gave to another event, added under a new name: {list}.',
+      linksLost: 'Conditions that watched objects of the other model, which were not copied, have no object now; choose them before calculating: {list}.',
     },
     shortcuts: {
       title: 'Keyboard shortcuts',

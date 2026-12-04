@@ -207,6 +207,10 @@
         a /= 2;
       }
       if (!ok) {
+        // no decrease along the Newton direction with the balances already within 1e-6: the rounding of the residuals,
+        // the same floor as a step below the resolution of the unknowns (a tiny flow into a vessel at 1 MPa stalled at
+        // 1.7e-8, which the time simulation then refused, review of b96997b, item 5)
+        if (fit.worst <= 1e-6) { converged = true; break; }
         // no decrease along the Newton direction: take the smallest step anyway (the residual may grow for a moment)
         if (!evaluate(xt, Rt, null)) return { ok: false, error: t('core.solver.diverged'), it, hist, choked: [...choked] };
         nt = norm(Rt); haveJ = false;

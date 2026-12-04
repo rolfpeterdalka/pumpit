@@ -19,32 +19,39 @@
     const junctions = eff.junctions.filter((j) => jIds.has(j.id));
     const pipes = eff.pipes.filter((p) => M.PIPE_ENDS.every((end) => (M.isLoose(p, end) ? picked.has(p.id) : jIds.has(p[end]))));
     const events = namedOfCopy(eff, junctions);
-    app.clipboard = { junctions: M.clone(junctions), pipes: M.clone(pipes), events: M.clone(events), pastes: 0 };
+    // gen: the model the copy comes from (app.modelGen), whose objects left out of the copy mean nothing in another one
+    app.clipboard = { junctions: M.clone(junctions), pipes: M.clone(pipes), events: M.clone(events), pastes: 0, gen: app.modelGen };
     try { navigator.clipboard.writeText(JSON.stringify({ pumpit: 1, junctions, pipes, events })).catch(() => {}); } catch (e) { /* internal clipboard only */ }
     toast(t('app.clipboard.copied', { junctions: junctions.length, pipes: pipes.length }));
   };
 
   // The conditions of the time data and of the water hammer data of a pasted junction follow the objects they watch
   // when those were copied with it: P1 copied as P4 makes a condition on P1 watch P4. A condition on an object left out
-  // of the copy keeps watching it, as it did in the model it came from.
+  // of the copy keeps watching it, as it did in the model it came from. Pasted into another model (foreign), such a
+  // condition loses its object: the same ID there is another object (review of b96997b, item 1), so the key is left
+  // empty, the checklist asks for it, and lost(owner, key) tells the note of the paste.
   const CONDITIONS = ['time', 'surge'];
-  function retarget(j, jMap, pMap) {
-    const map = keyMap(jMap, pMap);
+  function retarget(j, keyOf, lost) {
     for (const f of CONDITIONS) {
       const d = j[f];
       if (!d || typeof d !== 'object' || !Array.isArray(d.when)) continue;
-      for (const c of d.when) if (c && typeof c === 'object') retargetCondition(c, jMap, pMap, map);
+      for (const c of d.when) if (c && typeof c === 'object') retargetCondition(c, keyOf, (key) => lost('j:' + j.id, key));
     }
   }
-  function retargetCondition(c, jMap, pMap, map = keyMap(jMap, pMap)) {
-    for (const k of ['obj', 'obj2']) if (k in c) c[k] = map(c[k]);
+  function retargetCondition(c, keyOf, lost) {
+    for (const k of ['obj', 'obj2']) {
+      if (!(k in c)) continue;
+      const to = keyOf(c[k]);
+      if (to === null) { lost(c[k]); c[k] = ''; } else c[k] = to;
+    }
   }
-  const keyMap = (jMap, pMap) => (key) => {
-    if (typeof key !== 'string') return key;
+  // the key of an object in the pasted model: its copy, the same object in the same model, or null (another model)
+  const keyMap = (jMap, pMap, foreign) => (key) => {
+    if (typeof key !== 'string' || !key) return key;
     const id = Number(key.slice(2));
     if (key.startsWith('p:') && pMap.has(id)) return 'p:' + pMap.get(id);
     if (key.startsWith('j:') && jMap.has(id)) return 'j:' + jMap.get(id);
-    return key;
+    return foreign ? null : key;
   };
 
   // the named events a set of junctions starts with, and every event those lead to, once each, in the order of the model
@@ -73,7 +80,7 @@
   // junctions do; an event of the model with the same name and the same definition is used as it is, a name the model
   // lacks is added, and a name the model gives to another definition is added under a free name, "Name (2)". Gives the
   // name of each copied event in the model, and the names added and renamed (for the note of the paste)
-  function placeEvents(list, jMap, pMap) {
+  function placeEvents(list, keyOf, lost) {
     const byName = new Map(list.map((e) => [e.name, e]));
     const names = new Map(), added = [], renamed = [];
     if (!Array.isArray(app.model.events)) app.model.events = [];
@@ -83,7 +90,7 @@
       if (!e0 || path.has(name)) return name;
       path.add(name);
       const e = M.clone(e0);
-      if (e.cond && typeof e.cond === 'object') retargetCondition(e.cond, jMap, pMap);
+      if (e.cond && typeof e.cond === 'object') retargetCondition(e.cond, keyOf, (key) => lost('"' + name + '"', key));
       if (Array.isArray(e.of)) e.of = e.of.map((n) => place(n, path));
       path.delete(name);
       const def = canon(e);
@@ -111,13 +118,16 @@
     const jMap = new Map(), pMap = new Map();
     for (const j of cb.junctions) jMap.set(j.id, app.model.nextId.j++);
     for (const p of cb.pipes) pMap.set(p.id, app.model.nextId.p++);
-    const placed = placeEvents(cb.events || [], jMap, pMap);
+    const keyOf = keyMap(jMap, pMap, cb.gen !== app.modelGen);
+    const lostBy = new Map();
+    const lost = (owner, key) => { if (!lostBy.has(owner)) lostBy.set(owner, new Set()); lostBy.get(owner).add(key); };
+    const placed = placeEvents(cb.events || [], keyOf, lost);
     const keys = [];
     for (const j0 of cb.junctions) {
       const j = M.clone(j0);
       j.id = jMap.get(j0.id); j.x += off; j.y += off;
       if (j.pipeK) j.pipeK = Object.fromEntries(Object.entries(j.pipeK).filter(([pid]) => pMap.has(Number(pid))).map(([pid, v]) => [pMap.get(Number(pid)), v]));
-      retarget(j, jMap, pMap);
+      retarget(j, keyOf, lost);
       for (const f of CONDITIONS_NAMED) {
         const d = j[f];
         if (d && typeof d === 'object' && typeof d.combined === 'string' && placed.names.has(d.combined)) d.combined = placed.names.get(d.combined);
@@ -140,6 +150,8 @@
     let note = '';
     if (plain.length) note += ' ' + t('app.clipboard.eventsAdded', { list: plain.map((n) => `"${n}"`).join(', ') });
     if (placed.renamed.length) note += ' ' + t('app.clipboard.eventsRenamed', { list: placed.renamed.map(([a, b]) => `"${a}" → "${b}"`).join(', ') });
+    const label = (k) => (k.startsWith('p:') ? 'P' : k.startsWith('j:') ? 'J' : '') + k.slice(2);
+    if (lostBy.size) note += ' ' + t('app.clipboard.linksLost', { list: [...lostBy].map(([o, ks]) => `${o.startsWith('"') ? o : label(o)} (${[...ks].map(label).join(', ')})`).join('; ') });
     toast(t('app.clipboard.pasted', { junctions: cb.junctions.length, pipes: cb.pipes.length }) + note);
   };
 })(window);

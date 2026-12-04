@@ -267,6 +267,7 @@ PumpIt.i18n.add('en', {
       pressureOut: 'J{id}: the pressure of the gas at the start comes out at or below vacuum.',
       vesselEmpty: 'At {t} the gas vessel J{id} would empty within one step: the time step is too long for it, and the simulation stops there.',
       vesselNoVolume: 'At {t} the table of heat and volume of the gas vessel J{id} takes its volume to zero: its gas cannot be held in no volume, and the simulation stops there.',
+      notConverged: 'The steady state at {t} did not converge in {n} iterations, so the run stops there. Raise the maximum number of iterations in the solution settings, or review the model.',
       vesselStart: 'J{id}: the first step gives no pressure or temperature at the vessel, so its state at the start is not known.',
       implicitFailed: 'At {t} the implicit method of the gas vessels did not converge in {n} iterations, and the simulation stops there.',
       warn: {

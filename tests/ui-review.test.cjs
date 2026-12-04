@@ -2671,5 +2671,88 @@ console.log('\nCharts of nearly constant and of very long series (review of d581
   ok('… and keeps the gap of the samples without a value', tg.some((p) => !Number.isFinite(p[1]) && p[0] === 200) && tg[tg.length - 1][0] === 600 && tg.every((p, i) => i === 0 || p[0] > tg[i - 1][0]));
 }
 
+console.log('\nA paste into another model does not bind a condition to an object of the same ID there (review of b96997b, item 1)');
+{
+  const cb = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js']);
+  const PB = cb.PumpIt, M = PB.model, q = M.q;
+  PB.i18n.setLanguage('en');
+  const toasts = [];
+  PB.ui.dialogs = { toast: (s) => toasts.push(s) };
+  PB.ui.canvas = { dropDraft() {} }; PB.ui.scene3d = { carryView() {} };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), cb, { filename: f });
+  run('src/ui/app/state.js');
+  const app = PB.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/app/clipboard.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, hitOf: (k) => ({ key: k }) });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  // circuits of a reservoir at 15 m and an outflow through 100 m of 100 mm, f 0.02, one per flow given
+  const circuits = (qs) => {
+    const m = M.newModel();
+    m.solution.time = Object.assign(M.newTimeControl(), { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's') });
+    let jid = 1, pid = 1;
+    for (const Q of qs) {
+      const a = jid++, b = jid++;
+      m.junctions.push(Object.assign(M.newJunction('reservoir', a, 0, 0), { elevation: q(0, 'm'), liquidElev: q(15, 'm') }));
+      m.junctions.push(Object.assign(M.newJunction('flow', b, 100, 0), { elevation: q(0, 'm'), Q: q(Q, 'L/s'), dir: 'out' }));
+      const p = M.newPipe(pid++, a, b); p.length = q(100, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p);
+    }
+    m.nextId = { j: jid, p: pid };
+    return m;
+  };
+  const flows = () => { const r = PB.time.run(app.eff()); return r.ok && !r.stopped ? Object.fromEntries(Object.entries(r.series.pipes).map(([id, x]) => [id, [...x.Q].map((v) => +(v * 1e3).toFixed(3)).join(',')])) : null; };
+  const valid = () => M.validate(app.eff()).ok;
+  const source = () => {
+    const m = circuits([10, 1]);
+    m.junctions[1].time = { use: true, what: 'Q', basis: 'absolute', start: 'single', when: [{ q: 'flowVol', obj: 'p:2', op: '>', value: q(2, 'L/s') }], tables: [{ t: [0, 1], v: [50, 50], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' };
+    return m;
+  };
+  // the destination: two circuits with the first deleted, so its pipe is P2 at 5 L/s
+  const dest = () => { const m = circuits([7, 5]); m.junctions = m.junctions.slice(2); m.pipes = m.pipes.slice(1); return m; };
+  app.model = source(); app.undoStack = [];
+  ok('b96997b-1 the source: P1 stays at 10 L/s, its sensor P2 at 1 L/s', JSON.stringify(flows()) === '{"1":"10,10,10,10","2":"1,1,1,1"}', JSON.stringify(flows()));
+  app.selSet = new Set(['p:1']);
+  app.copySelection();
+  app.model = dest(); app.modelGen++; app.undoStack = []; toasts.length = 0;
+  app.paste();
+  const pasted = app.model.junctions.find((j) => j.time);
+  ok('b96997b-1 pasted into another model: the condition has no object (it watched P2 of the destination, 10, 50, 50, 50 L/s)', pasted.time.when[0].obj === '' && !valid(), JSON.stringify(pasted.time.when[0]));
+  ok('… the note of the paste names the junction and the object it watched', /choose them before calculating: J6 \(P2\)/.test(toasts[0]), toasts[0]);
+  pasted.time.when[0].obj = 'p:2';
+  ok('… bound to P2 of the destination on purpose, the table starts: 10, 50, 50, 50 L/s', valid() && flows()['3'] === '10,50,50,50', JSON.stringify(flows()));
+  // the same copy pasted back into the model it came from keeps its sensor
+  app.model = source(); app.undoStack = []; app.clipboard.gen = app.modelGen;
+  app.paste();
+  const back = app.model.junctions[app.model.junctions.length - 1];
+  ok('b96997b-1 pasted into the model it came from: it keeps watching P2, and the copy stays at 10 L/s', back.time.when[0].obj === 'p:2' && valid() && flows()['3'] === '10,10,10,10', JSON.stringify(flows()));
+  // both circuits copied together: the condition follows the copy of its sensor, in another model too
+  app.model = source(); app.undoStack = [];
+  app.selSet = new Set(['p:1', 'p:2']);
+  app.copySelection();
+  app.model = dest(); app.modelGen++; app.undoStack = [];
+  app.paste();
+  const both = app.model.junctions.find((j) => j.time);
+  ok('b96997b-1 both circuits copied into another model: the condition watches the copy of the sensor, P4', both.time.when[0].obj === 'p:4' && valid() && flows()['3'] === '10,10,10,10', both.time.when[0].obj);
+  // a difference to an object left out, and a named event on it: both wait for their objects
+  app.model = source(); app.undoStack = [];
+  app.model.junctions[1].time.when[0] = { q: 'flowVol', obj: 'p:1', obj2: 'p:2', op: '>', value: q(2, 'L/s') };
+  app.model.junctions[3].time = { use: true, what: 'Q', basis: 'absolute', start: 'combined', combined: 'Sensor', when: [], tables: [{ t: [0, 1], v: [3, 3], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' };
+  app.model.events = [{ name: 'Sensor', cond: { q: 'flowVol', obj: 'p:1', op: '>', value: q(2, 'L/s') } }];
+  ok('b96997b-1 the source with the difference and the named event calculates', valid());
+  app.selSet = new Set(['p:2']);
+  app.copySelection();
+  app.selSet = new Set(['p:1']);
+  const named = app.clipboard;
+  app.copySelection();
+  app.model = dest(); app.modelGen++; app.undoStack = []; toasts.length = 0;
+  app.paste();
+  const diff = app.model.junctions.find((j) => j.time).time.when[0];
+  ok('… the difference to P2 waits for its second object, and the model does not calculate', diff.obj === 'p:3' && diff.obj2 === '' && !valid() && PB.time.events.check(diff, app.eff()).includes('object2'), JSON.stringify(diff));
+  app.clipboard = named; app.clipboard.pastes = 0;
+  app.paste();
+  const ev = app.model.events.find((e) => e.name === 'Sensor');
+  ok('… a named event on an object left out waits for its object too', ev && ev.cond.obj === '' && /"Sensor" \(P1\)/.test(toasts[toasts.length - 1]), JSON.stringify(ev) + ' ' + toasts[toasts.length - 1]);
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -528,7 +528,13 @@
       commit() { b.st = b.nx; },
       stateName: () => undefined,
       values(o) { o[0] = b.st.P; o[1] = -b.st.net; },
-      row: () => nodeRow(net, ports, b.st.P, -b.st.net),
+      // an imposed static pressure: on both sides the static pressure of its pipe, as the steady results give it (review
+      // of b96997b, item 2)
+      row() {
+        const r = nodeRow(net, ports, b.st.P, -b.st.net);
+        if (b.jc.type === 'pressure' && b.jc.ptype === 'static') r.junction.Pin = r.junction.Pout = Math.min(r.junction.Pin, r.junction.Pout);
+        return r;
+      },
     };
     return b;
   }
@@ -601,7 +607,8 @@
       },
       stateName: () => b.st.mode,
       values(o) { const st = b.st; o[0] = st.P; o[1] = levelOfV(st.V); o[2] = -st.q; },
-      row() { const r = nodeRow(net, ports, b.st.P, -b.st.q); r.junction.P0in = r.junction.P0out = b.st.P; return r; },
+      // a reservoir at rest, as the steady results give it: its pressure on both sides (review of b96997b, item 2)
+      row() { const r = nodeRow(net, [], b.st.P, -b.st.q); r.junction.m = Math.abs(b.st.q); return r; },
       // the tank as the conditions of events read it: { h, zs, V, Ps }
       tank() { const zs = levelOfV(b.st.V); return { h: zs - T.zb, zs, V: b.st.V, Ps: b.st.P }; },
       totals: () => ({ over: b.st.over, deficit: b.st.deficit }),

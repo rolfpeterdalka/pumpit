@@ -262,8 +262,9 @@
     const b = {
       jid: j.id, j, jc, def, ports, kind: 'node',
       // the state: the pressure of the node, the volume of its cavity, the liquid that left the node volume, the discharges,
-      // the flow into the node from its pipes (at the start that of the steady state, which gives the network row0.net)
-      st: { P: Number.isFinite(row0.P0in) ? row0.P0in : NaN, V: V0, out: 0, ext: shape.ext.map(() => 0), net: Number.isFinite(row0.net) ? -row0.net : 0 },
+      // the flow into the node from its pipes (at the start that of the steady state, which gives the network row0.net);
+      // the discharges at the start are those of the steady pressure, which the conditions read (review of b96997b, item 3)
+      st: { P: Number.isFinite(row0.P0in) ? row0.P0in : NaN, V: V0, out: 0, ext: shape.ext.map((x) => (Number.isFinite(row0.P0in) ? extFlow(x, row0.P0in, outOnly, sc, NaN).m : 0)), net: Number.isFinite(row0.net) ? -row0.net : 0 },
       nx: null, gas: gasAt,
       // Ps: the static pressure of the junction, which the drawing writes beside it (§10.3): the imposed one of a static
       // boundary, otherwise that of the pipe the liquid comes in by, as the steady results give it (a reservoir: at rest)
@@ -390,17 +391,28 @@
         if (hasV) o[2] = b.st.V;
         if (hasPs) o[hasV ? 3 : 2] = staticP();
       },
-      // a row as the steady results give it, for the conditions of events (§8.4)
+      // a row as the steady results give it, for the conditions of events (§8.4), with their static pressures (review of
+      // b96997b, item 2): a reservoir at rest on both sides, an imposed static pressure that pressure on both sides; and a
+      // valve that discharges (an exit valve) its opening and its Cv by the flow and the drop of its discharge (item 3)
       row() {
-        const P0 = b.st.P;
+        const P0 = b.st.P, nd = shape.node;
         let vin = 0, vout = 0;
-        for (const pt of ports) {
-          const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2, V = Math.abs(mm) / (net.env.rho * p.A);
-          const into = pt.down ? mm : -mm;
-          if (into >= 0) vin = Math.max(vin, V); else vout = Math.max(vout, V);
+        if (!nd.isRes) {
+          for (const pt of ports) {
+            const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2, V = Math.abs(mm) / (net.env.rho * p.A);
+            const into = pt.down ? mm : -mm;
+            if (into >= 0) vin = Math.max(vin, V); else vout = Math.max(vout, V);
+          }
         }
         const r = net.env.rho;
-        return { junction: { P0in: P0, P0out: P0, Pin: P0 - r * vin * vin / 2, Pout: P0 - r * vout * vout / 2, m: Math.abs(b.st.net), net: -b.st.net } };
+        const jr = { P0in: P0, P0out: P0, Pin: P0 - r * vin * vin / 2, Pout: P0 - r * vout * vout / 2, m: Math.abs(b.st.net), net: -b.st.net };
+        if (nd.kind === 'fixedStatic') jr.Pin = jr.Pout = nd.value;
+        const out = { junction: jr };
+        if (def.time && def.time.results === 'valves' && shape.ext.length) {
+          const x = shape.ext[0], m = b.st.ext[0] || 0;
+          out.valve = { Cv: PumpIt.junctionTypes.shared.flowCv(m, P0 - x.Pext, r), open: jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
+        }
+        return out;
       },
     };
     return b;

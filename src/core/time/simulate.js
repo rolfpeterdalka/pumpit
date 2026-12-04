@@ -15,6 +15,7 @@
   const M = PumpIt.model, U = PumpIt.units;
   const types = PumpIt.junctionTypes;
   const { t } = PumpIt.i18n;
+  const tr = t; // the texts where a parameter t is a time (solveStep, centralStep)
   const TM = PumpIt.time;
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -108,8 +109,8 @@
   // two values of a quantity differ (relative difference above 1e-6)
   const differs = (a, b) => a !== b && !(Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b)));
 
-  // the pressure of the gas of each closed tank at the levels of a solution (NaN for an open tank)
-  const pressOf = (P, st, levels) => P.tanks.map((T, i) => (T.closed ? TM.tanks.gasAt(T, TM.tanks.volumeOf(T, levels[i]), st.C[i], st.pMax[i]).P : NaN));
+  // the gas of each closed tank at the levels of a solution, with its relief or vent there (null for an open tank)
+  const gasOf = (P, st, levels) => P.tanks.map((T, i) => (T.closed ? TM.tanks.gasAt(T, TM.tanks.volumeOf(T, levels[i]), st.C[i], st.pMax[i]) : null));
 
   // ---------- one steady state at the time t, with the rules of the tanks (§6.4): a pipe whose connection is above the
   // surface may not take liquid out of the tank, so it closes and the same step is solved again; a closed one opens again
@@ -133,7 +134,7 @@
         if (tb) st.pMax[P.tankIndex.get(jt.jid)] = TM.tables.valueAt(tb, TM.inputs.tauOf(jt, s, t), jt.o).v;
       }
     }
-    const press = pressOf(P, st, levels);
+    const gas = gasOf(P, st, levels), press = gas.map((g) => (g ? g.P : NaN));
     const vessels = trial || P.vessels.map((Vs, i) => ({ P: st.vP[i], T: st.vT[i] }));
     const shut = new Set();
     for (let pass = 0; pass < 50; pass++) {
@@ -146,6 +147,9 @@
       else {
         sol = PumpIt.solver.run(model, { guess: prev && !P.gas ? guessOf(prev.sol) : undefined, states: prev ? prev.sol.states : undefined, dropUnsupplied: true, logsDry: true });
         if (!sol.ok) return { ok: false, errors: sol.errors };
+        // a solution that did not converge is no state of the network: the run stops at its time, and no later step
+        // takes it as its own (review of b96997b, item 5)
+        if (!sol.converged) return { ok: false, errors: [tr('core.time.notConverged', { t: fmtT(t), n: model.solution.maxIter })] };
       }
       let changed = false;
       P.tanks.forEach((T, i) => {
@@ -165,9 +169,9 @@
           }
         }
       });
-      if (!changed) return { ok: true, sol, model, json, levels: levels.slice(), press, vessels };
+      if (!changed) return { ok: true, sol, model, json, levels: levels.slice(), press, gas, vessels };
     }
-    return { ok: false, errors: [t('core.time.uncoveredLoop', { t: fmtT(t) })] };
+    return { ok: false, errors: [tr('core.time.uncoveredLoop', { t: fmtT(t) })] };
   }
   // the flows of the step before, where they are not zero, as the first guess of the next one (§8.4)
   function guessOf(sol) {
@@ -403,7 +407,7 @@
       if (conv) { out.lims = lims; return out; }
       h = h.map((x, i) => x + P.relax * (lims[i].h - x));
     }
-    return { ok: false, errors: [t('core.time.centralFailed', { t: fmtT(t), n: P.maxIter })] };
+    return { ok: false, errors: [tr('core.time.centralFailed', { t: fmtT(t), n: P.maxIter })] };
   }
 
   // ---------- what each step shows, logs and records
@@ -584,6 +588,17 @@
       if (k === 0 && !sub) {
         const err = resolveStart(P, st, R, out);
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
+      }
+      // the forward method: a relief or a vent that acts at tk (a relief pressure a table lowered there) lets the gas out
+      // at tk, so the interval starts from the gas the step was solved with, and the log tells it at tk (review of b96997b,
+      // item 4). A step that only confirms the valve of the interval before changes nothing
+      if (P.method === 'forward' && (k > 0 || sub)) {
+        out.gas.forEach((g, i) => {
+          if (!g || !g.valve) return;
+          st.C[i] = g.C;
+          logValve(R, tk, P.tanks[i], st.valve[i], g.valve);
+          st.valve[i] = g.valve;
+        });
       }
       if (central) {
         const nx = tanksAfter(P, st, out.lims, tk);

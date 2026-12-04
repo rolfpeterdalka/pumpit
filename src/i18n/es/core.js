@@ -265,6 +265,7 @@ PumpIt.i18n.add('es', {
       pressureOut: 'J{id}: la presión del gas al inicio da en el vacío o por debajo de él.',
       vesselEmpty: 'En {t}, el recipiente de gas J{id} se vaciaría dentro de un paso: el paso de tiempo es demasiado largo para él, y la simulación se detiene allí.',
       vesselNoVolume: 'En {t}, la tabla de calor y volumen del recipiente de gas J{id} lleva su volumen a cero: el gas no cabe en ningún volumen, y la simulación se detiene allí.',
+      notConverged: 'El estado estacionario en {t} no convergió en {n} iteraciones, así que la simulación se detiene allí. Aumente el máximo de iteraciones en la configuración de la solución o revise el modelo.',
       vesselStart: 'J{id}: el primer paso no da presión ni temperatura en el recipiente, así que su estado al inicio no se conoce.',
       implicitFailed: 'En {t}, el método implícito de los recipientes de gas no convergió en {n} iteraciones, y la simulación se detiene allí.',
       warn: {

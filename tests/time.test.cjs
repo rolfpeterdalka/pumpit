@@ -1869,5 +1869,60 @@ console.log('\nd581ce0 H4 for a gas: a vessel whose state is found at the start 
   }
 }
 
+console.log('\nb96997b item 4: a relief pressure lowered by a table lets the gas out at its own time');
+{
+  // closed tank: bottom 0, 10 m high, 1 m², 5 m of liquid, gas at 300 kPa(a), n = 1, no vent → 10 m of 0.3 m, f 0.02 →
+  // outflow of 0.1 m³/s; relief 350 kPa(a), 150 from 10 s, 350 from 20 s: 150 × 6 m³ = 900 kPa·m³ from 10 s on
+  const b4 = (step, method = 'forward') => {
+    const m = base();
+    const j1 = junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(5, 'm'), surfP: q(300, 'kPa(a)'),
+      tank: tank(0, 10, 1, { model: 'closed', gas: { n: 1, pMax: q(350, 'kPa(a)'), pMin: q(null, 'kPa(a)') } }) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(0.1, 'm³/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 10, 0.3, 0.02);
+    j1.time = timeData('pMax', 'time', [], [table([0, 10, 20], [350, 150, 350], 's', 'kPa(a)')], { interp: 'step' });
+    control(m, 30, step, 's', { method });
+    return simulate(m);
+  };
+  const exp = { 0: 300, 10: 150, 20: 900 / 7, 30: 112.5 };
+  for (const [step, method] of [[10, 'forward'], [5, 'forward'], [1, 'forward'], [10, 'central']]) {
+    const r = b4(step, method);
+    const got = Object.keys(exp).map((x) => at(r, 'tanks', 1, 'Pg', Number(x)) / 1e3);
+    const log = r.events.filter((e) => /tank\.relief/.test(e.key)).map((e) => e.t);
+    check(`${method}, Δt = ${step} s: 300, 150, 128.571 and 112.500 kPa(a) at 0, 10, 20 and 30 s (was 150 at 20 s with 10 s)`,
+      got.every((x, i) => near(x, Object.values(exp)[i], 0.01)), got.map((x) => x.toFixed(3)).join(' '));
+    check('… and the relief opens in the log at 10 s', log[0] === 10 && log.length === 2, log.join(','));
+  }
+}
+
+console.log('\nb96997b item 5: a step that does not converge stops the run');
+{
+  // two reservoirs with surfaces at 10 m, 110 and 100 kPa(a) → 100 m of 100 mm, f 0.02; at 1 s the upper one falls to
+  // 100.01 kPa(a): 10 Pa through fL/D = 20 is 0.248365 L/s
+  const b5 = (maxIter) => {
+    const m = base();
+    m.solution.maxIter = maxIter;
+    const j1 = junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(110, 'kPa(a)') });
+    junction(m, 'reservoir', 2, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(100, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02);
+    j1.time = timeData('surfP', 'time', [], [table([0, 1], [110, 100.01], 's', 'kPa(a)')], { interp: 'step' });
+    control(m, 10, 1);
+    return TM.run(M.effective(m, 'base'));
+  };
+  const r3 = b5(3), r500 = b5(500);
+  check('3 iterations: the run stops at 1 s, naming it, with the step of 0 s at 7.853982 L/s (was 1.002282 L/s to the end)',
+    r3.ok && r3.stopped && r3.stopped.t === 1 && /1\.000 s did not converge in 3 iterations/.test(r3.stopped.errors[0]) && r3.times.length === 1 && near(r3.series.pipes[1].Q[0] * 1e3, 7.853982, 1e-6), r3.stopped && r3.stopped.errors[0]);
+  const Q = [...r500.series.pipes[1].Q];
+  check('500 iterations: 0.248365 L/s from 1 s to 10 s', !r500.stopped && Q.length === 11 && Q.slice(1).every((x) => near(x * 1e3, 0.248365, 1e-6)), (Q[1] * 1e3).toFixed(6));
+  // the central method without convergence in its iterations stops with its own text (it threw a TypeError)
+  const m = base();
+  junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(20, 'm') });
+  junction(m, 'reservoir', 2, { elevation: q(0, 'm'), liquidElev: q(5, 'm'), tank: tank(0, 10, 1) });
+  pipe(m, 1, 1, 2, 100, 0.1, 0.02);
+  control(m, 100, 10, 's', { method: 'central', maxIter: 1 });
+  let rc, err = '';
+  try { rc = TM.run(M.effective(m, 'base')); } catch (e) { err = e.message; }
+  check('the central method that does not converge stops with its text', !err && rc.stopped && /central method/.test(rc.stopped.errors[0]), err || (rc.stopped && rc.stopped.errors[0]));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

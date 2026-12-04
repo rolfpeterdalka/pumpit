@@ -1202,5 +1202,90 @@ console.log('\nReview of f309c58: the velocity of a valve as a trigger, and the 
   check('a reservoir keeps its pressure at rest, an imposed demand the static pressure at its inlet', !rk.junctions[1].fields.includes('Ps') && rk.junctions[2].fields.includes('Ps') && near(rk.junctions[2].series.Ps[0], rk.steady.junctions[2].Pin, 1e-6 * rk.steady.junctions[2].Pin));
 }
 
+// Review of b96997b, items 2 and 3: the conditions of events read the static pressures of a junction as the steady
+// results give them (a reservoir at rest, an imposed static pressure on both sides), and an exit valve its opening and Cv
+console.log('\nReview of b96997b: the readings of the conditions of events');
+{
+  const fluid = (m) => { m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(998.2, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.34, 'kPa(a)') }; return m; };
+  // J1 at 200 kPa(a) (static imposed, or a reservoir surface at the pipe) → 50 m of 50 mm without friction → J2 out 20 L/s
+  const staticCase = (kind, cond) => {
+    const m = fluid(base());
+    if (kind === 'static') J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'static' });
+    else J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(200, 'kPa(a)') });
+    const j2 = J(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(20, 'L/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 50, 0.05, 0, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.05, 0.5, { cavitation: 'none' });
+    j2.surge = { use: true, what: 'Q', basis: 'absolute', start: 'single', when: [cond], tables: [{ t: [0, 1], v: [10, 10], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' };
+    const r = simulate(m);
+    return { r, fired: r.log.filter((e) => e.kind === 'event').map((e) => e.t), m: [...seriesOf(r, 1, 1, 'mD')] };
+  };
+  const ps = (end, op, v) => ({ q: 'pStatic', obj: 'j:1', end, op, value: q(v, 'kPa(a)') });
+  const a = staticCase('static', ps('in', '>', 225)), b = staticCase('static', ps('out', '>', 225)), c = staticCase('static', ps('in', '>', 190));
+  check('b96997b-2 a static imposed 200 kPa(a): its inlet side above 225 kPa(a) fires nothing (read 251.783, fired at 0 s)', !a.fired.length && !b.fired.length && near(a.m[1], a.m[0], 1e-9), a.fired.join(','));
+  check('… above 190 kPa(a) it fires at 0 s and the flow falls by half', c.fired.length === 1 && c.fired[0] === 0 && near(c.m[c.m.length - 1] / c.m[0], 0.5, 1e-3), `${f3(c.m[0])} → ${f3(c.m[c.m.length - 1])} kg/s`);
+  const d = staticCase('res', ps('out', '<', 175)), e = staticCase('res', ps('in', '<', 175));
+  check('b96997b-2 a reservoir surface at 200 kPa(a): its outlet side below 175 kPa(a) fires nothing (read 148.217)', !d.fired.length && !e.fired.length, d.fired.join(','));
+
+  // J1 reservoir 350 kPa(a) → 50 m of 100 mm, f 0.02 → exit valve J2 to 200 kPa(a), linear, Cv max 100, open 100 %
+  const valveCase = (cond) => {
+    const m = fluid(base());
+    const j1 = J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(350, 'kPa(a)') });
+    J(m, 'exitvalve', 2, { elevation: q(0, 'm'), Pout: q(200, 'kPa(a)'), lossModel: 'opening', char: 'linear', CvMax: 100, open: 100 });
+    pipe(m, 1, 1, 2, 50, 0.1, 0.02, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.05, 0.5, { cavitation: 'none' });
+    j1.surge = { use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [cond], tables: [{ t: [0, 1], v: [300, 300], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    const r = simulate(m);
+    return { r, fired: r.log.filter((x) => x.kind === 'event').map((x) => x.t).join(','), P: [...r.junctions[1].series.P], m: [...seriesOf(r, 1, 1, 'mD')] };
+  };
+  const vo = valveCase({ q: 'opening', obj: 'j:2', op: '>', value: q(50, '%') });
+  const vc = valveCase({ q: 'cv', obj: 'j:2', op: '>', value: q(50, '') });
+  const vt = valveCase({ q: 'time', op: '>=', value: q(0, 's') });
+  const vn = valveCase({ q: 'opening', obj: 'j:2', op: '<', value: q(50, '%') });
+  const sv = vt.r.steady.valves[2];
+  check('b96997b-3 the steady state: opening 100 %, Cv 100, 24.301679 L/s', sv.open === 100 && near(sv.Cv, 100, 1e-6) && near(sv.Q * 1e3, 24.301679, 1e-6), `${f3(sv.Cv)} · ${(sv.Q * 1e3).toFixed(6)} L/s`);
+  check('b96997b-3 the opening and the Cv of the exit valve fire at 0 s as the clock does (never fired)', vo.fired === '0' && vc.fired === '0' && vt.fired === '0', [vo.fired, vc.fired, vt.fired].join(' | '));
+  check('… with the same series of pressure and flow, J1 at 300 kPa(a) at the end', [vo, vc].every((x) => x.P.every((v, i) => v === vt.P[i]) && x.m.every((v, i) => v === vt.m[i])) && near(vt.P[vt.P.length - 1], 300e3, 1e-6));
+  check('… and an opening below 50 % fires nothing', vn.fired === '' && near(vn.P[vn.P.length - 1], 350e3, 1e-6));
+
+  // before the first disturbance, every boundary reads on both sides what the steady results give
+  const cases = {
+    reservoir: (m) => J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(300, 'kPa(a)') }),
+    finiteReservoir: (m) => { const j = J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(5, 'm'), surfP: q(300, 'kPa(a)') }); j.tank = Object.assign(PumpIt.time.tanks.newTank(j), { area: q(2, 'm²'), height: q(20, 'm') }); },
+    static: (m) => J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'static' }),
+    stagnation: (m) => J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' }),
+    staticInfinite: (m) => J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'static', surgeSpecial: 'infinitePipe' }),
+  };
+  const ends = {
+    flow: (m) => J(m, 'flow', 3, { elevation: q(0, 'm'), Q: q(15, 'L/s'), dir: 'out' }),
+    exitValve: (m) => J(m, 'exitvalve', 3, { elevation: q(0, 'm'), Pout: q(150, 'kPa(a)'), lossModel: 'opening', char: 'linear', CvMax: 100, open: 60 }),
+  };
+  const mids = {
+    valve: (m) => J(m, 'valve', 2, { elevation: q(0, 'm'), lossModel: 'K', K: 2 }),
+    surgeTank: (m) => J(m, 'surgeTank', 2, { elevation: q(0, 'm'), level: 'steady', shape: 'constant', area: q(5, 'm²'), bottom: q(0, 'm'), height: q(null, 'm') }),
+    airVessel: (m) => J(m, 'airVessel', 2, { elevation: q(0, 'm'), n: 1.2, gasInit: 'given', Vg0: q(2, 'm³'), shape: 'none', vol: q(null, 'm³') }),
+  };
+  const bad = [];
+  let n = 0;
+  for (const [k1, up] of Object.entries(cases)) for (const [k2, mid] of Object.entries(mids)) for (const [k3, end] of Object.entries(ends)) {
+    const m = fluid(base());
+    up(m); mid(m); end(m);
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.01, 0.1, { cavitation: 'none' });
+    const P = SG.prepare(M.effective(m, 'base'));
+    if (P.errors.length) { bad.push(`${k1}/${k2}/${k3}: ${P.errors[0]}`); continue; }
+    for (const [id, b] of P.byJ) {
+      const r = b.row(), s = P.net.res.junctions[id];
+      for (const f of ['P0in', 'P0out', 'Pin', 'Pout']) if (!near(r.junction[f], s[f], 1e-6 * Math.abs(s[f]))) bad.push(`${k1}/${k2}/${k3} J${id} ${f}: ${f3(r.junction[f] / 1e3)} against ${f3(s[f] / 1e3)} kPa`);
+      const sv2 = P.net.res.valves[id];
+      if (sv2) for (const f of ['Cv', 'open']) if (Number.isFinite(sv2[f]) && !(r.valve && near(r.valve[f], sv2[f], 1e-6 * Math.abs(sv2[f])))) bad.push(`${k1}/${k2}/${k3} J${id} ${f}: ${r.valve && r.valve[f]} against ${sv2[f]}`);
+      n++;
+    }
+  }
+  check(`b96997b-2 before the first disturbance, the ${n} readings of reservoirs, imposed pressures, an infinite pipe, valves, a surge tank and an air vessel are those of the steady state on both sides`, !bad.length && n === 90, bad.slice(0, 4).join('; '));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

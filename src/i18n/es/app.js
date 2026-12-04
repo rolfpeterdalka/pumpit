@@ -159,6 +159,7 @@ PumpIt.i18n.add('es', {
       pasted: 'Pegado: {junctions} unión(es) y {pipes} tubería(s).',
       eventsAdded: 'Eventos con nombre añadidos con la copia: {list}.',
       eventsRenamed: 'Eventos con nombre de la copia cuyo nombre el modelo ya daba a otro evento, añadidos con un nombre nuevo: {list}.',
+      linksLost: 'Condiciones que observaban objetos del otro modelo, que no se copiaron, quedaron sin objeto; elíjalos antes de calcular: {list}.',
     },
     shortcuts: {
       title: 'Atajos de teclado',

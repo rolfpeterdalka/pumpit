@@ -92,8 +92,9 @@
       if (needsEnd(Q.at) && c.end !== 'in' && c.end !== 'out') out.push('end');
     }
     // the difference to a second object (§5.2): the same quantity, read on an object that has it; across a junction (the
-    // same junction, its two sides), a junction with two pipes or more (rule 12 of D.3)
-    if (c.obj2) {
+    // same junction, its two sides), a junction with two pipes or more (rule 12 of D.3). An empty second object is one
+    // still to choose (a paste into another model, review of b96997b, item 1), not the end of the difference
+    if (hasSecond(c)) {
       const ob2 = canDiffer(c.q) ? objectOf(eff, c.obj2) : null;
       if (!ob2 || !fits(Q.at, ob2)) out.push('object2');
       if (needsEnd(Q.at) && c.end2 !== 'in' && c.end2 !== 'out') out.push('end');
@@ -110,7 +111,8 @@
     return out;
   }
   // the unit category of the value of a condition: a difference of two pressures is a pressure difference
-  const valueCat = (c) => (c.obj2 && QUANTITIES[c.q].cat === 'pressure' ? 'dp' : QUANTITIES[c.q].cat);
+  const hasSecond = (c) => typeof c.obj2 === 'string';
+  const valueCat = (c) => (hasSecond(c) && QUANTITIES[c.q].cat === 'pressure' ? 'dp' : QUANTITIES[c.q].cat);
 
   // a checked condition ready for the steps: its value in SI (a gauge pressure with the ambient pressure of ctx; the
   // difference of two pressures is a difference, whatever the kind of the unit)
@@ -133,7 +135,7 @@
       return x;
     };
     if (Q.at) Object.assign(pc, target(c.obj, c.end));
-    if (c.obj2 && canDiffer(c.q)) pc.second = target(c.obj2, c.end2);
+    if (hasSecond(c) && canDiffer(c.q)) pc.second = target(c.obj2, c.end2);
     if (Q.at === 'state') pc.s = c.value;
     else pc.v = U.toSI(c.value.value, c.value.unit, valueCat(c), ctx);
     return pc;
@@ -305,7 +307,7 @@
 
   PumpIt.time = Object.assign(PumpIt.time || {}, {
     events: {
-      QUANTITIES, OPS, NUMERIC_OPS, STATE_OPS, STARTS, EVENTS, TABLES, JOINS, canDiffer, inRegime, valueCat, needsEnd, fits, objectOf, check,
+      QUANTITIES, OPS, NUMERIC_OPS, STATE_OPS, STARTS, EVENTS, TABLES, JOINS, canDiffer, hasSecond, inRegime, valueCat, needsEnd, fits, objectOf, check,
       prepare, valueOf, truth, holds, compare, checkNamed, namedOk, prepareNamed, initial, armed, after,
     },
   });

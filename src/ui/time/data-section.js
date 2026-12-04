@@ -315,7 +315,8 @@
       if (E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end'), select('end', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end, (v) => onChange(Object.assign(cur(), { end: v })))));
       // the difference to the same quantity of a second object (a pressure difference takes a unit of its own)
       if (E().canDiffer(c.q)) {
-        box.appendChild(lab(tx('cond.diff'), select('obj2', [['', tx('cond.noDiff')]].concat(obs), c.obj2 || '', (v) => {
+        box.appendChild(lab(tx('cond.diff'), select('obj2', [['', tx('cond.noDiff')]].concat(E().hasSecond(c) && !obs.some(([k]) => k === c.obj2) ? [['?', '—']] : [], obs), E().hasSecond(c) && !obs.some(([k]) => k === c.obj2) ? '?' : c.obj2 || '', (v) => {
+          if (v === '?') return;
           const n = cur();
           if (v) { n.obj2 = v; if (E().needsEnd(q.at)) n.end2 = n.end2 === 'out' ? 'out' : 'in'; } else { delete n.obj2; delete n.end2; }
           const cat = E().valueCat(n);
@@ -363,7 +364,7 @@
     const parts = [qLabel(c.q, eff)];
     if (Q.at) parts.push(objLabel(eff, c.obj));
     if (c.end && E().needsEnd(Q.at)) parts.push(tx('cond.ends.' + c.end));
-    if (c.obj2) parts.push('− ' + objLabel(eff, c.obj2) + (c.end2 && E().needsEnd(Q.at) ? ' ' + tx('cond.ends.' + c.end2) : ''));
+    if (E().hasSecond(c)) parts.push('− ' + objLabel(eff, c.obj2) + (c.end2 && E().needsEnd(Q.at) ? ' ' + tx('cond.ends.' + c.end2) : ''));
     const v = Q.at === 'state' ? tx('cond.states.' + c.value) : c.value && Number.isFinite(c.value.value) ? `${F.fmt(c.value.value, 5)} ${F.unit(c.value.unit)}`.trim() : '—';
     return `${parts.join(' ')} ${OP_LABEL[c.op] || '?'} ${v}`;
   }
