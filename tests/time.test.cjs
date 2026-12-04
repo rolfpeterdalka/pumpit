@@ -1924,5 +1924,26 @@ console.log('\nb96997b item 5: a step that does not converge stops the run');
   check('the central method that does not converge stops with its text', !err && rc.stopped && /central method/.test(rc.stopped.errors[0]), err || (rc.stopped && rc.stopped.errors[0]));
 }
 
+// Review of 5929e16, item 6: the cursor solves an instant again from the flows the run accepted there
+console.log('\nReview of 5929e16, item 6: the cursor gives the step the run accepted');
+{
+  const m = M.newModel();
+  m.system.fluid = { kind: 'user', name: 'l', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  m.system.patm = q(101.325, 'kPa(a)'); m.solution.time.on = true; m.solution.maxIter = 5;
+  const J = (type, id, p) => { const j = Object.assign(M.newJunction(type, id, 0, 0), p); m.junctions.push(j); return j; };
+  const j1 = J('reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(110, 'kPa(a)') });
+  J('reservoir', 2, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(100, 'kPa(a)') });
+  const p = M.newPipe(1, 1, 2); p.length = q(100, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p);
+  j1.time = { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1000], v: [110, 100.01], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'linear' };
+  Object.assign(m.solution.time, { start: q(0, 's'), stop: q(1000, 's'), step: q(1, 's'), method: 'forward' });
+  const r = TM.run(M.effective(m, 'base'));
+  const i = [...r.times].indexOf(1000), Qs = r.series.pipes[1].Q[i] * 1e3;
+  const s = r.snapshotAt(i);
+  check('5929e16-6 at 1000 s the series and the cursor give 0.248365 L/s, converged (the cursor gave 0.323941, not converged)', !r.stopped && near(Qs, 0.248365, 1e-6) && s.converged && near(s.pipes[1].Q * 1e3, Qs, 1e-9), `${f6(Qs)} / ${f6(s.pipes[1].Q * 1e3)} ${s.converged}`);
+  for (let k = 0; k < 9; k++) r.snapshotAt(k);
+  const again = r.snapshotAt(i);
+  check('… the same once the instant was left out of the cache and solved again', again !== s && again.converged && near(again.pipes[1].Q * 1e3, Qs, 1e-9), f6(again.pipes[1].Q * 1e3));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

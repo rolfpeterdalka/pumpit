@@ -22,6 +22,7 @@
     // the model open: one more each time another model takes the place of the one in the editor (files.js). A control
     // or a dialog built for one model writes nothing into the next one
     modelGen: 0,
+    genSeq: 0,
     undoStack: [],
     redoStack: [],
     clipboard: null,

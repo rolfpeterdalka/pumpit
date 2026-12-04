@@ -69,7 +69,8 @@
     const notes = app.model._notes, fitted = app.model._fitted;
     delete app.model._notes; delete app.model._fitted;
     app.selSet = new Set(); app.sel = null;
-    app.modelGen++;
+    // a new identity, never one of a model in the undo history (editing.js)
+    app.modelGen = ++app.genSeq;
     app.version++;
     app.results = {};
     app.timeRuns = {};
@@ -105,9 +106,9 @@
   // undo and the redo stacks as they were.
   app.replaceModel = (m, opts) => {
     app.commitPending();
-    const before = JSON.stringify(app.model);
+    const before = JSON.stringify(app.model), gen = app.modelGen;
     app.loadModel(m, opts);
-    app.pushUndo(before);
+    app.pushUndo(before, gen);
   };
 
   // The profile of the result columns (results/column-setup.js) is a JSON file too: opened as a model, it is pointed

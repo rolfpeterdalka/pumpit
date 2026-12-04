@@ -9,24 +9,30 @@
   const { t } = PumpIt.i18n;
 
   // ------------------------------------------------------------ undo / redo
-  // snap: the model before as JSON, when the caller took it before changing the model (app.replaceModel)
-  app.pushUndo = (snap = JSON.stringify(app.model)) => {
-    app.undoStack.push(snap);
+  // An entry is { json, gen }: the model as JSON and its identity (app.modelGen), so that undoing or redoing the opening
+  // of another file also gives back the identity of the model it restores (a copy or a dialog of one model does nothing
+  // in another). snap, gen: the model before and its identity, when the caller took them before changing the model
+  // (app.replaceModel)
+  const entry = () => ({ json: JSON.stringify(app.model), gen: app.modelGen });
+  app.pushUndo = (snap = JSON.stringify(app.model), gen = app.modelGen) => {
+    app.undoStack.push({ json: snap, gen });
     if (app.undoStack.length > 80) app.undoStack.shift();
     app.redoStack = [];
   };
   // the active view and the cameras are view settings: undo and redo leave them as they are (3D views R-61)
-  function restore(json) {
+  function restore(e) {
     const view = app.model.view3;
-    app.model = JSON.parse(json);
+    app.model = JSON.parse(e.json);
+    // the texts left in cells of another model (num-cell.js) mean nothing in this one
+    if (e.gen !== app.modelGen) { app.modelGen = e.gen; PumpIt.ui.numCell.clearDrafts(); }
     PumpIt.ui.scene3d.carryView(view, app.model);
     // a pipe being drawn starts at a junction of the model before, which may be gone
     PumpIt.ui.canvas.dropDraft();
     app.pruneSelection();
     app.changed();
   }
-  app.undo = () => { if (!app.undoStack.length) return toast(t('app.edit.nothingToUndo')); app.redoStack.push(JSON.stringify(app.model)); restore(app.undoStack.pop()); };
-  app.redo = () => { if (!app.redoStack.length) return toast(t('app.edit.nothingToRedo')); app.undoStack.push(JSON.stringify(app.model)); restore(app.redoStack.pop()); };
+  app.undo = () => { if (!app.undoStack.length) return toast(t('app.edit.nothingToUndo')); app.redoStack.push(entry()); restore(app.undoStack.pop()); };
+  app.redo = () => { if (!app.redoStack.length) return toast(t('app.edit.nothingToRedo')); app.undoStack.push(entry()); restore(app.redoStack.pop()); };
 
   // ------------------------------------------------------------ fields
   // an edit of the material or of the section of a pipe: the scenarios below it follow the catalogue rules too

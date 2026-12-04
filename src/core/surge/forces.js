@@ -29,7 +29,7 @@
   const pipeLength = (p) => (isQty(p.length) && Number.isFinite(p.length.value) && U.has('length', p.length.unit) ? U.toSI(p.length.value, p.length.unit, 'length') : NaN);
 
   // the station of a distance x (m) from the up end of a pipe of n sections and length L: the nearest, half up
-  const stationOf = (x, L, n) => Math.min(n, Math.max(0, Math.floor((x / L) * n + 0.5)));
+  const stationOf = (x, L, n) => Math.min(n, Math.max(0, PumpIt.surge.sectioning.halfUp((x / L) * n)));
 
   // the path between two different pipes A and B of a model: leaving A by one of its ends, through the fewest pipes,
   // entering B by one of its ends. → { leaveFwd (A left by its down end), enterFwd (B entered by its up end), mid: [{ pipe,

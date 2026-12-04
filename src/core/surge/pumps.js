@@ -201,7 +201,14 @@
     let s0 = running ? (controlled ? pr0.speed / 100 : lk.s) : 0;
     if (controlled && !(s0 > 0)) { net.warn('warning', 'surge.warn.pumpSpeedUnknown', { id: j.id }, 'j:' + j.id); s0 = lk.s; }
     const N = lkRun.N || 1;
-    const Hof = (Q, s) => { const sf = Math.max(s, S_MIN); return sf * sf * H.evalCurve(curve, Q / (N * sf)); };
+    // at s = 0 a polynomial curve keeps only its term in Q² (W-13): s²·H(Q/(N·s)) tends to a2·Q²/N², while its terms of
+    // order 3 and above would grow as 1/s (a cubic fit gave −251.7 m where the quadratic fit gives −20.4 m)
+    const a2 = curve && curve.kind === 'poly' ? H.expand(curve.c, curve.x0, curve.s)[2] || 0 : NaN;
+    const Hof = (Q, s) => {
+      if (s <= S_MIN && Number.isFinite(a2)) return (a2 * Q * Q) / (N * N);
+      const sf = Math.max(s, S_MIN);
+      return sf * sf * H.evalCurve(curve, Q / (N * sf));
+    };
     // a pump off, or sizing: the law of the steady state (closed, a free passage, or the flow)
     const fixedLaw = running ? null : lk.mode === 'closed' ? { mode: 'closed' } : lk.mode === 'fixedFlow' ? { mode: 'fixedFlow', value: lk.value } : { mode: 'loss', phi: lk.phi || (() => 0) };
     // the inertia data of a trip or a start

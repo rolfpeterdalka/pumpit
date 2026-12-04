@@ -1287,5 +1287,97 @@ console.log('\nReview of b96997b: the readings of the conditions of events');
   check(`b96997b-2 before the first disturbance, the ${n} readings of reservoirs, imposed pressures, an infinite pipe, valves, a surge tank and an air vessel are those of the steady state on both sides`, !bad.length && n === 90, bad.slice(0, 4).join('; '));
 }
 
+// Review of 5929e16, items 2 to 5 and its TODO: a pump stopped keeps the term in Q² of its curve; a half of steps,
+// sections or stations is rounded up in any unit; the forecast of the size counts the pipes of the run only
+console.log('\nReview of 5929e16: a stopped pump, ties of rounding and the size of a run');
+{
+  const run5 = (m) => { const eff = M.effective(m, 'base'); const v = M.validate(eff); return v.ok ? SG.run(eff) : { invalid: true }; };
+  const relClose = (t1) => ({ use: true, what: 'Q', basis: 'relative', start: 'time', when: [], tables: [{ t: [0, t1], v: [100, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' });
+  // item 2: a reservoir at 5150 kPa(a) → 10 m → pump (70 − 1000 Q², fitted as a quadratic or a cubic) → 500 m → 5500 kPa(a);
+  // the speed falls from 100 % to 0 % at 0.01 s
+  const pumpCase = (fit, y) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(5150, 'kPa(a)') });
+    J(m, 'pump', 2, { mode: 'curve', speed: 100, nPumps: 1, state: 'on', curve: { x: [0, 0.05, 0.1, 0.2], y, xUnit: 'm³/s', yUnit: 'm', fit }, eff: { x: [], y: [], xUnit: 'm³/s', fit: '2' }, power: { x: [0, 0.1, 0.2], y: [50, 75, 100], xUnit: 'm³/s', yUnit: 'kW', fit: '2' }, inertia: q(10, 'kg·m²'), rpm: q(1750, 'rpm'),
+      surge: { use: true, what: 'speed', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.01], v: [100, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(5500, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 10, 0.3, 0.015, 1000); pipe(m, 2, 2, 3, 500, 0.3, 0.015, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.01, 3);
+    const s = simulate(m).junctions[2].series;
+    return { m: s.m, dH: s.dH };
+  };
+  const p2 = pumpCase('2', [70, 67.5, 60, 30]), p3 = pumpCase('3', [70, 67.499875, 59.999, 29.992]);
+  const law = (p) => -1000 * (p.m[1] / 998.2) ** 2;
+  check('5929e16-2 at 0 % the quadratic and the cubic fits follow −1000·Q² (the cubic gave −251.718 m and 62.695 kg/s)', near(p2.dH[1], law(p2), 1e-3) && near(p3.dH[1], law(p3), 0.05) && near(p3.m[1], p2.m[1], 0.05) && near(p3.dH[1], p2.dH[1], 0.01), `${f3(p2.dH[1])} m, ${f3(p2.m[1])} kg/s; ${f3(p3.dH[1])} m, ${f3(p3.m[1])} kg/s`);
+  check('… at 100 % both fits stay on their curve', near(p2.dH[0], p3.dH[0], 0.01) && near(p2.m[0], p3.m[0], 0.05), `${f3(p2.dH[0])} / ${f3(p3.dH[0])} m`);
+
+  // item 3: 1200 m of 500 mm, a 1200 m/s, a closure at 1.31 s; Δt 0.1 s, a duration of 1.35 s or 0.0225 min
+  const durCase = (dur) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.19634954085, 'm³/s'), dir: 'out', surge: relClose(1.31) });
+    pipe(m, 1, 1, 2, 1200, 0.5, 0, 1200);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.1, 1); m.solution.surge.duration = dur;
+    const r = simulate(m), P = r.pipes[1].series.P;
+    return { steps: r.times.length - 1, end: r.times[r.times.length - 1], pmax: Math.max(...P[P.length - 1]) };
+  };
+  const ds = durCase(q(1.35, 's')), dm = durCase(q(0.0225, 'min'));
+  check('5929e16-3 a duration of 1.35 s or 0.0225 min: 14 steps to 1.4 s, the same peak (0.0225 min gave 13 steps and 2000 kPa(a))', ds.steps === 14 && dm.steps === 14 && near(dm.end, 1.4, 1e-9) && near(kPa(dm.pmax), 3197.84, 0.01) && dm.pmax === ds.pmax, `${dm.steps} steps, ${f3(kPa(dm.pmax))} kPa(a)`);
+  const N = SG.network.stepsOf;
+  check('… a duration clearly below or above a half keeps its rounding', N(1.3499, 0.1) === 13 && N(1.3501, 0.1) === 14 && N(1.35, 0.1) === 14 && N(0.1, 0.1) === 2, [N(1.3499, 0.1), N(1.3501, 0.1)].join(','));
+
+  // item 5: 129.2 m of 500 mm, a 800 m/s, Δt 0.019 s: T/Δt = 8.5
+  const lenCase = (L, u) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.19634954085, 'm³/s'), dir: 'out', surge: closure() });
+    const p = pipe(m, 1, 1, 2, L, 0.5, 0, 800); p.length = q(L, u);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.019, 1.9);
+    const r = simulate(m), P = r.pipes[1];
+    return { n: P.stations[P.stations.length - 1], end: P.series.P[P.series.P.length - 1] };
+  };
+  const lm = lenCase(129.2, 'm'), lk = lenCase(0.1292, 'km');
+  check('5929e16-5 129.2 m or 0.1292 km: 9 sections and the same series (8 in m, 9 in km before)', lm.n === 9 && lk.n === 9 && lm.end.length === lk.end.length && [...lm.end].every((v, i) => near(v, lk.end[i], 1e-9 * Math.abs(v))), `${lm.n} / ${lk.n}`);
+  const sec = (T) => SG.sectioning.section([{ id: 1, L: T * 800, a: 800 }], { mode: 'given', dt: 1, limit: 1, ncMin: 1, ncMax: 100 }).pipes[0].n;
+  check('… a travel time clearly below or above a half keeps its sections', sec(8.4999) === 8 && sec(8.5001) === 9 && sec(8.5) === 9, [sec(8.4999), sec(8.5001)].join(','));
+
+  // the TODO: a point force at 65.7 m of a pipe of 73 m and 10 sections (station 4.5)
+  const forceCase = (x, u) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.19634954085, 'm³/s'), dir: 'out', surge: closure() });
+    pipe(m, 1, 1, 2, 73, 0.5, 0, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.0146, 0.73);
+    m.solution.surge.forces = [{ name: 'pt', kind: 'point', a: { pipe: 1, x: q(x, u) }, ambient: 'atm' }];
+    const f = simulate(m).forces[0];
+    return { i: f.a.i, s: [...f.series] };
+  };
+  const fm = forceCase(65.7, 'm'), fk = forceCase(0.0657, 'km');
+  check('5929e16 TODO a point force at 65.7 m or 0.0657 km: station 5 and the same forces (568.8 kN; station 4 and 372.902 kN in km before)', fm.i === 5 && fk.i === 5 && JSON.stringify(fm.s) === JSON.stringify(fk.s) && near(fk.s[1] / 1e3, 568.8, 0.01), `${fm.i} / ${fk.i}, ${f3(fk.s[1] / 1e3)} kN`);
+  const st = SG.forces.stationOf;
+  check('… a distance clearly below or above a half keeps its station', st(4.4999, 10, 10) === 4 && st(4.5001, 10, 10) === 5 && st(4.5, 10, 10) === 5 && st(-1, 10, 10) === 0 && st(11, 10, 10) === 10);
+
+  // item 4: the reference (1200 m of 500 mm from a reservoir) and a short pipe P3 behind a closed pipe, isolated
+  const isoCase = (L3, closed = true) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.19634954085, 'm³/s'), dir: 'out', surge: closure() });
+    pipe(m, 1, 1, 2, 1200, 0.5, 0, 1200);
+    if (L3) { J(m, 'branch', 3, {}); J(m, 'flow', 4, { Q: q(0, 'L/s'), dir: 'out' }); pipe(m, 2, 1, 3, 10, 0.1, 0.02, 1200).closed = closed; pipe(m, 3, 3, 4, L3, 0.1, 0.02, 1200); }
+    for (const j of m.junctions) j.pipeK = {};
+    Object.assign(m.solution.surge, { dtMode: 'auto', duration: q(600, 's') });
+    const eff = M.effective(m, 'base'), size = SG.network.sizeOf(eff), r = run5(m);
+    return { size: size && `${size.stations}×${size.steps}`, r, P: r.ok ? JSON.stringify([...r.pipes[1].series.P[1]].slice(0, 50)) : '' };
+  };
+  const ref = isoCase(null), i1 = isoCase(1), i05 = isoCase(0.5);
+  check('5929e16-4 a short pipe isolated behind a closed one: the forecast and the run are those of the reference (1203×720000 and 2403×1440000, refused, before)', ref.size === '2×600' && i1.size === ref.size && i05.size === ref.size && i1.r.ok && i05.r.ok && i05.r.dt === ref.r.dt && i05.P === ref.P && i1.P === ref.P, `${i1.size} ${i05.size}`);
+  const open = isoCase(0.5, false);
+  check('… the same pipe joined to the network counts, and the limit of the size still refuses the run', open.r.invalid === true && open.size !== ref.size, open.size);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

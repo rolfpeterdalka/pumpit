@@ -118,13 +118,27 @@
     return SG().sectioning.section(list, { mode: c.dtMode, dt, limit: c.varianceMax / 100, ncMin: c.ncMin, ncMax: c.ncMax });
   }
   // the number of steps of a run of the duration d (s) with the step dt: N = max(2, round(d/Δt))
-  const stepsOf = (d, dt) => Math.max(2, Math.floor(d / dt + 0.5));
+  const stepsOf = (d, dt) => Math.max(2, SG().sectioning.halfUp(d / dt));
 
   // the size of a run before it is made (the checklist, §11.6 item 10): stations and steps; null when it cannot be told
+  // The pipes counted are those of the run (build): an open pipe isolated from every reference is left out, as the
+  // steady state leaves it without pressure (review of 5929e16, item 4); without that analysis, all the open pipes.
+  function isolatedPipes(eff) {
+    const out = new Set();
+    try {
+      const S = PumpIt.solver, prep = S.prepare(eff);
+      if (prep.errors.length) return out;
+      S.configure(prep, S.initialStates(prep));
+      if (S.analyze(prep).length) return out;
+      for (const l of prep.links) if (l.kind === 'pipe' && (l.isolated || (prep.nodes[l.a].isolated && prep.nodes[l.b].isolated))) out.add(l.P.p.id);
+    } catch (e) { out.clear(); }
+    return out;
+  }
   function sizeOf(eff) {
     try {
       const env = envOf(eff);
-      const w = waves(eff, env);
+      const iso = isolatedPipes(eff);
+      const w = waves(iso.size ? Object.assign({}, eff, { pipes: eff.pipes.filter((p) => !iso.has(p.id)) }) : eff, env);
       if (w.missing.length || !w.list.length) return null;
       const sec = sectionOf(eff, w.list);
       if (!(sec.dt > 0)) return null;

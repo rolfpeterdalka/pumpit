@@ -20,7 +20,7 @@
     mutate(app.model);
     if (JSON.stringify(M.stripLayout(app.model)) !== before) {
       console.error('R-11: a drawing edit changed calculation data; undone.');
-      app.model = JSON.parse(app.undoStack.pop());
+      app.model = JSON.parse(app.undoStack.pop().json);
       app.pruneSelection();
     } else app.save();
     app.layoutChanged();

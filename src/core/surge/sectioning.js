@@ -12,7 +12,11 @@
 
   const STEP = 0.05;
   const TOL = 1e-9;
-  const round = (x) => Math.floor(x + 0.5);
+  // the nearest whole number, half rounded up, with a tolerance for the error of representation: a half that a change
+  // of unit left a few units of the last digit below (13.499999999999998 for 0.0225 min / 0.1 s) is still a half
+  const HALF_TOL = 1e-12;
+  const halfUp = (x) => Math.floor(x + 0.5 + HALF_TOL * Math.max(1, Math.abs(x)));
+  const round = halfUp;
 
   // the sections of every pipe for one Δt: { dt, n: [], v: [], worst (the largest |variance|) }
   function trial(pipes, dt) {
@@ -53,5 +57,5 @@
     return { ok: best.worst <= o.limit + TOL, dt: best.dt, nc, controller: ctl.id, pipes: out, worst: best.worst };
   }
 
-  PumpIt.surge = Object.assign(PumpIt.surge || {}, { sectioning: { STEP, section } });
+  PumpIt.surge = Object.assign(PumpIt.surge || {}, { sectioning: { STEP, section, halfUp } });
 })(typeof window !== 'undefined' ? window : globalThis);

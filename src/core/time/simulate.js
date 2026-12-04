@@ -700,6 +700,16 @@
     });
     TM.cost.finish(R.totals, P);
     const cache = new Map();
+    // the first guess of guessOf from the series of the recorded step i
+    const recordedGuess = (i) => {
+      const g = { pipes: {}, elems: {} }, S = R.series;
+      for (const id in S.pipes) { const m = S.pipes[id].m ? S.pipes[id].m[i] : NaN; if (m && Number.isFinite(m)) g.pipes[id] = m; }
+      for (const id in S.junctions) {
+        const f = S.junctions[id], m = f.m ? f.m[i] : NaN;
+        if (f.Q && Number.isFinite(f.Q[i]) && m && Number.isFinite(m)) g.elems[id] = m;
+      }
+      return g;
+    };
     const run = {
       ok: n > 0, errors: n > 0 ? [] : (stopped && stopped.errors) || [], N: P.N, method: P.method, saveEvery: P.saveEvery, t0: P.t0, tf: P.tf, dt: P.dt,
       times: R.times.subarray(0, n), steps: R.steps.subarray(0, n), exact: R.exact.subarray(0, n), series: cut(R.series),
@@ -716,7 +726,9 @@
         const s = R.snaps[i];
         const model = run.modelAt(i);
         if (!model) return null;
-        const sol = PumpIt.solver.run(model, { states: s.states, dropUnsupplied: true, logsDry: true });
+        // from the flows the run accepted at that step (its series), so that a model of two roots gives the same one
+        // (review of 5929e16, item 6); the compressible mode solves without a guess, as the run does
+        const sol = PumpIt.solver.run(model, { guess: P.gas ? undefined : recordedGuess(i), states: s.states, dropUnsupplied: true, logsDry: true });
         sol.time = { k: s.k, sub: s.sub, t: s.t, tanks: s.tanks };
         cache.set(i, sol);
         if (cache.size > 8) cache.delete(cache.keys().next().value);

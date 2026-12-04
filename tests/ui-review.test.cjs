@@ -260,10 +260,10 @@ console.log('\nThe history when another model comes');
   ok('H2 a model that fails to calculate leaves the model and the history', threw && title() === 'T0' && st() === '0/1', st());
 
   for (let i = 0; i < 80; i++) app.pushUndo();
-  app.undoStack[0] = JSON.stringify(titled('oldest'));
+  app.undoStack[0] = { json: JSON.stringify(titled('oldest')), gen: app.modelGen };
   threw = false;
   try { app.replaceModel({ pipes: 'x' }); } catch (e) { threw = true; }
-  ok('H3 a full undo stack keeps its oldest step when a model is refused', threw && app.undoStack.length === 80 && JSON.parse(app.undoStack[0]).title === 'oldest');
+  ok('H3 a full undo stack keeps its oldest step when a model is refused', threw && app.undoStack.length === 80 && JSON.parse(app.undoStack[0].json).title === 'oldest');
   app.undoStack = []; app.redoStack = ['{}'];
 
   app.replaceModel(titled('T2'));
@@ -2146,7 +2146,7 @@ console.log('\nReview of e81e282: another model in place of the one open');
   startA();
   const rA2 = open(study('A2', 800, 'child'), 'A2.json'), rB2 = open(B);
   rA2.finish(); rB2.finish();
-  ok('F9 A2 read first, B last: B open and saved, A2 never applied', isB() && savedB() && app.undoStack.length === 1 && JSON.parse(app.undoStack[0]).title === 'A');
+  ok('F9 A2 read first, B last: B open and saved, A2 never applied', isB() && savedB() && app.undoStack.length === 1 && JSON.parse(app.undoStack[0].json).title === 'A');
   // an importer of another format follows the same rule
   PX.importers = { fake: { read: (text) => ({ model: JSON.parse(text), notes: [], counts: {} }) } };
   UI.importReport = { show() {}, pickScenario() {} };
@@ -2713,7 +2713,7 @@ console.log('\nA paste into another model does not bind a condition to an object
   ok('b96997b-1 the source: P1 stays at 10 L/s, its sensor P2 at 1 L/s', JSON.stringify(flows()) === '{"1":"10,10,10,10","2":"1,1,1,1"}', JSON.stringify(flows()));
   app.selSet = new Set(['p:1']);
   app.copySelection();
-  app.model = dest(); app.modelGen++; app.undoStack = []; toasts.length = 0;
+  app.model = dest(); app.modelGen = ++app.genSeq; app.undoStack = []; toasts.length = 0;
   app.paste();
   const pasted = app.model.junctions.find((j) => j.time);
   ok('b96997b-1 pasted into another model: the condition has no object (it watched P2 of the destination, 10, 50, 50, 50 L/s)', pasted.time.when[0].obj === '' && !valid(), JSON.stringify(pasted.time.when[0]));
@@ -2729,7 +2729,7 @@ console.log('\nA paste into another model does not bind a condition to an object
   app.model = source(); app.undoStack = [];
   app.selSet = new Set(['p:1', 'p:2']);
   app.copySelection();
-  app.model = dest(); app.modelGen++; app.undoStack = [];
+  app.model = dest(); app.modelGen = ++app.genSeq; app.undoStack = [];
   app.paste();
   const both = app.model.junctions.find((j) => j.time);
   ok('b96997b-1 both circuits copied into another model: the condition watches the copy of the sensor, P4', both.time.when[0].obj === 'p:4' && valid() && flows()['3'] === '10,10,10,10', both.time.when[0].obj);
@@ -2744,7 +2744,7 @@ console.log('\nA paste into another model does not bind a condition to an object
   app.selSet = new Set(['p:1']);
   const named = app.clipboard;
   app.copySelection();
-  app.model = dest(); app.modelGen++; app.undoStack = []; toasts.length = 0;
+  app.model = dest(); app.modelGen = ++app.genSeq; app.undoStack = []; toasts.length = 0;
   app.paste();
   const diff = app.model.junctions.find((j) => j.time).time.when[0];
   ok('… the difference to P2 waits for its second object, and the model does not calculate', diff.obj === 'p:3' && diff.obj2 === '' && !valid() && PB.time.events.check(diff, app.eff()).includes('object2'), JSON.stringify(diff));
@@ -2752,7 +2752,41 @@ console.log('\nA paste into another model does not bind a condition to an object
   app.paste();
   const ev = app.model.events.find((e) => e.name === 'Sensor');
   ok('… a named event on an object left out waits for its object too', ev && ev.cond.obj === '' && /"Sensor" \(P1\)/.test(toasts[toasts.length - 1]), JSON.stringify(ev) + ' ' + toasts[toasts.length - 1]);
+  // Review of 5929e16, item 1: undoing (or redoing) the opening of another model gives back its identity too
+  PB.ui.numCell = { clearDrafts() {} };
+  Object.assign(PB.ui.canvas, { fitSchematic() {} });
+  cb.requestAnimationFrame = () => {};
+  run('src/ui/app/files.js');
+  Object.assign(app, { recalc() {}, commitPending() {}, closeTransient() {} });
+  app.model = source(); app.modelGen = ++app.genSeq; app.undoStack = []; app.redoStack = [];
+  const genA = app.modelGen;
+  app.replaceModel(source(), { fit: false });
+  ok('5929e16-1 another file opened: a new identity', app.modelGen !== genA);
+  app.selSet = new Set(['p:1']);
+  app.copySelection();
+  app.undo();
+  ok('… undoing the opening gives back the identity of the model before', app.modelGen === genA);
+  toasts.length = 0;
+  app.paste();
+  const und = app.model.junctions.filter((j) => j.time).pop();
+  ok('5929e16-1 a copy of the file opened, pasted after undoing its opening: the condition waits for its object (it watched P2 of the model before, 10, 50, 50, 50 L/s)', und.time.when[0].obj === '' && !valid(), JSON.stringify(und.time.when[0]));
+  app.replaceModel(source(), { fit: false });
+  app.selSet = new Set(['p:1']);
+  app.copySelection();
+  app.undo();
+  app.redo();
+  ok('… redoing the opening gives back the identity of the file', app.modelGen !== genA && app.modelGen === app.clipboard.gen);
+  app.paste();
+  const red = app.model.junctions.filter((j) => j.time).pop();
+  ok('5929e16-1 pasted into the file again after redoing its opening: it keeps watching P2', red.time.when[0].obj === 'p:2' && valid(), JSON.stringify(red.time.when[0]));
+  app.model.title = 'edited'; app.pushUndo(); app.model.title = 'edited twice';
+  const g = app.modelGen;
+  app.undo();
+  app.paste();
+  const ord = app.model.junctions.filter((j) => j.time).pop();
+  ok('5929e16-1 an ordinary edit undone keeps the identity, and a paste keeps its sensor', app.modelGen === g && ord.time.when[0].obj === 'p:2', JSON.stringify(ord.time.when[0]));
 }
+
 
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
