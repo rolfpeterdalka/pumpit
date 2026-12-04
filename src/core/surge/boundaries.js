@@ -272,7 +272,13 @@
       input(jt, v) {
         jt.q.apply(jc, v);
         shape = nodeShape(net, jc, def);
-        for (const pt of ports) level(net, pt, shape.node.z, shape.node.isRes);
+        // a connection by depth follows the level: the end of the pipe at the new level less its depth (the pipe of the
+        // MOC keeps the slope of the start, which a calculation on a fixed grid cannot move; review of d7189cc, item 1)
+        for (const pt of ports) {
+          const z = def.pipeEndElevation ? def.pipeEndElevation(jc, jc.pipeK && jc.pipeK[pt.pipe.id], net.si) : undefined;
+          if (Number.isFinite(z)) pt.zEnd = z;
+          level(net, pt, shape.node.z, shape.node.isRes);
+        }
       },
       solve(S) {
         const nd = shape.node, st = b.st;
@@ -386,6 +392,9 @@
       commit() { b.st = b.nx; },
       stateName: () => undefined,
       // net: the flow the junction gives the network (out of it into its pipes), as in the steady results
+      // the elevation of the pressure P of a reservoir at this time: its level, which a table may move (review of d7189cc,
+      // item 3)
+      zAt: shape.node.isRes ? () => shape.node.z : undefined,
       values(o) {
         o[0] = b.st.P; o[1] = -b.st.net;
         if (hasV) o[2] = b.st.V;

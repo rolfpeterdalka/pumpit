@@ -86,7 +86,15 @@
       const sp = size && size.sec.pipes.find((x) => x.id === id);
       if (sp) s.appendChild(readout(tx('sections'), tx('sectionsValue', { n: sp.n, a: F.fmt(sp.aAdj, 5), v: F.fixed(100 * sp.variance, 3) })));
     }
-    s.appendChild(choice(key, 'surge.stations', tx('stations'), PumpIt.surge.inputs.PIPE_STATIONS.map((x) => [x, tx('stationsOf.' + x)]), Array.isArray(d.stations) ? 'default' : d.stations, { info: tx('stationsHint') }));
+    // a list of its own (an import) shows as such, with the stations the run records and those its sections no longer
+    // have (review of d7189cc, TODO); choosing another option replaces it
+    const listed = Array.isArray(d.stations);
+    s.appendChild(choice(key, 'surge.stations', tx('stations'), PumpIt.surge.inputs.PIPE_STATIONS.map((x) => [x, tx('stationsOf.' + x)]).concat(listed ? [['list', tx('stationsOf.list')]] : []), listed ? 'list' : d.stations, { info: tx('stationsHint') }));
+    if (listed) {
+      const L = PumpIt.surge.inputs.listOf(eff, p), join = (a) => a.join(', ');
+      s.appendChild(readout(tx('stationsKept'), join(L.kept)));
+      if (L.gone.length) s.appendChild(hint(F.esc(tx('stationsGone', { gone: join(L.gone), n: L.n, kept: join(L.kept) }))));
+    }
     s.appendChild(optQty(key, 'surge.pMax', tx('pMax'), 'pressure', 'kgf/cm²(g)', { info: tx('pMaxHint') }));
     if (PumpIt.surge.inputs.controlOf(eff).friction === 'brunone') {
       const kf = num(key, 'surge.k', tx('k'), { info: tx('kHint') });

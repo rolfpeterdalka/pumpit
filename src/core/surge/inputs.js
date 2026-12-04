@@ -242,6 +242,19 @@
     return out;
   }
 
+  // the list of output stations of a pipe against the sections the run will give it (review of d7189cc, TODO): { n (NaN
+  // when the sections cannot be told yet), asked, gone (past its last station, n), kept (what the run records: those
+  // left, or its two ends when none is; record.js) }
+  function listOf(eff, p) {
+    const asked = Array.isArray(PumpIt.surge.wavespeed.dataOf(p).stations) ? PumpIt.surge.wavespeed.dataOf(p).stations : [];
+    const size = asked.length ? PumpIt.surge.network.sizeOf(eff) : null;
+    const sp = size && size.sec.pipes.find((x) => x.id === p.id);
+    const n = sp ? sp.n : NaN;
+    if (!Number.isFinite(n)) return { n, asked, gone: [], kept: asked };
+    const gone = asked.filter((i) => i > n), left = asked.filter((i) => i <= n);
+    return { n, asked, gone, kept: left.length ? [...new Set(left)].sort((a, b) => a - b) : [0, n] };
+  }
+
   // the water hammer data of a pipe (§11.6, item 5): keys under surge.checklist.pipe
   function checkPipe(eff, p) {
     if (p.closed) return [];
@@ -250,6 +263,7 @@
     const out = PumpIt.surge.wavespeed.inputs(p, K).miss.slice();
     const st = d.stations;
     if (!(PIPE_STATIONS.includes(st) || (Array.isArray(st) && st.length && st.every((i) => Number.isInteger(i) && i >= 0)))) out.push('stations');
+    else if (Array.isArray(st) && listOf(eff, p).gone.length) out.push('stationsGone');
     // the highest pressure is optional: none, or a number without its value (a file of before: a unit chosen on a blank
     // field), is no limit
     const noLimit = d.pMax === null || d.pMax === undefined || (isQty(d.pMax) && (d.pMax.value === null || d.pMax.value === undefined));
@@ -300,7 +314,7 @@
   PumpIt.surge = Object.assign(PumpIt.surge || {}, {
     inputs: {
       DT_MODES, CAVITATION, CAV_BASES, FRICTION, FORCE_KINDS, AMBIENTS, STATIONS, PIPE_STATIONS, BASES, INTERP, RESUMES, TRIP_STARTS, MAX_SIZE,
-      newControl, newForce, controlOf, isOn, normalize, quantities, quantityOf, active, checkData, prepare, checkControl, checkPipe, checkJunction, tableOf, tauOf,
+      newControl, newForce, controlOf, isOn, normalize, quantities, quantityOf, active, checkData, prepare, checkControl, checkPipe, listOf, checkJunction, tableOf, tauOf,
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

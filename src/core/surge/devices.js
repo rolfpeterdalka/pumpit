@@ -154,6 +154,9 @@
     const oneWay = !!jc.oneWay;
     const row0 = net.res.junctions[j.id] || {};
     const P0 = row0.P0in;
+    // the flow into it at the start: that of the steady state (a level given lets the tank feed or take liquid), which the
+    // first trapezoid of its volume takes (review of d7189cc, item 4)
+    const m0 = Number.isFinite(row0.net) ? -row0.net : 0;
     // the level of the steady state: the one given, or the equilibrium with the pressure of the node
     const zs0 = jc.level === 'given' ? si(jc.liquidElev, 'length') : zN + (P0 - env.patm) / (rho * g);
     let V0 = volumeAt(T, zs0 - zb), mode0 = 'normal';
@@ -166,7 +169,7 @@
       jid: j.id, j, jc, def: ctx.def, ports, kind: 'surgeTank',
       // the pressure of the node, the volume of liquid, the flow into the tank, the driving pressure of its riser, the
       // state (normal, full: at its top, empty: at its bottom, closed: its check holds), the volumes overflowed and missing
-      st: { P: P0, V: V0, m: 0, F: 0, mode: mode0, over: 0, deficit: 0 },
+      st: { P: P0, V: V0, m: m0, F: 0, mode: mode0, over: 0, deficit: 0 },
       nx: null,
       fields: ['P', 'level', 'mt'],
       input() {},
@@ -261,6 +264,9 @@
     const c = connectionOf(jc, si, rho);
     const row0 = net.res.junctions[j.id] || {};
     const P0 = row0.P0in;
+    // the flow into it at the start: that of the steady state (a level given lets the tank feed or take liquid), which the
+    // first trapezoid of its volume takes (review of d7189cc, item 4)
+    const m0 = Number.isFinite(row0.net) ? -row0.net : 0;
     // the pressure of the column of liquid over the node, with the gas volume Vg
     const liquidP = (Vg) => (geo ? rho * g * (zb + heightAt(T, Vtot - Vg) - zN) : 0);
     const { Vg0, Pg0 } = vesselGas(jc, si, P0, liquidP);
@@ -274,7 +280,7 @@
       jid: j.id, j, jc, def: ctx.def, ports, kind: 'airVessel',
       // the pressure of the node, the gas volume and pressure, the flow into the vessel, the driving pressure of its
       // riser, the state (normal, full: the gas at its smallest volume, empty: no liquid left) and the volume missing
-      st: { P: P0, Vg: Vg0, Pg: Pg0, m: 0, F: 0, mode: 'normal', deficit: 0 },
+      st: { P: P0, Vg: Vg0, Pg: Pg0, m: m0, F: 0, mode: 'normal', deficit: 0 },
       nx: null,
       fields: ['P', 'Pg', 'Vg', 'mt'].concat(geo ? ['level'] : []),
       input() {},
@@ -565,6 +571,7 @@
       st: { P: T.closed ? T.P0 : surfP(), V: T.V0, q: Number.isFinite(row0.net) ? -row0.net : 0, C: T.closed ? T.C0 : NaN, mode: 'normal', over: 0, deficit: 0 },
       nx: null,
       fields: ['P', 'level', 'net'],
+      zAt: () => levelOfV(b.st.V), // the elevation of its pressure P, that of its surface
       input(jt, v) { jt.q.apply(jc, v); },
       solve(S) {
         const st = b.st, k2 = S.dt / (2 * rho);

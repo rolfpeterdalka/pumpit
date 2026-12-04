@@ -21,21 +21,22 @@
   // the sections of every pipe for one Δt: { dt, n: [], v: [], worst (the largest |variance|) }
   function trial(pipes, dt) {
     const n = [], v = [];
-    let worst = 0;
+    let worst = 0, short = false;
     for (const p of pipes) {
       const ideal = p.T / dt;
       const k = Math.max(1, round(ideal));
       const x = ideal / k - 1;
       n.push(k); v.push(x);
       if (Math.abs(x) > worst) worst = Math.abs(x);
+      if ((p.nMin || 1) > 1 && ideal < p.nMin * (1 - 1e-9)) short = true; // short of its fewest sections, before rounding
     }
-    return { dt, n, v, worst };
+    return { dt, n, v, worst, short };
   }
 
-  // pipes: [{ id, L, a }] (SI); o = { mode: 'auto' | 'given', dt (given, s), limit (fraction: 0.1 for 10 %), ncMin, ncMax }
+  // pipes: [{ id, L, a, nMin (the fewest sections its ends allow: 2 at an infinite pipe, W-45; none, 1) }] (SI); o = { mode: 'auto' | 'given', dt (given, s), limit (fraction: 0.1 for 10 %), ncMin, ncMax }
   // → { ok (the limit is met), dt, nc (auto), controller (id), pipes: [{ id, L, a, T, n, aAdj, variance }], worst }
   function section(pipes, o) {
-    const list = pipes.map((p) => ({ id: p.id, L: p.L, a: p.a, T: p.L / p.a }));
+    const list = pipes.map((p) => ({ id: p.id, L: p.L, a: p.a, T: p.L / p.a, nMin: p.nMin || 1 }));
     if (!list.length) return { ok: true, dt: NaN, nc: NaN, controller: null, pipes: [], worst: 0 };
     let ctl = list[0];
     for (const p of list) if (p.T < ctl.T || (p.T === ctl.T && p.id < ctl.id)) ctl = p;
@@ -48,9 +49,13 @@
         const x = ncMin + STEP * m; // by multiplication, never adding 0.05 again and again
         if (x > ncMax + TOL) break;
         const tr = trial(list, ctl.T / x);
+        // a candidate that leaves a pipe with fewer sections than its ends allow is not one (review of d7189cc, item 5)
+        if (tr.short) continue;
         if (tr.worst <= o.limit + TOL) { best = tr; bestNc = x; break; }
         if (!best || tr.worst < best.worst) { best = tr; bestNc = x; }
       }
+      // no candidate gives every pipe its fewest sections: that of the most sections, which the run then refuses
+      if (!best) { best = trial(list, ctl.T / ncMax); bestNc = ncMax; }
       nc = bestNc;
     }
     const out = list.map((p, i) => ({ id: p.id, L: p.L, a: p.a, T: p.T, n: best.n[i], aAdj: p.L / (best.n[i] * best.dt), variance: best.v[i] }));

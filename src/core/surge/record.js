@@ -59,6 +59,15 @@
       for (const f of fs) s[f] = arr();
       R.junctions[b.jid] = { type: b.j.type, fields: fs, series: s, sc, arrs: fs.map((f) => s[f]), xs: fs.map(() => ({ max: -Infinity, tmax: NaN, min: Infinity, tmin: NaN })) };
       R.extremes.junctions[b.jid] = {};
+      // a device of two ports: also the static pressure of its inlet, Ps1 = P1 − ṁ²/(2ρA²) with A that of its inlet pipe,
+      // which the drawing writes beside it (not one of its fields; review of d7189cc, item 2)
+      // a reservoir: the elevation of its pressure at the recorded times (z, not one of its fields), for its grade line
+      if (typeof b.zAt === 'function') s.z = arr();
+      const pin = b.e && b.e.pin, iP = fs.indexOf('P1'), im = fs.indexOf('m');
+      if (pin && pin.pipe && iP >= 0 && im >= 0) {
+        s.Ps1 = arr();
+        R.junctions[b.jid].inlet = { iP, im, k2: 1 / (2 * pin.pipe.rho * pin.pipe.A * pin.pipe.A), x: { max: -Infinity, tmax: NaN, min: Infinity, tmin: NaN } };
+      }
     }
     R.valuesAt = NaN; // the time of the values in sc
     return R;
@@ -90,6 +99,9 @@
       const J = R.junctions[b.jid], sc = J.sc, fs = J.fields, arrs = J.arrs;
       if (fresh) b.values(sc);
       for (let f = 0; f < fs.length; f++) arrs[f][ri] = sc[f];
+      const I = J.inlet;
+      if (I) J.series.Ps1[ri] = sc[I.iP] - sc[I.im] * sc[I.im] * I.k2;
+      if (J.series.z) J.series.z[ri] = b.zAt();
     }
   }
   // the rows of the block into the series of the stations
@@ -130,6 +142,14 @@
         if (v > o.max) { o.max = v; o.tmax = tk; }
         if (v < o.min) { o.min = v; o.tmin = tk; }
       }
+      const I = J.inlet;
+      if (I) {
+        const v = sc[I.iP] - sc[I.im] * sc[I.im] * I.k2, o = I.x;
+        if (Number.isFinite(v)) {
+          if (v > o.max) { o.max = v; o.tmax = tk; }
+          if (v < o.min) { o.min = v; o.tmin = tk; }
+        }
+      }
     }
     R.valuesAt = tk;
   }
@@ -147,6 +167,7 @@
     for (const id in R.junctions) {
       const J = R.junctions[id], X = R.extremes.junctions[id];
       J.fields.forEach((f, k) => { const o = J.xs[k]; if (o.max !== -Infinity) X[f] = o; });
+      if (J.inlet && J.inlet.x.max !== -Infinity) X.Ps1 = J.inlet.x;
     }
   }
 

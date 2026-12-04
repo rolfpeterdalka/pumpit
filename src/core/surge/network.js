@@ -115,6 +115,10 @@
   function sectionOf(eff, list) {
     const c = SG().inputs.controlOf(eff);
     const dt = c.dtMode === 'given' && c.dt && Number.isFinite(c.dt.value) && U.has('time', c.dt.unit) ? U.toSI(c.dt.value, c.dt.unit, 'time') : NaN;
+    // the pipes at an infinite pipe need 2 sections (W-45), which the search of an automatic step respects
+    const two = new Set();
+    for (const j of eff.junctions) if (j.surgeSpecial === 'infinitePipe' && (j.type === 'flow' || j.type === 'pressure')) for (const p of M.pipesAt(eff, j.id)) two.add(p.id);
+    if (two.size) list = list.map((p) => (two.has(p.id) ? Object.assign({}, p, { nMin: 2 }) : p));
     return SG().sectioning.section(list, { mode: c.dtMode, dt, limit: c.varianceMax / 100, ncMin: c.ncMin, ncMax: c.ncMax });
   }
   // the number of steps of a run of the duration d (s) with the step dt: N = max(2, round(d/Δt))

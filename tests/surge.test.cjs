@@ -1379,5 +1379,84 @@ console.log('\nReview of 5929e16: a stopped pump, ties of rounding and the size 
   check('… the same pipe joined to the network counts, and the limit of the size still refuses the run', open.r.invalid === true && open.size !== ref.size, open.size);
 }
 
+// Review of d7189cc, items 1, 4 and 5: a connection by depth follows the level of an infinite reservoir; a surge tank
+// with its level given starts from the flow of the steady state; the automatic step gives an infinite pipe its 2 sections
+console.log('\nReview of d7189cc: depth connections, the first balance of a surge tank and the sections of an infinite pipe');
+{
+  const made = [];
+  const mk = SG.boundaries.make;
+  SG.boundaries.make = (...a) => { const b = mk(...a); made.push(b); return b; };
+  const res = (by, stepped) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(stepped ? 10 : 5, 'm'), surfP: q(1000, 'kPa(a)'), connBy: by });
+    J(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'L/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    m.junctions[0].pipeK = { 1: by === 'depth' ? { depth: q(2, 'm') } : { elev: q(8, 'm') } };
+    if (stepped) m.junctions[0].surge = { use: true, what: 'level', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1], v: [10, 5], tUnit: 's', vUnit: 'm' }], repeat: false, interp: 'step' };
+    control(m, 0.1, 0.4, { cavitation: 'none' });
+    made.length = 0;
+    const r = simulate(m), b = made.find((x) => x.jid === 1);
+    return { m: [...seriesOf(r, 1, 0, 'mD')], P: [...seriesOf(r, 1, 0, 'P')].map(kPa), pt: b.ports[0] };
+  };
+  const d = res('depth', true), d5 = res('depth', false), e = res('elevation', true);
+  SG.boundaries.make = mk;
+  check('d7189cc-1 a depth of 2 m under a level stepped from 10 to 5 m: the end at 3 m, 0.9982 kg/s and 1019.578 kPa(a) throughout, as a level of 5 m (it ran dry at 8 m before)', d.pt.zEnd === 3 && !d.pt.dry && d.m.every((x) => near(x, 0.9982, 1e-4)) && d.P.every((x) => near(x, 1019.578, 1e-3)) && d.m.every((x, i) => near(x, d5.m[i], 1e-9)) && d.P.every((x, i) => near(x, d5.P[i], 1e-6)), `${d.m.map((x) => x.toFixed(4)).join(' ')} kg/s, end at ${d.pt.zEnd} m`);
+  check('… an end fixed at 8 m still runs dry after the step', e.pt.zEnd === 8 && e.pt.dry && near(e.m[0], 0.9982, 1e-4) && e.m.slice(1).every((x) => x === 0), e.m.map((x) => x.toFixed(4)).join(' '));
+
+  const tank = (dir, level) => {
+    const m = base();
+    J(m, 'surgeTank', 1, Object.assign({ elevation: q(0, 'm'), shape: 'constant', area: q(0.02, 'm²'), bottom: q(0, 'm'), height: q(2, 'm'), oneWay: false, orifice: false, riser: false }, level === 'given' ? { level: 'given', liquidElev: q(0.2, 'm') } : { level: 'steady' }));
+    J(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir });
+    pipe(m, 1, 1, 2, 100, 0.3, 0.02, 1000);
+    // in equilibrium a reservoir feeds the network through the node of the tank
+    if (level !== 'given') { J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(1, 'm'), surfP: q(101.325, 'kPa(a)') }); pipe(m, 2, 3, 1, 100, 0.3, 0.02, 1000); }
+    control(m, 0.1, 0.2, { cavitation: 'none' });
+    const r = simulate(m), mD = [...seriesOf(r, 1, 0, 'mD')], lv = [...jSeries(r, 1, 'level')], mt = [...jSeries(r, 1, 'mt')];
+    // the level by the trapezoid of the flows into the tank (the end of the pipe at station 0 takes −mD from it)
+    let z = lv[0], worst = 0;
+    for (let k = 1; k < lv.length; k++) { z += 0.1 / 2 * (-mD[k] - mD[k - 1]) / 998.2 / 0.02; worst = Math.max(worst, Math.abs(z - lv[k])); }
+    return { mD, lv, mt, worst };
+  };
+  const out = tank('out', 'given'), inn = tank('in', 'given'), eq = tank('out', 'steady');
+  check('d7189cc-4 a surge tank with its level given, emptying: its first flow that of the steady state (−9.982 kg/s, 0 before) and its level the trapezoid of the flows (0.150086 m at 0.1 s; 0.17504 m before)', near(out.mt[0], -9.982, 1e-6) && near(out.lv[1], 0.150086, 1e-6) && out.worst < 1e-12 && out.mt.every((x, i) => near(x, -out.mD[i], 1e-9)), `${out.mt[0].toFixed(3)} kg/s, ${out.lv[1].toFixed(6)} m`);
+  check('… filling: +9.982 kg/s and 0.249914 m at 0.1 s', near(inn.mt[0], 9.982, 1e-6) && near(inn.lv[1], 0.249914, 1e-6) && inn.worst < 1e-12, `${inn.mt[0].toFixed(3)} kg/s, ${inn.lv[1].toFixed(6)} m`);
+  check('… a tank in equilibrium on a pipeline starts from no flow and stays at rest', eq.mt.every((x) => Math.abs(x) < 1e-9) && eq.lv.every((x) => near(x, eq.lv[0], 1e-12)), eq.lv.map((x) => x.toFixed(6)).join(' '));
+
+  const inf = (given) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(2000, 'kPa(a)'), ptype: 'stagnation', surgeSpecial: 'infinitePipe' });
+    J(m, 'flow', 2, { Q: q(area(0.5), 'm³/s'), dir: 'out', surge: closure() });
+    pipe(m, 1, 1, 2, given ? 120 : 1200, 0.5, 0, 1200);
+    m.solution.surge.duration = q(10, 's');
+    if (given) control(m, 0.1, 1);
+    const eff = M.effective(m, 'base'), sz = SG.network.sizeOf(eff), r = SG.run(eff);
+    return { sz, r, pmax: r.ok ? Math.max(...r.extremes.pipes[1].Pmax) : NaN };
+  };
+  const a = inf(false), g1 = inf(true);
+  check('d7189cc-5 an infinite pipe with the automatic step: 2 sections without variance, the forecast of the run, and the run to 10 s at 3197.840 kPa(a) (refused with 1 section before)', a.r.ok && a.r.pipes[1].n === 2 && a.sz.sec.pipes[0].n === 2 && a.sz.sec.worst === 0 && a.sz.dt === a.r.dt && a.sz.steps === a.r.times.length - 1 && near(kPa(a.pmax), 3197.840, 0.001), a.r.ok ? `${a.r.pipes[1].n} sections, ${f3(kPa(a.pmax))} kPa(a)` : a.r.errors[0]);
+  check('… a step given that leaves 1 section is still refused', !g1.r.ok && /2 sections/.test(g1.r.errors[0] || ''), g1.r.errors[0] || '');
+}
+
+// Review of d7189cc, its TODO: a list of output stations of a pipe that its sections no longer have after the step changed
+console.log('\nReview of d7189cc, TODO: output stations past the last one of a pipe');
+{
+  const mk = (dt, list) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(area(0.5), 'm³/s'), dir: 'out', surge: closure() });
+    const p = pipe(m, 1, 1, 2, 1200, 0.5, 0, 1200);
+    p.surge.stations = list;
+    control(m, dt, 10);
+    return m;
+  };
+  const lst = (m) => { const eff = M.effective(m, 'base'); return { L: SG.inputs.listOf(eff, eff.pipes[0]), miss: SG.inputs.checkPipe(eff, eff.pipes[0]), v: M.validate(eff) }; };
+  const a = lst(mk(0.1, [4])), b = lst(mk(0.5, [4])), c = lst(mk(0.5, [1, 4]));
+  const ra = simulate(mk(0.1, [4]));
+  check('d7189cc TODO a list [4] with 10 sections records station 4 and passes the checklist', a.L.n === 10 && !a.L.gone.length && a.L.kept.join() === '4' && !a.miss.length && a.v.ok && ra.pipes[1].stations.join() === '4');
+  check('… with 2 sections the checklist names the station gone and the run would record 0 and 2 (it passed in silence before)', b.L.n === 2 && b.L.gone.join() === '4' && b.L.kept.join() === '0,2' && b.miss.includes('stationsGone') && !b.v.ok, `${b.miss.join()}; kept ${b.L.kept.join()}`);
+  check('… a list with a station left records it, and still names the one gone', c.L.kept.join() === '1' && c.L.gone.join() === '4' && c.miss.includes('stationsGone'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

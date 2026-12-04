@@ -62,15 +62,18 @@
     return { vals };
   }
   // the pressure of a junction: its static pressure (Ps: the imposed one of a static boundary, otherwise at the pipe the
-  // liquid comes in by), the pressure of its node when it has no Ps (a reservoir, at rest), or the inlet of a device
-  const fieldOf = (o) => (o.fields.includes('Ps') ? 'Ps' : o.fields.includes('P') ? 'P' : o.fields.includes('P1') ? 'P1' : null);
+  // liquid comes in by), the pressure of its node when it has no Ps (a reservoir, at rest), or the static pressure of the
+  // inlet of a device (Ps1; its stagnation pressure P1 only when the run has no Ps1; review of d7189cc, item 2)
+  const fieldOf = (o) => (o.fields.includes('Ps') ? 'Ps' : o.fields.includes('P') ? 'P' : o.series.Ps1 ? 'Ps1' : o.fields.includes('P1') ? 'P1' : null);
   function junctionAt(id, head) {
     const r = run(), o = r && r.junctions[id], f = o && fieldOf(o);
     if (!f) return null;
-    const v = o.series[f][app.surgeCursor()];
+    const k = app.surgeCursor(), v = o.series[f][k];
     if (!head) return v;
-    const jr = r.steady && r.steady.junctions[id];
-    return jr && Number.isFinite(jr.z) ? v / (r.env.rho * r.env.g) + jr.z : null;
+    // the elevation of that pressure: a reservoir at its level of this time (review of d7189cc, item 3), otherwise the
+    // elevation of the steady state
+    const jr = r.steady && r.steady.junctions[id], zk = o.series.z ? o.series.z[k] : jr && jr.z;
+    return Number.isFinite(zk) ? v / (r.env.rho * r.env.g) + zk : null;
   }
   function junctionExtreme(id, largest) {
     const r = run(), o = r && r.junctions[id], f = o && fieldOf(o);

@@ -361,6 +361,8 @@
     for (const id in R.junctions) {
       const o = R.junctions[id], s = {};
       for (const f of o.fields) s[f] = cut(o.series[f]);
+      if (o.series.Ps1) s.Ps1 = cut(o.series.Ps1); // the static pressure of the inlet of a device (not one of its fields)
+      if (o.series.z) s.z = cut(o.series.z); // the elevation of the pressure of a reservoir (not one of its fields)
       junctions[id] = { type: o.type, fields: o.fields, series: s };
       // the volumes a tank overflowed and missed (the protection devices and the finite reservoirs)
       const b = P.byJ.get(+id);

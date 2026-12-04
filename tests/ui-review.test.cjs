@@ -2788,5 +2788,59 @@ console.log('\nA paste into another model does not bind a condition to an object
 }
 
 
+// Review of d7189cc, items 2 and 3: the pressures of the water hammer beside the junctions (surge/overlay.js): the static
+// pressure of the inlet of a valve, not its stagnation pressure, and the grade line of a reservoir at its level of the
+// time of the cursor
+console.log('\nReview of d7189cc, items 2 and 3: the water hammer beside the junctions');
+{
+  const cx = loadContext(['src/ui/namespace.js']);
+  const PC = cx.PumpIt, M = PC.model, SG = PC.surge, q = M.q;
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const ovs = {};
+  let run = null, cursor = 0;
+  PC.ui.colorScales = { addOverlay: (id, o) => { ovs[id] = o; } };
+  PC.app = Object.assign(PC.app || {}, { surgeOn: () => true, surgeRun: () => run, surgeCursor: () => cursor });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/ui/surge/overlay.js'), 'utf8'), cx, { filename: 'overlay.js' });
+  const base = () => {
+    const m = M.newModel();
+    m.system.fluid = { kind: 'user', name: 'l', rho: q(998.2, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.34, 'kPa(a)') };
+    m.system.patm = q(101.325, 'kPa(a)');
+    m.solution.surge = Object.assign(SG.inputs.newControl(), { on: true, dtMode: 'given', dt: q(0.1, 's'), duration: q(1, 's'), cavitation: 'none' });
+    return m;
+  };
+  const J = (m, type, id, p) => { const j = Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(0, 'm') }, p); m.junctions.push(j); return j; };
+  const pipe = (m, id, u, d) => { const p = M.newPipe(id, u, d); p.length = q(100, 'm'); p.geometry.d = q(0.05, 'm'); p.material = { kind: 'user' }; p.friction = { model: 'frictionless' }; p.surge = { wave: 'given', a: q(1000, 'm/s') }; m.pipes.push(p); };
+  const simulate = (m) => { const r = SG.run(M.effective(m, 'base')); if (!r.ok) throw new Error(r.errors.join('; ')); return r; };
+  const step = (what, v, t1) => ({ use: true, what, basis: what === 'Q' ? 'relative' : 'absolute', start: 'time', when: [], tables: [{ t: [0, t1], v, tUnit: 's', vUnit: what === 'Q' ? '%' : 'm' }], repeat: false, interp: 'step' });
+
+  const mv = base();
+  J(mv, 'reservoir', 1, { liquidElev: q(10, 'm'), surfP: q(1000, 'kPa(a)') });
+  J(mv, 'valve', 2, { lossModel: 'K', K: 1 });
+  J(mv, 'flow', 3, { Q: q(20, 'L/s'), dir: 'out', surge: step('Q', [100, 95], 0.5) });
+  pipe(mv, 1, 1, 2); pipe(mv, 2, 2, 3);
+  run = simulate(mv);
+  const rv = run, p1 = rv.pipes[1], s = p1.stations.indexOf(p1.n), k2 = 1 / (2 * rv.env.rho * p1.A * p1.A);
+  const endStatic = (k) => { const m = (p1.series.mU[s][k] + p1.series.mD[s][k]) / 2; return p1.series.P[s][k] - m * m * k2; };
+  const at = (id, k, head) => { cursor = k; return ovs[head ? 'surgeHGL' : 'surgeP'].junction(id); };
+  const last = rv.times.length - 1;
+  ok('d7189cc-2 the valve at 0 s: 1046.107 kPa(a), the static pressure of its inlet (1097.890, its stagnation pressure, before)', Math.abs(at(2, 0) / 1e3 - 1046.107) <= 0.01 && Math.abs(at(2, 0) - rv.steady.junctions[2].Pin) <= 1, (at(2, 0) / 1e3).toFixed(3));
+  const bad = [...rv.times].map((t, k) => k).filter((k) => Math.abs(at(2, k) - endStatic(k)) > 1e-6 * Math.abs(endStatic(k)));
+  ok('… at every time, also after the flow falls by 5 %, the static pressure of the end of its inlet pipe', !bad.length && Math.abs(rv.junctions[2].series.m[last] - rv.junctions[2].series.m[0]) > 1, bad.length ? `${bad.length} times differ` : `${(at(2, last) / 1e3).toFixed(3)} kPa(a) at ${rv.times[last]} s`);
+  const ext = (largest) => ovs[largest ? 'surgePmax' : 'surgePmin'].junction(2);
+  const ser = [...rv.times].map((t, k) => endStatic(k));
+  ok('… and its extremes are those of the static pressure', Math.abs(ext(true) - Math.max(...ser)) <= 1e-6 * ext(true) && Math.abs(ext(false) - Math.min(...ser)) <= 1e-6 * ext(true) && ext(true) < rv.extremes.junctions[2].P1.max, `${(ext(true) / 1e3).toFixed(3)} / ${(ext(false) / 1e3).toFixed(3)} kPa(a)`);
+  ok('… a reservoir keeps the pressure of its node', at(1, 0) === rv.junctions[1].series.P[0]);
+
+  const mr = base();
+  J(mr, 'reservoir', 1, { liquidElev: q(10, 'm'), surfP: q(1000, 'kPa(a)'), connBy: 'elevation', pipeK: { 1: { elev: q(0, 'm') } }, surge: step('level', [10, 5], 0.1) });
+  J(mr, 'flow', 3, { Q: q(20, 'L/s'), dir: 'out' });
+  pipe(mr, 1, 1, 3);
+  run = simulate(mr);
+  const ix = (t) => [...run.times].findIndex((x) => Math.abs(x - t) < 1e-9);
+  const h = [0, 0.1, 0.5, 0].map((t) => at(1, ix(t), true));
+  ok('d7189cc-3 the grade line of a reservoir whose level steps from 10 to 5 m: 112.1555, 107.1555 and 107.1555 m, then 112.1555 m back at 0 s (112.1555 m throughout before)', near(h[0], 112.1555, 1e-4) && near(h[1], 107.1555, 1e-4) && near(h[2], 107.1555, 1e-4) && h[3] === h[0], h.map((x) => x.toFixed(4)).join(' '));
+  ok('… the junction of a pipe keeps its own elevation', near(at(3, ix(0.5), true), (run.junctions[3].series.Ps || run.junctions[3].series.P)[ix(0.5)] / (run.env.rho * run.env.g), 1e-9));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
