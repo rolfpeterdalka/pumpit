@@ -1458,5 +1458,59 @@ console.log('\nReview of d7189cc, TODO: output stations past the last one of a p
   check('… a list with a station left records it, and still names the one gone', c.L.kept.join() === '1' && c.L.gone.join() === '4' && c.miss.includes('stationsGone'));
 }
 
+// Own review of ba5b909, item 1: a surge tank with a given level has its orifice, the friction of its riser and its one-way
+// check in the steady state too, so the water hammer starts from a state that holds
+console.log('\nOwn review of ba5b909, item 1: a surge tank with a given level and its connection');
+{
+  const mk = (lvl, more) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(50, 'm') });
+    J(m, 'surgeTank', 2, Object.assign({ level: 'given', liquidElev: q(lvl, 'm'), area: q(10, 'm²'), CdAin: q(0.005, 'm²'), CdAout: q(0.005, 'm²'), riserL: q(5, 'm'), riserD: q(0.1, 'm'), riserF: 0.02 }, more));
+    J(m, 'reservoir', 3, { liquidElev: q(5, 'm') });
+    pipe(m, 1, 1, 2, 500, 0.2, 0.015, 1000);
+    pipe(m, 2, 2, 3, 500, 0.2, 0.015, 1000);
+    control(m, 0.01, 1, { cavitation: 'none' });
+    return m;
+  };
+  // the largest change of the pressure of the node over the run that the level of the tank does not explain (a tank that
+  // feeds the network or takes from it moves its level), relative to the pressure at the start
+  const drift = (r) => { const s = r.junctions[2].series, P = s.P, z = s.level, k = r.env.rho * r.env.g; return Math.max(...[...P].map((x, i) => Math.abs(x - P[0] - k * (z[i] - z[0])))) / P[0]; };
+  const st = (m) => PumpIt.solver.run(M.effective(m, 'base'));
+  const rho = 998.2, Pt = 101325 + rho * 9.80665 * 30, kOut = 1 / (2 * rho * 0.005 * 0.005);
+  const so = st(mk(30, { orifice: true })), mo = -so.junctions[2].net;
+  check('ba5b909-1 the orifice in the steady state: the node at the tank pressure less the loss of the outflow, the level the one given', so.ok && mo < 0 && Math.abs(so.junctions[2].P0in - (Pt - kOut * mo * mo)) < 1e-6 * Pt && so.junctions[2].level === 30, `${f3(kPa(so.junctions[2].P0in))} kPa(a), ${f3(-mo)} kg/s out of the tank`);
+  const ro = simulate(mk(30, { orifice: true }));
+  check('… and the run holds it (refused as an artificial transient before; what is left is the loss of the flow that the falling level slows)', drift(ro) < 1e-5, drift(ro).toExponential(2));
+  const rr = simulate(mk(30, { riser: true }));
+  check('… the friction of a riser: the run holds the steady state (the pressure fell 1e-3 of itself in the first 0.02 s before)', drift(rr) < 1e-5, drift(rr).toExponential(2));
+  const s1 = st(mk(20, { oneWay: true }));
+  check('… one-way, the liquid would go in: the check shuts in the steady state, the tank takes nothing', s1.ok && Math.abs(s1.junctions[2].net) < 1e-9 && s1.states[2] === 'shut', `${f3(kPa(s1.junctions[2].P0in))} kPa(a), state ${s1.states[2]}`);
+  const r1 = simulate(mk(20, { oneWay: true }));
+  check('… and the run holds it (a false water hammer from 297 to 890 kPa(a) before)', drift(r1) < 1e-9, drift(r1).toExponential(2));
+  const s2 = st(mk(30, { oneWay: true })), r2 = simulate(mk(30, { oneWay: true }));
+  check('… one-way, feeding the network: open, and the run holds it', s2.states[2] === 'open' && s2.junctions[2].net > 0 && drift(r2) < 1e-9, drift(r2).toExponential(2));
+  const s3 = st(mk(30, {}));
+  check('… without a connection it is still a fixed pressure', Math.abs(s3.junctions[2].P0in - Pt) < 1e-6);
+}
+
+// Own review of ba5b909, item 2: the gas cavities with an exit valve of K = 0, whose discharge fixes the pressure of its node
+console.log('\nOwn review of ba5b909, item 2: gas cavities at an exit valve without a loss');
+{
+  const mk = (K, ev) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(40, 'm') });
+    J(m, 'exitvalve', 2, { Pout: q(1, 'kgf/cm²(g)'), lossModel: 'K', K, surge: ev ? { use: true, what: 'K', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.5], v: [K, 1e4], tUnit: 's', vUnit: '' }], repeat: false, interp: 'linear' } : undefined });
+    pipe(m, 1, 1, 2, 1000, 0.2, 0.015, 1000);
+    control(m, 0.01, 3, { cavitation: 'dgcm' });
+    return m;
+  };
+  const r0 = SG.run(M.effective(mk(0, false), 'base'));
+  const P = r0.ok ? r0.junctions[2].series.P : [];
+  check('ba5b909-2 an exit valve of K = 0 with the gas cavities: the run holds the steady state (refused as an artificial transient before)', r0.ok && Math.max(...[...P].map((x) => Math.abs(x - P[0]))) < 1e-9 * P[0], r0.ok ? '' : r0.errors[0]);
+  const a = simulate(mk(0, true)), b = simulate(mk(1e-6, true));
+  const pm = (r) => Math.max(...r.extremes.pipes[1].pmax);
+  check('… closing from K = 0: the peak of K = 10⁻⁶ within 0.01 %', Math.abs(pm(a) - pm(b)) <= 1e-4 * pm(b), `${f3(kPa(pm(a)))} / ${f3(kPa(pm(b)))} kPa(a)`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

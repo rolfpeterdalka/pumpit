@@ -44,3 +44,9 @@
 
 - [ ] Header: show that a number is being edited. While a field shows a number not yet confirmed (typed, the focus still in it), the indicator says "Calculated" and the results are those of the value before (1 kgf/cm²(g) typed in the surface pressure of J1 of the gravity example: still 74.6622 m³/h, 86.7312 m³/h once confirmed). Mark the pending edit while the text differs from the stored value, and go back to "Calculated" with the new result once it is confirmed.
 - [x] Results over time: the times of the extremes and of the log tell fractions of a second apart (a run of 0.2 s had both extremes at 00:00:00).
+
+## Calculation (from the own review of ba5b909)
+
+- [ ] Water hammer, air valve: no warning when the steady pressure of its node is already below its opening pressure, so it lets air in as the run starts with no event behind it. The relief valve warns in the same case (`surge.warn.reliefSteady`); give the air valve the same warning.
+- [ ] Water hammer, a node with one pipe and a vapour cavity: the junction side is taken at Pc − hz, without the loss of the end of the pipe (its pipeK), while the liquid step and the gas cavities take it (`nodeBoundary` in `src/core/surge/boundaries.js`). With a K at that end, a nozzle or an exit valve discharges a little too much while the cavity lasts.
+- [ ] Water hammer, pump inspector: with more than one pump in parallel, say that the moment of inertia, the shaft power and the torque of the motor are those of one pump, as the calculation takes them.

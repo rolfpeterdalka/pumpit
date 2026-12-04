@@ -312,7 +312,8 @@
         // a free node: the balance of its ports, its open discharges and its demand
         const open = shape.ext.map((x, i) => [x, i]).filter(([x]) => !x.closed);
         const lossless = ports.every((pt) => !MOC().hasLoss(pt));
-        const sumQ = (P) => { let s = 0; for (const pt of ports) s += portQ(pt, P, sc).q; return s; };
+        const fixedByDischarge = () => open.some(([x]) => x.phi(x.mref) === 0 && x.phi(-x.mref) === 0);
+        const sumQ =(P) => { let s = 0; for (const pt of ports) s += portQ(pt, P, sc).q; return s; };
         // the pressure of the node without discharges
         const bare = () => {
           if (lossless) {
@@ -350,7 +351,21 @@
           }
         };
         const cv = S.cv;
-        if (cv.gas && gasAt) { gas(S); return; }
+        if (cv.gas && gasAt) {
+          // a discharge without a loss (an exit valve of K = 0) fixes the pressure of the node, which the volume of its gas
+          // then follows at once: solved as liquid, its gas at that pressure (own review of ba5b909, item 2)
+          if (!fixedByDischarge()) { gas(S); return; }
+          liquid();
+          if (gasAt === 'station') {
+            const pt = ports[0], u = pt.pipe.Pn[pt.i] - MOC().portCavityP(pt, cv);
+            nx.V = u > 0 ? pt.pipe.Cg[pt.i] / u : 0;
+            pt.pipe.Vn[pt.i] = nx.V;
+          } else {
+            const u = nx.P - cv.Pv;
+            nx.V = u > 0 ? Cg / u : 0;
+          }
+          return;
+        }
         if (!cv.on) { liquid(); return; }
         // the pressure of a cavity: at the station of a single port (its basis), at the node otherwise (stagnation)
         const Pc = one ? MOC().portCavityP(ports[0], cv) : cv.Pv;

@@ -200,8 +200,9 @@
           if (x.V > Vmax) x = attempt('full');
           else if (x.V < 0) x = attempt('empty');
         }
-        // the check of a one-way tank lets it only feed the network: closed, the node is a node of pipes alone
-        if (oneWay && x.m > 0 && !S.test) {
+        // the check of a one-way tank lets it only feed the network: closed, the node is a node of pipes alone (in the test
+        // step too, which a check shut in the steady state then holds; own review of ba5b909, item 1)
+        if (oneWay && x.m > 0) {
           const Pb = BD().root((P) => Q(P), st.P, net.pScale);
           if (!Pb.ok) net.rootFailed(j.id, S);
           x = { mode: 'closed', m: 0, P: Pb.x, V: Math.min(Vmax, Math.max(0, Vof(0))) };
