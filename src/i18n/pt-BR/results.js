@@ -278,6 +278,7 @@ PumpIt.i18n.add('pt-BR', {
         exact: 'Instante exato de um evento', exactBetween: 'entre os passos {k} e {k1}', sample: 'Índice da amostra gravada do cursor de tempo (a partir de 0)',
         tables: 'Tabelas de objetos', tablesAtCursor: 'Resultados no cursor de tempo; as folhas de séries cobrem todos os passos gravados',
         tablesSteady: 'Resultados do regime permanente',
+        solution: 'Solução do regime permanente', converged: 'convergiu', notConverged: 'NÃO CONVERGIU: as tabelas trazem os valores da última iteração, um diagnóstico e não resultados', warning: 'Aviso', diagnostic: 'Diagnóstico {name}',
       },
     },
   },

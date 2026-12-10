@@ -69,7 +69,7 @@
   // the index of its recorded sample and, for a sample at the exact time of an event between two steps, those steps; they
   // gave the values of the tables (the series sheets cover every recorded sample). at = { time, step, sample, exact } of
   // the cursor, or null for the steady state.
-  function contextSheet({ title, scenario, analysis, at, clock }) {
+  function contextSheet({ title, scenario, analysis, at, clock, res }) {
     const ex = (k, p) => t('results.export.context.' + k, p);
     const rows = [[ex('model'), title || '', ''], [ex('scenario'), scenario || '', ''], [ex('analysis'), ex('analyses.' + analysis), '']];
     if (at) {
@@ -78,6 +78,12 @@
       rows.push([ex('sample'), at.sample, '']);
       rows.push([ex('tables'), ex('tablesAtCursor'), '']);
     } else rows.push([ex('tables'), ex('tablesSteady'), '']);
+    // the state of the steady solution and its warnings: a solution that did not converge is a diagnostic, which the
+    // file said nowhere (review of b26d626, item 33)
+    if (res) {
+      rows.push([ex('solution'), ex(res.converged === false ? 'notConverged' : 'converged'), '']);
+      for (const w of res.warnings || []) if (w.level === 'critical' || w.level === 'warning') rows.push([ex('warning'), w.text, '']);
+    }
     return {
       name: ex('sheet'),
       columns: [{ header: ex('item'), width: 34, format: 'text' }, { header: ex('value'), width: 44, format: 'General' }, { header: ex('unit'), width: 8, format: 'text' }],
@@ -96,8 +102,10 @@
     const at = run ? { time: app.cursorTime(), step: run.steps ? run.steps[i] : i, sample: i, exact: !!(run.exact && run.exact[i]) } : null;
     const surgeSheets = UI.surgeResults ? UI.surgeResults.sheets() : [];
     const analysis = run ? 'time' : surgeSheets.length ? 'surge' : 'steady';
-    const ctx = contextSheet({ title: app.model.title, scenario: app.scenario().name, analysis, at, clock: at && UI.timeFormat ? UI.timeFormat.clock(at.time) : '' });
-    const blob = UI.xlsx.workbook({ sheets: sheets(res, app.eff()).concat(UI.timeResults.sheets(), surgeSheets, [ctx]) });
+    const ctx = contextSheet({ title: app.model.title, scenario: app.scenario().name, analysis, at, clock: at && UI.timeFormat ? UI.timeFormat.clock(at.time) : '', res });
+    // the sheets of a solution that did not converge are named as a diagnostic
+    const data = sheets(res, app.eff()).map((x) => (res.converged === false ? Object.assign({}, x, { name: t('results.export.context.diagnostic', { name: x.name }) }) : x));
+    const blob = UI.xlsx.workbook({ sheets: data.concat(UI.timeResults.sheets(), surgeSheets, [ctx]) });
     const { saveFile, safeName } = UI.download;
     const when = at && Number.isFinite(at.time) ? ` - ${safeName(timeSuffix(at.time))}` : '';
     saveFile(`${safeName(app.model.title)} - ${safeName(app.scenario().name)} - ${t('results.export.fileSuffix')}${when}.xlsx`, blob);

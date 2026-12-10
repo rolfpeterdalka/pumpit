@@ -514,7 +514,10 @@
     const found = [];
     for (const jt of P.jts) {
       const e = TM.events.armed(jt, st.trig.get(jt.jid));
-      const pc = e < 0 ? null : jt.conds[e];
+      // a named event of a single comparison is that comparison (review of b26d626, item 18: a named level condition
+      // fired at the next step of the clock, and the tank took 9 m³ beyond it)
+      const c0 = e < 0 ? null : jt.conds[e];
+      const pc = c0 && c0.node ? (c0.node.cond && !c0.node.op ? c0.node.cond : null) : c0;
       if (!pc || pc.node || pc.second || !LEVELS.includes(pc.q) || !P.tankIndex.has(pc.id)) continue;
       const i = P.tankIndex.get(pc.id), T = P.tanks[i];
       const val = (V) => (pc.q === 'tankVolume' ? V : (pc.q === 'surfaceElev' ? T.zb : 0) + TM.tanks.levelOf(T, V));
@@ -525,7 +528,9 @@
       const Q = tanks[i].Qnet;
       if (!(Q !== 0)) continue;
       const t = tk + (Vth - st.V[i]) / Q;
-      if (t > tk && t < tn) found.push({ t, jt, e }); // at a step of the clock: the usual rule
+      // at the step of the clock itself too: its tables then hold from it on (review of b26d626, item 19: the step there
+      // was solved with the tables before, and a whole step of flow went in beyond the level)
+      if (t > tk && t <= tn + 1e-9 * (tn - tk)) found.push({ t: Math.min(t, tn), jt, e });
     }
     if (!found.length) return null;
     const t = Math.min(...found.map((x) => x.t)), tol = 1e-9 * (tn - tk);
@@ -648,10 +653,10 @@
       }
       prev = out;
       if (cross) {
-        // the events fire at their exact time, and the step there is solved with their tables
+        // the events fire at their exact time, and the step there is solved with their tables: a step between two of the
+        // clock, or the next step of the clock itself when the crossing falls on it (one sample there)
         for (const x of cross.fired) fire(P, st, R, x.jt, x.e, tn);
-        sub = true; tSub = tn;
-        return;
+        if (tn < P.timeOf(k + 1) - 1e-9 * (P.timeOf(k + 1) - tk)) { sub = true; tSub = tn; return; }
       }
       sub = false;
       k++;

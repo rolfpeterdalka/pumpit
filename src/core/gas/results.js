@@ -88,8 +88,18 @@
       r.dP0 = r.P0in - r.P0out;
       // the drop of stagnation pressure split between friction and the K values, in the ratio of f·L/D to ΣK
       // (gravity apart): an estimate, the march does not separate them
-      const rhoMean = (ea.rho + eb.rho) / 2;
-      r.dPgrav = rhoMean * env.g * (P.zDown - P.zUp);
+      // the weight of the column: ρ·g·dz summed along the profile of the march, where there is one (the mean of the
+      // densities of the ends, a straight line, put a column of 54 kPa 58 Pa off, which went to the friction: −31.74 Pa
+      // for a dissipation of +26.39 Pa; review of b26d626, item 17)
+      const rhoMean = (ea.rho + eb.rho) / 2, dzL = P.L > 0 ? (P.zDown - P.zUp) / P.L : 0;
+      if (r.profile && r.profile.length > 1 && dzL) {
+        let w = 0;
+        for (let i = 1; i < r.profile.length; i++) {
+          const [x0, P0x, T0x] = r.profile[i - 1], [x1, P1x, T1x] = r.profile[i];
+          w += (P0x / (cx.ZR * T0x) + P1x / (cx.ZR * T1x)) / 2 * env.g * dzL * (x1 - x0);
+        }
+        r.dPgrav = w;
+      } else r.dPgrav = rhoMean * env.g * (P.zDown - P.zUp);
       const Kd = l.d ? (m >= 0 ? l.d.K[0] : l.d.K[1]) * Fw.kFactor(l.d.lam[0], Re) : 0;
       const fl2 = Number.isFinite(f) ? f * P.L / P.Dh : 0;
       const loss = sg * (r.P0in - r.P0out) - sg * r.dPgrav;
@@ -133,7 +143,15 @@
           if (!e) continue;
           if (e.into) { inflow += e.m; Min = Math.max(Min, e.s.M || 0); } else { outflow += e.m; Mout = Math.max(Mout, e.s.M || 0); }
         }
-        const T0j = cx.iso ? NaN : T0n[nd.ix];
+        // a boundary of fixed pressure that only receives gas holds the gas that comes in, not the one it would supply:
+        // its stagnation temperature is that of the pipes that bring it, mass weighted (review of b26d626, item 34: a
+        // supply temperature of 450 K raised the volume flow of the junction 50 % above that of its pipe)
+        let recv = NaN;
+        if (!cx.iso && !nd.isRes && nd.kind !== 'free' && inflow > 0 && !(outflow > 0)) {
+          let w = 0;
+          for (const p of con) { const e = endAt(p, j.id); if (e && e.into && Number.isFinite(e.s.T0)) { recv = (w ? recv * w : 0) + e.m * e.s.T0; w += e.m; recv /= w; } }
+        }
+        const T0j = cx.iso ? NaN : Number.isFinite(recv) ? recv : T0n[nd.ix];
         const side = (Mach) => {
           // the pressure and temperature of the node seen from the pipes on one side
           if (nd.isRes) return { P0: nd.value, P: nd.value, T: Fw.tempOf(cx, nodeOf(nd.ix)), T0: Fw.tempOf(cx, nodeOf(nd.ix)) };
@@ -142,12 +160,13 @@
           return { P0: Pn, P: Pn / Math.pow(f, cx.e), T0: cx.iso ? cx.T * f : T0j, T: cx.iso ? cx.T : T0j / f };
         };
         const si = side(Min), so = side(Mout);
-        const Tnode = Fw.tempOf(cx, nodeOf(nd.ix));
-        const rho = Fw.rhoOf(cx, Pn, Tnode);
+        const Tnode = Number.isFinite(recv) ? T0j : Fw.tempOf(cx, nodeOf(nd.ix));
+        // the receiving boundary: the density of the gas that arrives, at the state of the end of its pipes
+        const rho = Number.isFinite(recv) ? Fw.rhoOf(cx, si.P, si.T) : Fw.rhoOf(cx, Pn, Tnode);
         const jr = {
           type: j.type, P0in: si.P0, P0out: so.P0, Pin: si.P, Pout: so.P, Tin: si.T, Tout: so.T, T0in: si.T0, T0out: so.T0,
           m: Math.max(inflow, outflow), net: outflow - inflow, z: nd.isRes ? nd.z : z, isolated: nd.isolated, rho,
-          T: Tnode, T0: cx.iso ? cx.T : T0n[nd.ix],
+          T: Tnode, T0: cx.iso ? cx.T : T0j,
         };
         jr.Q = rho > 0 ? jr.m / rho : NaN; jr.QN = jr.m / env.rhoN;
         jr.massErr = res.imb && res.imb.get(nd) ? res.imb.get(nd).err : 0;
@@ -182,6 +201,14 @@
         isolated: jn.in.isolated && jn.out.isolated, rho: rhoIn,
         choked: !!(el && el.idx >= 0 && el.mode === 'loss' && res.st[el.idx] && res.st[el.idx].choked),
       };
+      // a generic component and a flow control valve read their volume flow at the node the gas comes from, at rest
+      // (stagnation in the adiabatic model), as their curve and set flow are solved; the volume flow and the density of
+      // the row, and so the converter of the field, take the same state, so that a curve through the published point
+      // keeps it and a set flow converted back and forth keeps its mass flow (review of b26d626, items 27 and 30; G-44)
+      if (el && (j.type === 'generic' || (j.type === 'control' && j.ctype === 'FCV'))) {
+        const nu = nodeOf(j.type === 'control' || m >= 0 ? el.a : el.b), rhoU = Fw.rhoOf(cx, nu.P, Fw.tempOf(cx, nu));
+        if (rhoU > 0) { jr.rho = rhoU; jr.Q = m / rhoU; }
+      }
       jr.HGL = NaN;
       if (jr.isolated) Object.assign(jr, { P0in: NaN, P0out: NaN, Pin: NaN, Pout: NaN, dP: NaN, K: NaN, Q: NaN });
       // a reverse flow beyond the rounding of a flow that is zero (10⁻⁹ of the flow at 0.01 m/s in the pipe upstream), as
@@ -195,15 +222,19 @@
       if (def.gas && def.gas.results) def.gas.results(j, jr, Object.assign({ el, m, P0in: vi.P0, P0out: vo.P0, dP }, shared));
     }
 
-    // §5: everything slow (M < 0.1) and every drop — in the pipes, valves, fittings and discharges — below 2 % of the
-    // absolute pressure, with no compressor: the incompressible mode would give practically the same (the limit of P6)
+    // §5: everything slow (M < 0.1) and every drop — in the pipes, valves, fittings and discharges, and over the whole
+    // network — below 2 % of the absolute pressure, with no compressor: the incompressible mode would give practically the same (the limit of P6)
     {
       const live = Object.values(pipes).filter((r) => !r.isolated && !r.closed);
       const small = (dP, P) => !Number.isFinite(dP) || Math.abs(dP) < 0.02 * P;
       const slow = live.length && live.every((r) => Math.max(r.Min || 0, r.Mout || 0) < 0.1 && small(r.Pin - r.Pout, Math.max(r.Pin, r.Pout)))
         && Object.values(junctions).every((jr) => jr.isolated || small(jr.dP, jr.P0in))
         && !Object.values(pumps).some((pr) => pr.state === 'on');
-      if (slow && res.converged) warn('info', t('core.gas.adviceIncompressible'));
+      // and over the whole line: the pressures of all the ends within 2 % of the highest, so that a column cut into short
+      // pipes (each below 2 %) is not advised either (review of b26d626, TODO: ten pipes of 100 m up a 1000 m column)
+      const Ps = live.flatMap((r) => [r.Pin, r.Pout]).filter(Number.isFinite);
+      const spread = Ps.length ? Math.max(...Ps) - Math.min(...Ps) : 0;
+      if (slow && res.converged && spread < 0.02 * Math.max(...Ps, 0)) warn('info', t('core.gas.adviceIncompressible'));
     }
 
     // ---- mass balance per junction

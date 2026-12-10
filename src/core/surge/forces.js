@@ -12,8 +12,8 @@
 //            that of the outlet of each junction in line. Summing it piece by piece along the path gives the junctions too.
 //            In a steady state on a horizontal path it is zero; it equals −dM/dt, M = ∫ṁ·dx over the segment
 //   point    (p − p_amb)·A + ṁ²/(ρ·A) at a station, in the direction of its pipe
-//   exit     the segment from a to the last station of the pipe that discharges, minus ṁ²/(ρ·A_s) of the jet (A_s: its
-//            area, by default that of the pipe)
+//   exit     the segment from a to the end that discharges of its pipe (the one the path leaves free; with a single pipe,
+//            the end away from a), minus ṁ²/(ρ·A_s) of the jet there (A_s: its area, by default that of the pipe)
 //
 // p is the static pressure, P − m̄²/(2ρA²) with the mean of the two flows of the station; p_amb the atmospheric pressure or
 // one given per set. The weight of the liquid enters only through the hydrostatic pressure. A station is given by its pipe
@@ -69,6 +69,15 @@
     return best;
   }
 
+  // the station of the end that discharges of the pipe of an exit: the end the path leaves free (the path enters the pipe
+  // by its other end), or, with a single pipe, the end away from the start a (its last station when a is in the first
+  // half). It was always the last station, so a pipe drawn from the discharge gave the jet at the reservoir (review of
+  // b26d626, item 22); models drawn from the reservoir to the discharge keep their stations
+  function exitEnd(a, pb, path) {
+    if (path) return path.enterFwd ? pb.n : 0;
+    return 2 * a.i > pb.n ? 0 : pb.n;
+  }
+
   // what is wrong with a force set, as keys (an empty list: complete). The checklist names them all in one item
   function check(eff, f) {
     const out = [];
@@ -112,10 +121,10 @@
       let b = null;
       if (f.kind === 'segment' || f.kind === 'exit') {
         const pb = mocOf(f.b.pipe);
-        b = f.kind === 'exit' ? { p: pb, i: pb.n } : at(f.b);
+        const path = a.p === pb ? null : pathOf(eff, effOf(a.p.id), effOf(pb.id));
+        b = f.kind === 'exit' ? { p: pb, i: exitEnd(a, pb, path) } : at(f.b);
         if (a.p === b.p) pieces.push({ p: a.p, s: a.i, e: b.i, dir: b.i >= a.i ? 1 : -1 });
         else {
-          const path = pathOf(eff, effOf(a.p.id), effOf(b.p.id));
           pieces.push({ p: a.p, s: a.i, e: path.leaveFwd ? a.p.n : 0, dir: path.leaveFwd ? 1 : -1 });
           for (const x of path.mid) { const p = mocOf(x.pipe.id); pieces.push({ p, s: x.fwd ? 0 : p.n, e: x.fwd ? p.n : 0, dir: x.fwd ? 1 : -1 }); }
           pieces.push({ p: b.p, s: path.enterFwd ? 0 : b.p.n, e: b.i, dir: path.enterFwd ? 1 : -1 });
@@ -146,7 +155,7 @@
         value = () => {
           let F = 0;
           for (const x of pieces) F += piece(x);
-          if (jet) { const m = b.p.mD[b.p.n]; F -= m * m / (rho * As); }
+          if (jet) { const m = b.i ? b.p.mD[b.i] : b.p.mU[0]; F -= m * m / (rho * As); }
           return F;
         };
       }
@@ -155,5 +164,5 @@
     });
   }
 
-  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { stationOf, pathOf, check, prepare } });
+  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { stationOf, pathOf, exitEnd, check, prepare } });
 })(typeof window !== 'undefined' ? window : globalThis);

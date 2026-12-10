@@ -18,7 +18,10 @@
   const isFinite = (j) => !!(j && j.tank && typeof j.tank === 'object' && j.tank.model && j.tank.model !== 'infinite');
   const isClosed = (j) => isFinite(j) && j.tank.model === 'closed';
   // the level and the pressure at the start are known unless the tank says otherwise
-  const knownOf = (tk) => ({ level: !(tk.known && tk.known.level === false), pressure: !(tk.known && tk.known.pressure === false) });
+  // the pressure of an open tank is always known (its surface): a choice of the closed tank kept for a later change back
+  // does not count while it is open; it refused the run with an option the inspector no longer showed (review of
+  // b26d626, item 11)
+  const knownOf = (tk) => ({ level: !(tk.known && tk.known.level === false), pressure: tk.model !== 'closed' || !(tk.known && tk.known.pressure === false) });
 
   // a tank for reservoir j, as the inspector first offers it: open, its bottom at the elevation of the junction, 10 m high
   // (or up to twice the level), a constant section of 10 m²; a closed one holds an isothermal gas without relief or vent
@@ -29,7 +32,8 @@
     const h = Number.isFinite(lv) && lv > zb ? Math.max(10, Math.ceil(2 * (lv - zb))) : 10;
     return {
       model: 'open', bottom: M.clone(z), height: q(h, 'm'), shape: 'constant', area: q(10, 'm²'),
-      table: { h: [0, h], V: [0, 10 * h], hUnit: 'm', vUnit: 'm³' },
+      // auto: points the program wrote, which a change of the section may replace (the user's table has auto false)
+      table: { h: [0, h], V: [0, 10 * h], hUnit: 'm', vUnit: 'm³', auto: true },
       diameter: q(2, 'm'), length: q(5, 'm'),
       gas: { n: 1, pMax: q(null, 'kgf/cm²(g)'), pMin: q(null, 'kgf/cm²(g)') },
       known: { level: true, pressure: true },
@@ -95,7 +99,6 @@
     }
     const kn = knownOf(tk);
     if (!kn.level && !kn.pressure) out.push('known');
-    else if (!kn.pressure && tk.model !== 'closed') out.push('knownOpen');
     if (tk.model === 'closed') {
       const g = tk.gas || {};
       if (!(Number.isFinite(g.n) && g.n > 0)) out.push('n');

@@ -65,7 +65,13 @@
         cdCheck(j, net);
         const nd = net.addNode({ z, jid: j.id });
         const ext = net.addNode({ kind: 'fixed', value: net.si(j.Pext, 'pressure'), pk: 'static', z, jid: j.id, role: 'ext' });
-        const lk = net.addLink({ kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, mode: 'loss', rel: 'nozzle', CdA: effectiveArea(j, net.si), Text: net.env.fluid.T });
+        // fed by a single pipe, the area of that pipe: a node of static pressure (isothermal) feeds the nozzle with the
+        // stagnation pressure of the end of the pipe (decision G-45)
+        const con = PumpIt.model.pipesAt(net.eff, j.id), P1 = con.length === 1 ? net.pp.get(con[0].id) : null;
+        const lk = net.addLink({ kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, mode: 'loss', rel: 'nozzle', CdA: effectiveArea(j, net.si), Text: net.env.fluid.T, Afeed: P1 ? P1.A * P1.N : NaN });
+        // holes as large as the pipe or larger, from a node of static pressure: no contraction, the end of the pipe is at
+        // the outside pressure (as an exit valve without a loss)
+        if (nd.pk === 'static' && lk.Afeed > 0 && lk.CdA >= lk.Afeed) { lk.mode = 'dP'; lk.value = 0; lk.con = (m, na, nb) => na.P - nb.P; lk.conScale = 'P'; }
         if (j.closed) { lk.mode = 'closed'; lk.fixedClosed = true; }
         return nd;
       },

@@ -374,6 +374,9 @@ console.log('\nT13 Answer key of the reference program');
   const hf = at(r, 'tanks', 4, 'h', 3600) / 0.3048;
   const ev = events(r, 'core.time.log.table.started');
   check('final height between 15.5 and 16.5 ft', hf > 15.5 && hf < 16.5, hf.toFixed(3) + ' ft, event at ' + (ev[0] ? ev[0].t / 60 + ' min' : 'none'));
+  // review of b26d626, TODO: the valve closed at the end has no K, in the series and at the cursor (4.8·10⁶⁰ there before)
+  const iEnd = r.times.length - 1, Kc = r.snapshotAt(iEnd).junctions[3].K;
+  check('b26d626 TODO the closed valve has no K at the cursor at 60 min, and an open one keeps it', Number.isNaN(Kc) && Number.isFinite(r.snapshotAt(0).junctions[3].K), String(Kc));
 }
 
 console.log('\nT14 Demand without supply');
@@ -603,8 +606,8 @@ console.log('\nLevel or pressure unknown at the start (F2)');
   check('a closed tank of unknown pressure starts with the gas that holds its level against the junction', near(at(rc, 'tanks', 4, 'Pg', 0), Pexp, 1e-3) && near(at(rc, 'tanks', 4, 'zs', 600), 12, 1e-6), (at(rc, 'tanks', 4, 'Pg', 0) / 1e3).toFixed(4) + ' kPa');
   const out = TM.run(M.effective(floating(tank(0, 10, 1, { known: { level: false, pressure: true } }), 3), 'base'));
   check('a level found outside the tank stops the run at the start', out.stopped && /outside the tank/.test(out.stopped.errors[0]), out.stopped && out.stopped.errors[0]);
-  const both = floating(tank(0, 20, 1, { known: { level: false, pressure: false } }), 3);
-  check('the level and the pressure cannot both be unknown', /level or the pressure known/.test(JSON.stringify(M.checkJunction(M.effective(both, 'base'), M.effective(both, 'base').junctions[3]))));
+  const both = floating(tank(0, 20, 1, { model: 'closed', gas: { n: 1, pMax: q(null, 'kPa(a)'), pMin: q(null, 'kPa(a)') }, known: { level: false, pressure: false } }), 3);
+  check('the level and the pressure of a closed tank cannot both be unknown (an open tank has its pressure)', /level or the pressure known/.test(JSON.stringify(M.checkJunction(M.effective(both, 'base'), M.effective(both, 'base').junctions[3]))));
 }
 
 console.log('\nCombined events (F2)');
@@ -1247,11 +1250,11 @@ console.log('\nThe extremes of a compressor');
   Object.assign(m.solution.time, { on: true, start: q(0, 'h'), stop: q(1, 'h'), step: q(10, 'min') });
   const r = TM.run(M.effective(m, 'base'));
   const X = r.extremes.pumps[2], o = r.totals.pumps[2];
-  check('92.432 kW and 24 786.07 m, highest and lowest, at 0 h', r.ok && near(X.Pmax.v / 1e3, 92.432, 5e-4) && near(X.Pmin.v / 1e3, 92.432, 5e-4) && near(X.Hmax.v, 24786.07, 0.005) && near(X.Hmin.v, 24786.07, 0.005)
+  check('92.559 kW and 24 818.65 m (G-45: the suction at its stagnation temperature; 92.432 kW and 24 786.07 m before), highest and lowest, at 0 h', r.ok && near(X.Pmax.v / 1e3, 92.559, 5e-4) && near(X.Pmin.v / 1e3, 92.559, 5e-4) && near(X.Hmax.v, 24818.65, 0.005) && near(X.Hmin.v, 24818.65, 0.005)
     && X.Pmax.t === 0 && X.Hmax.t === 0 && X.gas, `${X.Pmax && X.Pmax.v} ${X.Hmax && X.Hmax.v}`);
   const Pg = r.series.pumps[2].Pgas;
   check('the same as the samples recorded', Pg.every((v) => near(v, X.Pmax.v, 1e-6)), `${Pg[0]}`);
-  check('1 h: 92.432 kWh given to the gas, no marker', near(o.E / 3.6e6, 92.432, 5e-4) && !o.noEff, `${o.E / 3.6e6}`);
+  check('1 h: 92.559 kWh given to the gas, no marker', near(o.E / 3.6e6, 92.559, 5e-4) && !o.noEff, `${o.E / 3.6e6}`);
 }
 
 // Review of aca2807, case 1: a gas line whose valve closes at 0.5 h leaves its demand without supply; what it lacks is
@@ -1564,8 +1567,8 @@ console.log('\nThe velocity of a valve has the sign of the valve, whichever way 
 
 console.log('\nVelocity of a gas junction at the end of its inlet pipe (review of c3b3ec4, item C)');
 {
-  // airPlant with the downstream part 500 m lower and P1 of 300 mm: the gas speeds along P1, 3.22923 m/s where it
-  // leaves J1 and 3.05542 m/s where it reaches the compressor J2. The condition reads the end at J2
+  // airPlant with the downstream part 500 m lower and P1 of 300 mm: the gas speeds along P1, 3.22940 m/s where it
+  // leaves J1 and 3.05558 m/s where it reaches the compressor J2 (G-45). The condition reads the end at J2
   const gasPlant = (threshold) => {
     const m = PumpIt.examples.get('airPlant').build();
     for (const j of m.junctions) if (j.id !== 1) j.elevation = q(-500, 'm');
@@ -1578,7 +1581,7 @@ console.log('\nVelocity of a gas junction at the end of its inlet pipe (review o
     return m;
   };
   const st = PumpIt.solver.run(M.effective(gasPlant(3.1), 'base')).pipes[1];
-  check('P1: 3.22923 m/s at J1 and 3.05542 m/s at J2', near(st.Vin, 3.22923, 1e-5) && near(st.Vout, 3.05542, 1e-5), f6(st.Vin) + ' / ' + f6(st.Vout));
+  check('P1: 3.22940 m/s at J1 and 3.05558 m/s at J2', near(st.Vin, 3.22940, 1e-5) && near(st.Vout, 3.05558, 1e-5), f6(st.Vin) + ' / ' + f6(st.Vout));
   const j5 = (r) => Array.from(r.series.junctions[5].m);
   const r31 = simulate(gasPlant(3.1)), r30 = simulate(gasPlant(3.0));
   check('threshold 3.1 m/s: no start, J5 at 0.143585 kg/s in all four samples (was 0.107688 from 0 s)',
@@ -1943,6 +1946,67 @@ console.log('\nReview of 5929e16, item 6: the cursor gives the step the run acce
   for (let k = 0; k < 9; k++) r.snapshotAt(k);
   const again = r.snapshotAt(i);
   check('… the same once the instant was left out of the cache and solved again', again !== s && again.converged && near(again.pipes[1].Q * 1e3, Qs, 1e-9), f6(again.pipes[1].Q * 1e3));
+}
+
+console.log('\nReview of b26d626, block 3');
+{
+  // items 18 and 19: a tank of 1 m² filled at 1 m³/s from 1 m, the inflow stopped by a level event, exact time on
+  const mk = (cut, step, named) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 1) });
+    const cond = { q: 'tankLevel', obj: 'j:1', op: '>=', value: q(cut, 'm') };
+    if (named) m.events = [{ name: 'Full', cond }];
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'm³/s'), dir: 'in',
+      time: named ? timeData('Q', 'combined', [], [table([0, 10], [0, 0], 's', 'm³/s')], { combined: 'Full', interp: 'step' })
+        : timeData('Q', 'single', [cond], [table([0, 10], [0, 0], 's', 'm³/s')], { interp: 'step' }) });
+    pipe(m, 1, 2, 1, 10, 1, 0.02);
+    control(m, 10, step, 's', { exactEvents: true });
+    return m;
+  };
+  const end = (r) => at(r, 'tanks', 1, 'h', 10);
+  for (const step of [5, 10]) {
+    const r = simulate(mk(2, step, true)), ev = events(r, 'core.time.log.table.started');
+    check(`b26d626-18 step ${step} s: a named level event fires once at 1 s and the tank ends at 2 m (5 s and 11 m before)`, ev.length === 1 && near(ev[0].t, 1, 1e-9) && near(end(r), 2, 1e-9), `${ev.map((e) => e.t).join(',')} s, ${f6(end(r))} m`);
+  }
+  for (const step of [1, 2]) {
+    for (const cut of [3, 2.99999, 3.00001]) {
+      const r = simulate(mk(cut, step, false)), ev = events(r, 'core.time.log.table.started');
+      const times = [...r.times], dup = times.some((x, i) => i > 0 && x === times[i - 1]);
+      check(`b26d626-19 step ${step} s, cut at ${cut} m: one event at ${f6(cut - 1)} s, the tank ends at the cut (5 m before at 3 m), one sample per time`, ev.length === 1 && near(ev[0].t, cut - 1, 1e-9) && near(end(r), cut, 1e-9) && !dup, `${ev.map((e) => e.t).join(',')} s, ${f6(end(r))} m`);
+    }
+  }
+}
+
+{
+  // item 25: the outlet of an exit valve read by a condition is its external pressure
+  const mk = (op, v) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(0, 'kPa(g)') });
+    junction(m, 'exitvalve', 2, { elevation: q(0, 'm'), Pout: q(101.325, 'kPa(a)'), lossModel: 'K', K: 50, pipeK: {},
+      time: timeData('K', 'single', [{ q: 'pStatic', obj: 'j:2', end: 'out', op, value: q(v, 'kPa(a)') }], [table([0, 1], [-1, -1], 's', '')], { interp: 'step' }) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02);
+    control(m, 4, 1);
+    return m;
+  };
+  const Q = (r) => [...r.series.pipes[1].Q].map((x) => x * 1000);
+  const a = simulate(mk('>', 150)), b = simulate(mk('<=', 150));
+  check('b26d626-25 the outlet pressure of an exit valve (101.325 kPa(a)) never passes 150 kPa(a): it stays open (closed from 1 s before)', !events(a, 'core.time.log.table.started').length && Q(a).every((x) => near(x, 13.14668, 1e-5)), Q(a).map((x) => x.toFixed(5)).join(' '));
+  check('… and a condition ≤ 150 kPa(a) closes it from 1 s (it never fired before)', events(b, 'core.time.log.table.started').length === 1 && Q(b).slice(1).every((x) => x === 0), Q(b).map((x) => x.toFixed(5)).join(' '));
+}
+
+{
+  // items 11 and 9: an open tank keeps a choice of the closed tank; a table typed with 10 m² of section is the user's
+  const mk = (known) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(5, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 1, { known }) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(0.01, 'm³/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02);
+    control(m, 10, 1);
+    return m;
+  };
+  const r = simulate(mk({ level: true, pressure: false }));
+  check('b26d626-11 an open tank that kept "pressure not known" of a closed tank runs its 11 samples (refused as knownOpen before)', r.times.length === 11);
+  check('b26d626-9 a new tank marks its table as the program\'s', TM.tanks.newTank({ elevation: q(0, 'm') }).table.auto === true);
 }
 
 console.log(`\n${pass} checks passed, ${fail} failed`);

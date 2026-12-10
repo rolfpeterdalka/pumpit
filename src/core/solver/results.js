@@ -131,7 +131,9 @@
       const dP = P0in - P0out;
       // K: the loss along the flow, referred to the velocity of the pipe the flow comes from (a junction drawn against
       // the flow has the same K as drawn with it; a rise, as that of a pump, stays negative)
-      const Vup = m < 0 ? Vout : Vin;
+      // a flow within the rounding of zero (a closed element: −2·10⁻²⁸ kg/s) has no K: it gave 4.8·10⁶⁰ at the cursor
+      // (review of b26d626, TODO)
+      const Vup = Math.abs(m) > 1e-9 * (el && el.mref > 0 ? el.mref : 0) ? (m < 0 ? Vout : Vin) : 0;
       const jr = {
         type: j.type, m, Q: m / rho, P0in, P0out, Pin: P0in - rho * Vin * Vin / 2, Pout: P0out - rho * Vout * Vout / 2,
         dP, K: Vup ? (m < 0 ? -dP : dP) / (rho * Vup * Vup / 2) : NaN, z, isolated: jn.in.isolated && jn.out.isolated,

@@ -104,11 +104,16 @@
   // A block removed in a scenario (set to null): the overrides of single fields of it in the descendants would rebuild
   // a fragment of it there, so they go; a descendant that overrides the block whole keeps its own (item 17 of the review
   // of f309c58). The undo step of the edit holds them.
+  // A branch that sets the block as a whole (or one above it) has its own: its fragments, and those of the scenarios
+  // below it, edit that block and stay (they were dropped: review of b26d626, item 4)
   function dropFragmentsBelow(m, sid, k) {
-    for (const id of descendants(m, sid)) {
-      const s = scen(m, id);
-      for (const ok of Object.keys(s.overrides)) if (ok.startsWith(k + '.')) delete s.overrides[ok];
-    }
+    const walk = (id) => m.scenarios.list.filter((x) => x.parent === id).forEach((x) => {
+      const s = scen(m, x.id), keys = Object.keys(s.overrides);
+      if (keys.some((ok) => ok === k || k.startsWith(ok + '.'))) return;
+      for (const ok of keys) if (ok.startsWith(k + '.')) delete s.overrides[ok];
+      walk(x.id);
+    });
+    walk(sid);
   }
 
   // (the two switches of the mode of calculation are one choice: either marks both)

@@ -191,9 +191,11 @@
     vr.ctype = j.ctype;
     // the opening, from the characteristic: closed 0 %, fully open 100 %, controlling the inverse of its Cv
     if (j.char && j.char !== 'none' && j.CvMax > 0) vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : 100 * JS.openingOfCv(j.char, j.CvMax, j.R, vr.Cv);
-    if (s === 'control' && rc.dP < 0) {
+    // it gives the liquid energy when the drop along the flow is negative, Q·ΔP < 0; without flow it gives none (review
+    // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps)
+    if (s === 'control' && rc.m * rc.dP < 0) {
       vr.state = t('junctions.states.addingPressure');
-      rc.warn('critical', t('junctions.control.warn.addingPressure', { id: j.id, dp: fmtSI(-rc.dP / KGF) }), 'j:' + j.id);
+      rc.warn('critical', t('junctions.control.warn.addingPressure', { id: j.id, dp: fmtSI(Math.abs(rc.dP) / KGF) }), 'j:' + j.id);
     }
     // a PDCV is ideal: it holds its drop at any flow and never fails (I-61). A flow above what the fully open valve passes
     // at that drop warns (decision 3b of the review of a952425): the fully open valve would need more than the drop

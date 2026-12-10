@@ -141,8 +141,11 @@
   // 1e-9 m above the liquid of a reservoir is dry, as in the steady state (src/core/solver/network.js): the pipe
   // discharges in free fall from its end, with a loss into the tank of at least the kinetic energy of the jet (portLoss
   // in moc.js), and an infinite reservoir gives no liquid through it
+  // (zJoint: where a connection by depth joins the reservoir now, which only tells whether the end is dry; the station of
+  // the MOC stays at zEnd, so the column of liquid goes down to it and the head of the port is that of the surface)
   function level(net, pt, nodeZ, isRes) {
-    pt.dry = !!isRes && pt.zEnd > nodeZ + PumpIt.solver.DRY;
+    const zJ = Number.isFinite(pt.zJoint) ? pt.zJoint : pt.zEnd;
+    pt.dry = !!isRes && zJ > nodeZ + PumpIt.solver.DRY;
     const zEff = pt.dry ? pt.zEnd : nodeZ;
     pt.hz = net.env.rho * net.env.g * (zEff - pt.zEnd);
   }
@@ -272,11 +275,13 @@
       input(jt, v) {
         jt.q.apply(jc, v);
         shape = nodeShape(net, jc, def);
-        // a connection by depth follows the level: the end of the pipe at the new level less its depth (the pipe of the
-        // MOC keeps the slope of the start, which a calculation on a fixed grid cannot move; review of d7189cc, item 1)
+        // a connection by depth follows the level: it joins the reservoir at the new level less its depth, so a level that
+        // falls keeps it under the liquid (review of d7189cc, item 1). The station of the MOC keeps its elevation, which a
+        // calculation on a fixed grid cannot move, and the column of liquid goes down to it: the head of the end is that of
+        // the surface (review of b26d626, item 2: a level falling 5 m gave no flow)
         for (const pt of ports) {
           const z = def.pipeEndElevation ? def.pipeEndElevation(jc, jc.pipeK && jc.pipeK[pt.pipe.id], net.si) : undefined;
-          if (Number.isFinite(z)) pt.zEnd = z;
+          if (Number.isFinite(z) && jc.connBy === 'depth') pt.zJoint = z;
           level(net, pt, shape.node.z, shape.node.isRes);
         }
       },
@@ -550,8 +555,9 @@
     let fixedLaw = null;
     if (frozen) {
       const m0 = row0.m, dP = row0.P0in - row0.P0out;
-      if (steadyState === 'closed' || !(Math.abs(m0) > 0)) fixedLaw = { mode: 'closed' };
-      else if (steadyState === 'open') fixedLaw = { mode: 'loss', phi: lk.phiOpen };
+      // (a valve known to be open stays open at rest too: review of b26d626, item 12)
+      if (steadyState === 'open' && lk.phiOpen) fixedLaw = { mode: 'loss', phi: lk.phiOpen };
+      else if (steadyState === 'closed' || !(Math.abs(m0) > 0)) fixedLaw = { mode: 'closed' };
       else {
         const k = Math.max(0, dP / (m0 * Math.abs(m0)));
         if (dP / (m0 * Math.abs(m0)) < 0) net.warn('warning', 'surge.warn.frozenNegative', { id: j.id }, 'j:' + j.id);
@@ -570,8 +576,12 @@
     const openingAsked = (m, dP, stt) => {
       if (stt === 'closed') return 0;
       if (stt === 'open') return 1;
-      const Cv = PumpIt.junctionTypes.shared.equivalentCv(m, dP, rho);
-      return Number.isFinite(Cv) ? s.openingOf(jc, Cv) : 1;
+      // the Cv of the loss along the flow, as the steady state (flowCv): a valve drawn against the flow has its opening
+      // too, which read 100 % before (review of b26d626, item 21). No loss along the flow: the valve cannot hold its
+      // drop but fully open
+      const Cv = PumpIt.junctionTypes.shared.flowCv(m, dP, rho);
+      if (Number.isFinite(Cv)) return s.openingOf(jc, Cv);
+      return Math.abs(m) > 0 ? 1 : NaN;
     };
     const lawAtOpening = (x) => {
       const Cv = s.cvAt(jc, x);
@@ -629,6 +639,16 @@
           } else xo = want;
         }
         if (!x.ok) net.rootFailed(j.id, S);
+        // a component whose curve, extrapolated beyond its last point, gives a gain: no valid result from this step on, as
+        // the steady state refuses it (review of b26d626, item 5)
+        if (!S.test && jc.type === 'generic' && lk.curve && !net.stop) {
+          const cv = lk.curve, Qx = Math.abs(x.m) / net.env.rho;
+          const v = Qx > cv.xmax * (1 + 1e-9) ? PumpIt.hyd.evalCurve(cv, Qx) : 0;
+          if (v < -cv.tol) {
+            const unit = jc.curve.xUnit;
+            net.stop = t('surge.error.genericGain', { t: PumpIt.surge.record.num(S.t), id: j.id, flow: String(+U.fromSI(Qx, unit, 'volFlow').toPrecision(4)), unit: U.label(unit), dp: (-v / 1000).toFixed(3) });
+          }
+        }
         elementWrite(e, x);
         b.nx = { m: x.m, P1: x.P1, P2: x.P2, V1: x.V1, V2: x.V2, state: stt, x: xo };
       },

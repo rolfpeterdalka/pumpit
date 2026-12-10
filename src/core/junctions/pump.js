@@ -86,7 +86,6 @@
   function speedFor(curve, Qn, Hs) {
     const LO = 0.01, HI = 3;
     const f = (sp) => sp * sp * H.evalCurve(curve, Qn / sp) - Hs;
-    if (f(HI) < 0) return { s: NaN, status: 'high' };
     const root = (a, b) => {
       if (!(b > a)) return NaN;
       const n = 200;
@@ -106,7 +105,10 @@
     };
     let sp = Qn > 0 && curve.xmax > 0 ? root(Math.max(LO, Qn / curve.xmax), Math.min(HI, curve.xmin > 0 ? Qn / curve.xmin : HI)) : NaN;
     if (!Number.isFinite(sp)) sp = root(LO, HI);
-    return Number.isFinite(sp) ? { s: sp, status: 'ok' } : { s: LO, status: 'low' };
+    if (Number.isFinite(sp)) return { s: sp, status: 'ok' };
+    // no root: too high only once the domain of the data was searched too (review of b26d626, item 20: the residual at
+    // 300 %, read far below the points, stopped the search of a speed of 100 % on a point of the data)
+    return f(HI) < 0 ? { s: NaN, status: 'high' } : { s: LO, status: 'low' };
   }
 
   function pumpResult(env, el, j, jr, warn, st) {
@@ -301,11 +303,16 @@
     if (j.state === 'offClosed') { lk.mode = 'closed'; lk.fixedClosed = true; return; }
     if (j.state === 'offOpen') { net.tie(lk); return; }
     const { cx, si, g, Pin, Pout } = net;
-    const S = JS(), k = cx.k, s = j.speed / 100, N = j.nPumps || 1;
+    // sizing (a fixed flow) and a fixed ratio have no speed of their own: the efficiency is read at the rated speed, not at
+    // the speed last typed for the curve mode, which the inspector no longer shows (review of b26d626, item 28)
+    const S = JS(), k = cx.k, s = j.mode === 'fixedFlow' || j.mode === 'ratio' ? 1 : j.speed / 100, N = j.nPumps || 1;
     lk.pk = net.internal; lk.s = s; lk.N = N;
     // stagnation pressure of the suction or discharge node, seen through the pipe at that end
     const p0 = (nd, P, ix, sol) => S.gasBasisP(cx, nd, 'stagnation', S.gasMachAt(sol, P, ix));
-    const T0of = (nd) => (cx.iso ? cx.T : nd.T0);
+    // the stagnation temperature at the suction: in the isothermal model that of the end of the suction pipe, T·fac(M),
+    // as the pipe gives it (decision G-45; the static temperature of the line before kept the ratio of a level curve at
+    // its value of low speed: 1.86665 against 1.7953 at Mach 0.6, review of b26d626, item 29)
+    const T0of = (nd, sol) => (cx.iso ? cx.T * PumpIt.gas.flow.fac(cx, sol ? S.gasMachAt(sol, Pin, lk.a) : 0) : nd.T0);
     lk.headRatio = (H, T0) => Math.pow(Math.max(1e-6, 1 + g * H * (k - 1) / (k * cx.ZR * T0)), k / (k - 1));
     if (j.mode !== 'fixedFlow' && j.mode !== 'ratio' && j.curve && j.curve.x.length) {
       const c = j.curve;
@@ -327,7 +334,7 @@
     lk.controlSpeed = (Q, Hs) => speedFor(lk.curve, Q / N, Hs);
     // the speed the machine runs at for a suction flow Q and a pressure ratio r: that of its control, or the typed one
     lk.speedAt = (Q, r, T0) => (lk.controlled && lk.curve ? lk.controlSpeed(Q, lk.headOf(r, T0)).s : s);
-    const suction = (m, na, sol) => { const P0 = p0(na, Pin, lk.a, sol), T0 = T0of(na); return { P0, T0, Q: m * cx.ZR * T0 / P0 }; };
+    const suction = (m, na, sol) => { const P0 = p0(na, Pin, lk.a, sol), T0 = T0of(na, sol); return { P0, T0, Q: m * cx.ZR * T0 / P0 }; };
     lk.suction = suction; lk.p0 = p0; lk.T0of = T0of;
     const flowRow = (qt) => {
       const f = net.flowExt(qt, 1, j) || { m: 0 };

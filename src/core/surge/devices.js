@@ -70,6 +70,18 @@
     return { x: (a + b) / 2, ok: true };
   }
   // the pipes at a single-node junction, attached as its ports at the elevation z (the losses of their ends)
+  // the static pressure beside a device of one node, as that of a junction (W-61): its pressure less the kinetic energy
+  // of the pipe the liquid comes in by. The drawing read the stagnation pressure of a closed relief valve, an air valve
+  // or a tank (review of b26d626, item 16: 180 kPa(a) beside a valve at 10 m/s, 130.090 kPa(a) beside a branch)
+  function nodeStatic(net, ports, P) {
+    let vin = 0;
+    for (const pt of ports) {
+      const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2;
+      if ((pt.down ? mm : -mm) >= 0) vin = Math.max(vin, Math.abs(mm) / (net.env.rho * p.A));
+    }
+    return P - net.env.rho * vin * vin / 2;
+  }
+
   function portsOf(ctx, j, jc, z, isRes = false) {
     const { net, portOf } = ctx;
     const ports = [];
@@ -171,12 +183,14 @@
       // state (normal, full: at its top, empty: at its bottom, closed: its check holds), the volumes overflowed and missing
       st: { P: P0, V: V0, m: m0, F: 0, mode: mode0, over: 0, deficit: 0 },
       nx: null,
-      fields: ['P', 'level', 'mt'],
+      fields: ['P', 'level', 'mt', 'Ps'],
       input() {},
       solve(S) {
         const st = b.st, dt = S.dt, k2 = dt / (2 * rho);
         const Q = inflow(ports, sc);
-        const Vof = (m) => st.V + k2 * (m + st.m);
+        // the test step holds the volume of the start: it checks the hydraulics of the start, not the filling of the tank
+        // (review of b26d626, item 37)
+        const Vof = (m) => (S.test ? st.V : st.V + k2 * (m + st.m));
         // the node with the flow m into the tank: the level of its volume (or its top), the connection and the riser
         const Pnode = (m, full) => (full ? Ptank(Vmax) : Ptank(Vof(m))) + connLoss(c, m) + riserF(c, m, st, dt);
         const attempt = (mode) => {
@@ -220,7 +234,7 @@
       },
       commit() { b.st = b.nx; },
       stateName: () => b.st.mode,
-      values(o) { const st = b.st; o[0] = st.P; o[1] = zb + heightAt(T, st.V); o[2] = st.m; },
+      values(o) { const st = b.st; o[0] = st.P; o[1] = zb + heightAt(T, st.V); o[2] = st.m; o[3] = nodeStatic(net, ports, st.P); },
       row: () => nodeRow(net, ports, b.st.P, -b.st.m),
       totals: () => ({ over: b.st.over, deficit: b.st.deficit }),
     };
@@ -283,12 +297,12 @@
       // riser, the state (normal, full: the gas at its smallest volume, empty: no liquid left) and the volume missing
       st: { P: P0, Vg: Vg0, Pg: Pg0, m: m0, F: 0, mode: 'normal', deficit: 0 },
       nx: null,
-      fields: ['P', 'Pg', 'Vg', 'mt'].concat(geo ? ['level'] : []),
+      fields: ['P', 'Pg', 'Vg', 'mt'].concat(geo ? ['level'] : [], ['Ps']),
       input() {},
       solve(S) {
         const st = b.st, dt = S.dt, k2 = dt / (2 * rho);
         const Q = inflow(ports, sc);
-        const Vof = (m) => st.Vg - k2 * (m + st.m);
+        const Vof = (m) => (S.test ? st.Vg : st.Vg - k2 * (m + st.m)); // (the test step holds the gas of the start)
         const Pnode = (m, Vg) => Pgas(Vg) + liquidP(Vg) + connLoss(c, m) + riserF(c, m, st, dt);
         const attempt = (mode) => {
           if (mode === 'empty') { const P = Pgas(Vtot) + liquidP(Vtot); return { mode, m: Q(P), P, Vg: Vtot }; }
@@ -305,10 +319,15 @@
         } else x = attempt('normal');
         if (x.mode === 'normal' && x.Vg > Vtot) x = attempt('empty');
         // the gas at its smallest volume takes no more liquid: the node is a node of pipes alone while liquid would come in
-        if (x.mode === 'normal' && x.Vg < VgMin && x.m > 0) {
-          const Pb = BD().root((P) => Q(P), st.P, net.pScale);
+        // The step where the free solution passes the smallest volume takes the liquid that brings the gas to it by the
+        // end of the next step, whose flow is none (two trapezoids), at the pressure the pipes give for that flow; before,
+        // it took nothing and the gas never reached its smallest volume (review of b26d626, item 6)
+        // (a flow above mFill would pass the smallest volume in the next step even if no liquid came in then)
+        const mFill = st.mode === 'full' ? 0 : Math.max(0, (st.Vg - VgMin - k2 * st.m) / (2 * k2));
+        if (!S.test && VgMin > 0 && x.mode === 'normal' && x.m > 0 && x.m > mFill) {
+          const Pb = BD().root((P) => Q(P) - mFill, st.P, net.pScale);
           if (!Pb.ok) net.rootFailed(j.id, S);
-          x = { mode: 'full', m: 0, P: Pb.x, Vg: Math.max(VgMin, Vof(0)) };
+          x = mFill > 0 ? { mode: 'normal', m: mFill, P: Pb.x, Vg: Vof(mFill) } : { mode: 'full', m: 0, P: Pb.x, Vg: Math.max(VgMin, Vof(0)) };
         }
         const deficit = st.deficit + (x.mode === 'empty' ? Math.max(0, Vof(x.m) - Vtot) : 0);
         writePorts(ports, x.P, sc);
@@ -321,7 +340,7 @@
       },
       commit() { b.st = b.nx; },
       stateName: () => b.st.mode,
-      values(o) { const st = b.st; o[0] = st.P; o[1] = st.Pg; o[2] = st.Vg; o[3] = st.m; if (o.length > 4) o[4] = zb + heightAt(T, Vtot - st.Vg); },
+      values(o) { const st = b.st; o[0] = st.P; o[1] = st.Pg; o[2] = st.Vg; o[3] = st.m; if (geo) o[4] = zb + heightAt(T, Vtot - st.Vg); o[geo ? 5 : 4] = nodeStatic(net, ports, st.P); },
       row: () => nodeRow(net, ports, b.st.P, -b.st.m),
       totals: () => ({ deficit: b.st.deficit }),
     };
@@ -360,12 +379,16 @@
     const target = (P) => (instant ? 1 : Pt > Pf ? Math.min(1, Math.max(0, (P - Pf) / (Pt - Pf))) : P > Pf ? 1 : 0);
     // closed in the steady state, whose pressure should stay below its set pressure (§6.3)
     if (gen.st.P > Pa) net.warn('warning', 'surge.warn.reliefSteady', { id: j.id }, 'j:' + j.id);
-    let pilot = NaN; // the opening of a table in the step (0 to 1)
+    // the opening of a table in the step (0 to 1). A valve with a table of its opening is a pilot valve from the start:
+    // it holds its opening of the start, closed, until the table gives its first value (a table started by an event),
+    // where it opened by its pressure before (review of b26d626, item 10)
+    const piloted = PumpIt.surge.inputs.active(j) && PumpIt.surge.inputs.quantityOf(j) && PumpIt.surge.inputs.quantityOf(j).what === 'open';
+    let pilot = piloted ? 0 : NaN;
     const b = {
       jid: j.id, j, jc, def, ports, kind: 'reliefValve', gen,
       st: { P: gen.st.P, x: 0, mr: 0, state: 'closed' },
       nx: null,
-      fields: ['P', 'mr', 'x'],
+      fields: ['P', 'mr', 'x', 'Ps'],
       input(jt, v) { if (jt.what === 'open') pilot = Math.min(1, Math.max(0, v / 100)); },
       solve(S) {
         const st = b.st, dt = S.dt;
@@ -405,7 +428,7 @@
       },
       commit() { gen.commit(); b.st = b.nx; },
       stateName: () => b.st.state,
-      values(o) { const st = b.st; o[0] = st.P; o[1] = st.mr; o[2] = st.x * 100; },
+      values(o) { const st = b.st; o[0] = st.P; o[1] = st.mr; o[2] = st.x * 100; o[3] = nodeStatic(net, ports, st.P); },
       row: () => nodeRow(net, ports, b.st.P, -b.st.mr),
     };
     return b;
@@ -443,7 +466,7 @@
       // stage of a two-stage valve
       st: { P: P0, Va: Va0, ma: ma0, mair: 0, q: 0, stage: 'large', state: stateOf(Va0, 0) },
       nx: null,
-      fields: ['P', 'Va', 'ma', 'mair'],
+      fields: ['P', 'Va', 'ma', 'mair', 'Ps'],
       input() {},
       solve(S) {
         const st = b.st, dt = S.dt, k2 = dt / (2 * rho);
@@ -493,7 +516,7 @@
       },
       commit() { gen.commit(); b.st = b.nx; },
       stateName: () => b.st.state,
-      values(o) { const st = b.st; o[0] = st.P; o[1] = st.Va; o[2] = st.ma; o[3] = st.mair; },
+      values(o) { const st = b.st; o[0] = st.P; o[1] = st.Va; o[2] = st.ma; o[3] = st.mair; o[4] = nodeStatic(net, ports, st.P); },
       row: () => nodeRow(net, ports, b.st.P, -b.st.q),
     };
     return b;
@@ -517,7 +540,7 @@
       jid: j.id, j, jc: M.clone(j), def: ctx.def, ports, kind: 'infinitePipe',
       st: { P: ends.length ? ends[0].P0 : NaN, net: ends.reduce((s, e) => s + e.q0, 0) },
       nx: null,
-      fields: ['P', 'net'],
+      fields: ['P', 'net', 'Ps'],
       input() {},
       solve(S) {
         let P = NaN, into = 0;
@@ -528,13 +551,16 @@
           MOC().portSet(pt, Pe, q, q, 0);
           if (!Number.isFinite(P)) P = Pe;
           into += q;
-          if (S.cv.on && !S.test && Pe < S.cv.Pv) net.warnOnce('warning', 'surge.warn.infiniteCavity', { id: j.id, t: S.t }, 'j:' + j.id);
+          // the vapour pressure on the basis of the cavities: with the static basis, the static pressure of the end, with
+          // the flow of the step (review of b26d626, item 24)
+          const Pb = S.cv.staticBasis ? Pe - q * q / (2 * pt.pipe.rho * pt.pipe.A * pt.pipe.A) : Pe;
+          if (S.cv.on && !S.test && Pb < S.cv.Pv) net.warnOnce('warning', 'surge.warn.infiniteCavity', { id: j.id, t: S.t }, 'j:' + j.id);
         }
         b.nx = { P, net: into };
       },
       commit() { b.st = b.nx; },
       stateName: () => undefined,
-      values(o) { o[0] = b.st.P; o[1] = -b.st.net; },
+      values(o) { o[0] = b.st.P; o[1] = -b.st.net; o[2] = nodeStatic(net, ports, b.st.P); },
       // an imposed static pressure: on both sides the static pressure of its pipe, as the steady results give it (review
       // of b96997b, item 2)
       row() {
@@ -578,26 +604,48 @@
         const st = b.st, k2 = S.dt / (2 * rho);
         // the flows of the ports into the tank with its volume at V: the surface at its level, an uncovered end closed
         // while it would draw from the tank
-        const flows = (V, write) => {
+        // (given: the flows of the ports the surface uncovers within the step, which take the rest of the volume)
+        const flows = (V, write, given) => {
           const zs = levelOfV(V);
           // a closed tank full of liquid without a relief holds a pressure without limit: a large one here
           const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
           let s = 0;
           for (const pt of ports) {
             BD().level(net, pt, zs, true);
-            let q = BD().portQ(pt, Ps, sc).q;
-            if (q < 0 && pt.zEnd >= zs - 1e-9) q = 0; // uncovered: no liquid from the tank
+            let q = given && given.has(pt) ? given.get(pt) : BD().portQ(pt, Ps, sc).q;
+            if (!(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - 1e-9) q = 0; // uncovered: no liquid from the tank
             if (write) MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
             s += q;
           }
           return { s, Ps };
         };
-        const r = BD().root((V) => V - st.V - k2 * (flows(V, false).s + st.q), st.V, 1e-9 * Math.max(T.Vmax, 1e-6));
+        // the test step holds the volume of the start: it checks the hydraulics of the start, and a closed tank whose small
+        // gas volume expands with the outflow of one step is no artificial transient (review of b26d626, item 37)
+        const r = S.test ? { x: st.V, ok: true } : BD().root((V) => V - st.V - k2 * (flows(V, false).s + st.q), st.V, 1e-9 * Math.max(T.Vmax, 1e-6));
         if (!r.ok && !S.test) net.rootFailed(j.id, S);
         let V = r.x, mode = 'normal', over = st.over, deficit = st.deficit;
         if (V > T.Vmax) { mode = 'full'; V = T.Vmax; }
         else if (V < 0) { mode = 'empty'; V = 0; }
-        const f = flows(V, true);
+        // the surface uncovers a port within the step: the flows jump there, and the volume stops at the level of the port
+        // with a residual. The port then gives the rest of the volume of the step (the trapezoid), at the pressure of its
+        // characteristic, and none from the next step on (review of b26d626, item 36)
+        let given = null;
+        const vtol = 1e-7 * Math.max(T.Vmax, 1e-6);
+        if (!S.test && mode === 'normal' && Math.abs(V - st.V - k2 * (flows(V, false).s + st.q)) > vtol) {
+          const zs = levelOfV(V);
+          const sw = ports.filter((pt) => Math.abs(pt.zEnd - zs) <= 1e-6 * Math.max(1, Math.abs(zs)));
+          if (sw.length) {
+            given = new Map(sw.map((pt) => [pt, 0]));
+            const rest = (V - st.V) / k2 - st.q - flows(V, false, given).s;
+            const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
+            for (const pt of sw) {
+              BD().level(net, pt, zs, true);
+              const qDraw = Math.min(0, BD().portQ(pt, Ps, sc).q);
+              given.set(pt, Math.min(0, Math.max(qDraw, rest / sw.length)));
+            }
+          }
+        }
+        const f = flows(V, true, given);
         const Vt = st.V + k2 * (f.s + st.q);
         if (mode === 'full') over += Math.max(0, Vt - T.Vmax);
         if (mode === 'empty') deficit += Math.max(0, -Vt);
@@ -686,7 +734,8 @@
       if (j.switchBy === 'flow' ? !(has(j.switchFlow, 'massFlow') && j.switchFlow.value > 0) : !(has(j.switchDP, 'dp') && j.switchDP.value > 0)) miss.push('device.switch');
     }
     if (!optional(j.Popen) && !has(j.Popen, 'pressure')) miss.push('device.Popen');
-    if (optional(j.Tair) ? !(v.fluidT > 0) : !has(j.Tair, 'temperature')) miss.push('device.Tair');
+    // a temperature given at or below 0 K is refused: the air would have no density (review of b26d626, TODO)
+    if (optional(j.Tair) ? !(v.fluidT > 0) : !(has(j.Tair, 'temperature') && U.toSI(j.Tair.value, j.Tair.unit, 'temperature') > 0)) miss.push('device.Tair');
     if (!optional(j.mAir0) && !(has(j.mAir0, 'mass') && j.mAir0.value >= 0)) miss.push('device.mAir0');
   }
 

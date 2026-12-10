@@ -279,6 +279,7 @@ PumpIt.i18n.add('en', {
         exact: 'Exact time of an event', exactBetween: 'between steps {k} and {k1}', sample: 'Recorded sample of the time cursor (index from 0)',
         tables: 'Tables of objects', tablesAtCursor: 'Results at the time cursor; the series sheets cover every recorded step',
         tablesSteady: 'Results of the steady state',
+        solution: 'Steady solution', converged: 'converged', notConverged: 'NOT CONVERGED: the tables hold the values of the last iteration, a diagnostic and not results', warning: 'Warning', diagnostic: 'Diagnostic {name}',
       },
     },
   },

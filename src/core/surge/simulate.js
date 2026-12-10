@@ -18,7 +18,7 @@
 // machine (the budget of a slice only decides where it stops).
 (function (root) {
   const PumpIt = root.PumpIt;
-  const U = PumpIt.units;
+  const U = PumpIt.units, M = PumpIt.model;
   const { t } = PumpIt.i18n;
   const SG = PumpIt.surge;
   const TM = () => PumpIt.time;
@@ -128,8 +128,18 @@
     let mRef = 0;
     for (const p of net.pipes.values()) mRef = Math.max(mRef, Math.abs(p.mU[0]));
     const mMin = Math.max(U.toSI(c.minFlow.value, c.minFlow.unit, 'flow', { rho: net.env.rho }), 1e-9 * mRef);
+    // the copies of the junctions and the values in use come back after the test: the conditions at t = 0 read the state
+    // the series records there, the steady one, not the tables at t = 0 (review of b26d626, item 35)
+    const copies = P.jts.filter((jt) => jt.b && jt.b.jc).map((jt) => [jt.b, M.clone(jt.b.jc)]);
+    const used = new Map(st.used);
     applyInputs(P, st, 0);
     solveStep(P, { k: 1, t: net.dt, dt: net.dt, cv: P.cv, test: true });
+    for (const [b, jc] of copies) {
+      for (const k of Object.keys(b.jc)) delete b.jc[k];
+      Object.assign(b.jc, jc);
+      b.lastInput = undefined;
+    }
+    st.used = used;
     const bad = [];
     let worstP = 0, worstM = 0;
     for (const p of net.pipes.values()) {
@@ -289,6 +299,8 @@
     else {
       SG.record.recordExtremes(R, net, 0);
       SG.record.forcesStep(R, P.forces, 0);
+      // a pressure below the vapour pressure already at the start (review of b26d626, TODO)
+      if (!P.cv.gas && !P.cv.on) SG.record.recordBelowVapor(R, net, 0, P.cv.Pv, P.cv.staticBasis);
       fireEvents(P, st, R, 0);
       tripsDue(P, st, R, 0);
       SG.record.recordSeries(R, net, 0);
@@ -300,6 +312,7 @@
       applyInputs(P, st, tk);
       solveStep(P, S);
       if (!finite(P)) return finish({ k, t: tk, reason: 'error', errors: [t('surge.error.notFinite', { t: SG.record.num(tk) })] });
+      if (net.stop) return finish({ k, t: tk, reason: 'error', errors: [net.stop] });
       for (const p of net.pipeList) { SG.moc.swap(p); if (p.dPB) SG.moc.brunoneShift(p); }
       commitJunctions(P, R, tk);
       // the friction that varies takes the flows of the step (§9.4, item 5)
@@ -323,7 +336,13 @@
       }
       return { done: job.done, k: job.k, N: P.N };
     };
-    job.cancel = () => { if (!job.done) finish({ k: job.k, t: job.k * net.dt, reason: 'cancel', errors: [] }); };
+    // a run stopped between two records keeps its last state, so that the series and the log end at the time it stopped
+    // (review of b26d626, TODO)
+    job.cancel = () => {
+      if (job.done) return;
+      if (job.k > 0 && !SG.record.isRecorded(job.k, P.N, P.every)) SG.record.recordSeries(R, net, job.k * net.dt);
+      finish({ k: job.k, t: job.k * net.dt, reason: 'cancel', errors: [] });
+    };
     job.result = () => result;
     return job;
   }

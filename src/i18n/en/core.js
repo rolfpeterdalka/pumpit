@@ -224,7 +224,6 @@ PumpIt.i18n.add('en', {
         diameter: 'tank: diameter above zero',
         length: 'tank: length above zero',
         known: 'tank: the level or the pressure known at the start',
-        knownOpen: 'tank: the pressure of an open tank is known',
         n: 'tank: gas exponent above zero',
         pMax: 'tank: relief pressure above vacuum',
         pMin: 'tank: vent pressure above vacuum',

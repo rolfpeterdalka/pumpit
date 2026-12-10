@@ -6,7 +6,7 @@
 // from the Reynolds number of the steady flow.
 (function (root) {
   const PumpIt = root.PumpIt;
-  const UI = PumpIt.ui, I = UI.inspector;
+  const UI = PumpIt.ui, I = UI.inspector, U = PumpIt.units;
   const app = PumpIt.app;
   const F = UI.format;
   const { el } = UI.dom;
@@ -19,12 +19,21 @@
     const v = app.getVal(key, path);
     const val = v && typeof v === 'object' ? v : { value: null, unit: unit0 };
     const id = UI.forms.idOf(key, path);
-    const inp = el('input', { type: 'text', id, inputmode: 'decimal', autocomplete: 'off', placeholder: opts.placeholder || null });
+    // the suggestion of a blank field (opts.suggest, SI): shown in the unit of its selector, converted when the unit changes
+    // (it kept the number of GPa beside MPa, and typing it gave 122 m/s for 1384 m/s: review of b26d626, item 3)
+    const hintIn = (u) => (Number.isFinite(opts.suggest) ? F.fmt(U.fromSI(opts.suggest, u, cat), 4) : null);
+    const inp = el('input', { type: 'text', id, inputmode: 'decimal', autocomplete: 'off', placeholder: hintIn(val.unit || unit0) });
     inp.value = F.inputStr(val.value);
     const us = el('select', { class: 'unit has-tip', 'aria-label': t('inspector.fields.unitOf', { label }), 'aria-describedby': UI.forms.unitTip(), id: id + '-u' }, UI.forms.unitOptions(cat, val.unit || unit0));
     inp.addEventListener('change', () => { if (PumpIt.ui.forms.badNumber(inp)) return; const n = F.parseNum(inp.value); app.setVal(key, path, Number.isFinite(n) ? { value: n, unit: us.value } : null); });
     // a blank field is no value (null), whatever its unit: the unit chosen waits for a number on the screen
-    us.addEventListener('change', () => { if (PumpIt.ui.forms.badNumber(inp)) return; const n = F.parseNum(inp.value); if (Number.isFinite(n)) app.setVal(key, path, { value: n, unit: us.value }); });
+    us.addEventListener('change', () => {
+      const ph = hintIn(us.value);
+      if (ph !== null) inp.placeholder = ph;
+      if (PumpIt.ui.forms.badNumber(inp)) return;
+      const n = F.parseNum(inp.value);
+      if (Number.isFinite(n)) app.setVal(key, path, { value: n, unit: us.value });
+    });
     return UI.forms.wrap(key, path, label, inp, Object.assign({}, opts, { after: UI.forms.unitCtl(key, path, label, cat, inp, us) }));
   }
   // a choice whose stored value may be missing (the default of the data of the pipe)
@@ -56,13 +65,13 @@
       const wall = W().catalogWall(p);
       const tunnel = d.support === 'tunnelUnlined' || d.support === 'tunnelLined';
       if (d.support !== 'tunnelUnlined') {
-        s.appendChild(optQty(key, 'surge.E', tx('E'), 'modulus', 'GPa', { placeholder: mat ? F.fmt(mat.E / 1e9, 4) : null, info: tx('EHint') }));
+        s.appendChild(optQty(key, 'surge.E', tx('E'), 'modulus', 'GPa', { suggest: mat ? mat.E : null, info: tx('EHint') }));
         if (!tunnel && d.support !== 'thinJoints' && d.support !== 'user') {
           const nu = num(key, 'surge.nu', tx('nu'));
           if (mat) nu.querySelector('input').placeholder = F.fmt(mat.nu, 3);
           s.appendChild(nu);
         }
-        s.appendChild(optQty(key, 'surge.wall', tx('wall'), 'length', 'mm', { placeholder: Number.isFinite(wall) ? F.fmt(wall * 1000, 4) : null, info: tx('wallHint') }));
+        s.appendChild(optQty(key, 'surge.wall', tx('wall'), 'length', 'mm', { suggest: Number.isFinite(wall) ? wall : null, info: tx('wallHint') }));
         // typical values of a material: E and ν
         const pick = el('select', { id: `sp-mat-${id}` }, `<option value="">${F.esc(tx('typical'))}</option>` + Object.entries(W().MATERIALS).map(([m, x]) => `<option value="${m}">${F.esc(tx('materials.' + m))} · ${F.fmt(x.E / 1e9, 3)} GPa · ν ${F.fmt(x.nu, 2)}</option>`).join(''));
         pick.addEventListener('change', () => {

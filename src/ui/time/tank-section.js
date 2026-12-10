@@ -60,7 +60,7 @@
         x: { label: tx('h'), cat: 'length', unit: tb.hUnit || 'm' },
         y: { label: tx('V'), cat: 'volume', unit: tb.vUnit || 'm³' },
         xs: tb.h, ys: tb.V, steps: false,
-        onChange: (x) => app.setVal(key, 'tank.table', { h: x.xs, V: x.ys, hUnit: x.xUnit, vUnit: x.yUnit }),
+        onChange: (x) => app.setVal(key, 'tank.table', { h: x.xs, V: x.ys, hUnit: x.xUnit, vUnit: x.yUnit, auto: false }),
       }));
     } else if (cyl) {
       s.appendChild(qty(key, 'tank.diameter', tx('diameter'), 'length', { info: tx('cylinderHint') }));
@@ -183,10 +183,13 @@
     s.appendChild(hint(F.esc(tv(v.known === false ? 'startCalculated' : 'startIsGiven'))));
   }
 
-  // whether a table of a tank holds points of the user: not those a new tank starts with (0 and its height, 10 m² of
-  // section, in m and m³: TK().newTank)
+  // whether a table of a tank holds points of the user: by its origin (auto, written by the program: a new tank or a
+  // change of the section; false: typed). The points alone called a table of the user of 10 m² of section the one of a
+  // new tank, and a change of the section replaced it (review of b26d626, item 9). A file without the mark: not the
+  // points a new tank starts with (0 and its height, 10 m² of section, in m and m³: TK().newTank)
   function ownTable(tb) {
     if (!(tb && Array.isArray(tb.h) && tb.h.length)) return false;
+    if (tb.auto === true || tb.auto === false) return !tb.auto;
     const auto = tb.h.length === 2 && tb.h[0] === 0 && tb.V[0] === 0 && tb.V[1] === 10 * tb.h[1] && tb.hUnit === 'm' && tb.vUnit === 'm³';
     return !auto;
   }
@@ -194,9 +197,9 @@
   function tableFrom(tk) {
     try {
       const H = U.toSI(tk.height.value, tk.height.unit, 'length'), A = U.toSI(tk.area.value, tk.area.unit, 'area');
-      if (H > 0 && A > 0) return { h: [0, +H.toPrecision(12)], V: [0, +(A * H).toPrecision(12)], hUnit: 'm', vUnit: 'm³' };
+      if (H > 0 && A > 0) return { h: [0, +H.toPrecision(12)], V: [0, +(A * H).toPrecision(12)], hUnit: 'm', vUnit: 'm³', auto: true };
     } catch (e) { /* an incomplete section: the table of a new tank */ }
-    return { h: [0, 10], V: [0, 100], hUnit: 'm', vUnit: 'm³' };
+    return { h: [0, 10], V: [0, 100], hUnit: 'm', vUnit: 'm³', auto: true };
   }
   UI.tankSection = { tableFrom, ownTable };
 })(window);

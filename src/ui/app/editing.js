@@ -21,8 +21,12 @@
   };
   // the active view and the cameras are view settings: undo and redo leave them as they are (3D views R-61)
   function restore(e) {
-    const view = app.model.view3;
+    const view = app.model.view3, ids = app.model.nextId || {};
     app.model = JSON.parse(e.json);
+    // in the same document the ids are never given twice: an object made after the state restored and undone keeps its
+    // id from the new ones, so a copy that names it cannot take another object for it (review of b26d626, item 7: a
+    // pasted demand answered to a new reservoir of the id of one undone)
+    if (e.gen === app.modelGen && app.model.nextId) for (const k of Object.keys(ids)) app.model.nextId[k] = Math.max(app.model.nextId[k] || 0, ids[k] || 0);
     // the texts left in cells of another model (num-cell.js) mean nothing in this one
     if (e.gen !== app.modelGen) { app.modelGen = e.gen; PumpIt.ui.numCell.clearDrafts(); }
     PumpIt.ui.scene3d.carryView(view, app.model);

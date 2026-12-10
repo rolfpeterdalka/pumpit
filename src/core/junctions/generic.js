@@ -83,12 +83,16 @@
         if (issue) { net.errors.push(t('junctions.generic.error.' + issue.key, Object.assign({ id: j.id }, issue))); return; }
         const cv = lossCurve(c);
         const cx = net.cx;
-        lk.rel = 'curve';
         lk.curve = cv;
-        lk.curveFlow = (na, nb) => {
-          const fwd = na.P >= nb.P, up = fwd ? na : nb;
-          const Q = invertCurve(cv, Math.abs(na.P - nb.P));
-          return { m: (fwd ? 1 : -1) * Q * PumpIt.gas.flow.rhoOf(cx, up.P, PumpIt.gas.flow.tempOf(cx, up)), choked: false };
+        // its flow is an unknown of its own, with the loss of the curve at the volume flow from the node the gas comes
+        // from as its row: na.P − nb.P = sign(ṁ)·ΔP(|ṁ|/ρ_up). The flow found from the drop jumped across a flat stretch
+        // of the curve (two points of the same loss), and a demand within it did not converge (review of b26d626, item 31)
+        const Fw = PumpIt.gas.flow;
+        lk.mode = 'fixedFlow'; lk.joins = true; lk.localVolume = true; lk.conScale = 'P';
+        lk.value = cv.xmax * net.env.rhoN / 2; // a scale and a first value only
+        lk.con = (m, na, nb) => {
+          const up = m >= 0 ? na : nb, rho = Fw.rhoOf(cx, up.P, Fw.tempOf(cx, up));
+          return na.P - nb.P - (m >= 0 ? 1 : -1) * H.evalCurve(cv, Math.abs(m) / rho);
         };
       },
       // an operating point beyond the last point of the curve, where the extrapolated loss falls: the flow found from the
@@ -105,16 +109,4 @@
       },
     },
   });
-
-  // flow at which an increasing curve gives the pressure drop dP (0 below the start of the curve)
-  function invertCurve(cv, dP) {
-    if (!(dP > 0)) return 0;
-    const f = (q) => H.evalCurve(cv, q) - dP;
-    if (f(0) >= 0) return 0;
-    let lo = 0, hi = Math.max(cv.xmax, 1e-9);
-    for (let i = 0; i < 60 && f(hi) < 0; i++) { lo = hi; hi *= 2; }
-    if (f(hi) < 0) return hi;
-    for (let i = 0; i < 100; i++) { const mid = (lo + hi) / 2; if (f(mid) < 0) lo = mid; else hi = mid; }
-    return (lo + hi) / 2;
-  }
 })(typeof window !== 'undefined' ? window : globalThis);

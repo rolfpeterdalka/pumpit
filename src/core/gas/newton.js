@@ -27,19 +27,11 @@
   // flow of an ordinary link from its two nodes: { m, dPa, dPb, choked, s, ... }
   function linkFlow(cx, lk, na, nb, wantDer) {
     if (lk.rel === 'nozzle') {
-      const r = Fw.nozzleFlow(cx, na, nb.P, lk.CdA, lk.Text);
+      const r = Fw.nozzleFed(cx, na, nb.P, lk.CdA, lk.Text, lk.Afeed);
       if (!wantDer) return r;
       const h = 1e-7 * max(na.P, nb.P);
-      r.dPa = (Fw.nozzleFlow(cx, Object.assign({}, na, { P: na.P + h }), nb.P, lk.CdA, lk.Text).m - r.m) / h;
-      r.dPb = (Fw.nozzleFlow(cx, na, nb.P + h, lk.CdA, lk.Text).m - r.m) / h;
-      return r;
-    }
-    if (lk.rel === 'curve') {
-      const r = lk.curveFlow(na, nb);
-      if (!wantDer) return r;
-      const h = 1e-7 * max(na.P, nb.P);
-      r.dPa = (lk.curveFlow(Object.assign({}, na, { P: na.P + h }), nb).m - r.m) / h;
-      r.dPb = (lk.curveFlow(na, Object.assign({}, nb, { P: nb.P + h })).m - r.m) / h;
+      r.dPa = (Fw.nozzleFed(cx, Object.assign({}, na, { P: na.P + h }), nb.P, lk.CdA, lk.Text, lk.Afeed).m - r.m) / h;
+      r.dPb = (Fw.nozzleFed(cx, na, nb.P + h, lk.CdA, lk.Text, lk.Afeed).m - r.m) / h;
       return r;
     }
     lk.cache = lk.cache || {};
@@ -222,6 +214,8 @@
     }
     // final state, with the derivatives (the review of devices and the results read them)
     evaluate(x, R, null);
+    // a pipe whose march found no flux for the pressures of its ends is not solved, whatever the balances say
+    if (converged && L.some((l) => st[l.idx] && st[l.idx].miss)) converged = false;
     const Pout = new Float64Array(nodes.length).fill(NaN);
     for (const nd of N) Pout[nd.ix] = nd.kind === 'free' ? x[col[nd.ix]] : nd.value;
     // mass balance per free node, as in the incompressible results

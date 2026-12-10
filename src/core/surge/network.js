@@ -260,6 +260,7 @@
       warnings, gas,
       warn: (level, key, params, obj) => W(level, key, params, obj),
       warnOnce: null, rootFailed: null, // set by the run
+      stop: null, // the error that stops the run after the step that found it
     };
     // the boundaries of the junctions, by their id
     const portOf = (pid, jid) => {

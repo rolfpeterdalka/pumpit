@@ -165,6 +165,18 @@
     return cv.Pv + m * m / (2 * p.rho * p.A * p.A);
   }
 
+  // the pressure of a vapour cavity at an inner station on the static basis, with the flows of the step itself (decision
+  // W-16): Pc = Pv + m²/(2ρA²), where m, the mean of qU = (CP − Pc)/BP and qD = (Pc − CM)/BM, is a + b·Pc, so Pc is the
+  // small root of a quadratic. The flows of the step before left the static pressure of a cavity 75 % above Pv when the
+  // velocity changed fast (review of b26d626, item 8); no real root (never seen): that value
+  function cavityPc(p, i, cv, CP, BP, CM, BM) {
+    const c = 1 / (2 * p.rho * p.A * p.A), a = (CP / BP - CM / BM) / 2, b = (1 / BM - 1 / BP) / 2;
+    const A2 = c * b * b, B1 = 1 - 2 * c * a * b, C0 = cv.Pv + c * a * a;
+    if (Math.abs(A2 * C0) <= 1e-12 * B1 * B1) return C0 / B1;
+    const disc = B1 * B1 - 4 * A2 * C0;
+    return disc >= 0 && B1 > 0 ? 2 * C0 / (B1 + Math.sqrt(disc)) : cavityP(p, i, cv);
+  }
+
   // the inner stations of a pipe in the new arrays (§2.4 and §7.3). cv = { on, Pv, psi, staticBasis, dt }. Returns the
   // number of stations with a cavity
   function interior(p, cv) {
@@ -189,7 +201,7 @@
       const CP = P[i - 1] + B * mA - G, BP = B + R * (mA < 0 ? -mA : mA);
       const CM = P[i + 1] - B * mB + G, BM = B + R * (mB < 0 ? -mB : mB);
       const S = BP + BM, m = (CP - CM) / S, pl = (CP * BM + CM * BP) / S;
-      const Pc = sb ? cavityP(p, i, cv) : Pv;
+      const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
       if (V[i] > 0 || pl < Pc) {
         const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
         const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
@@ -211,7 +223,7 @@
       const CM = P[i + 1] - B * mB + G, BM = B + Rs[i + 1] * (mB < 0 ? -mB : mB);
       const S = BP + BM, m = (CP - CM) / S, pl = (CP * BM + CM * BP) / S;
       if (on) {
-        const Pc = sb ? cavityP(p, i, cv) : Pv;
+        const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
         if (V[i] > 0 || pl < Pc) {
           const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
           const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
@@ -245,7 +257,7 @@
       }
       const S = BP + BM, m = (CP - CM) / S, pl = (CP * BM + CM * BP) / S;
       if (on) {
-        const Pc = sb ? cavityP(p, i, cv) : Pv;
+        const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
         if (V[i] > 0 || pl < Pc) {
           const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
           const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));

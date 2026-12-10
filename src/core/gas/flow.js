@@ -208,19 +208,54 @@
       return Object.assign(out, { P2: r.P2, T2: r.T2, M2: r.M2, prof: r.prof });
     }
     const F = (d.L > 0 ? f * d.L / D : 0) + K;
+    let r;
     if (cx.iso) {
       const P2 = isoClosed(cx, s.P1, G, F);
       if (!(P2 > 0)) return Object.assign(out, { ok: false, choked: true });
-      return Object.assign(out, { P2, T2: cx.T, M2: machOf(cx, G, P2, cx.T) });
+      r = { P2, T2: cx.T, M2: machOf(cx, G, P2, cx.T) };
+    } else {
+      r = fannoK(cx, s.P1, s.T1, G, F);
+      if (!r) return Object.assign(out, { ok: false, choked: true });
     }
-    const r = fannoK(cx, s.P1, s.T1, G, F);
-    if (!r) return Object.assign(out, { ok: false, choked: true });
+    // an element between two sections: the loss at the section the gas comes from, then the change of area without loss
+    // (the stagnation state kept) to the section it leaves by (decision G-45). It gave the static pressure of the inlet
+    // section to the outlet: 100 mm to 200 mm before a K of 1 lost −73.651 Pa and passed 34 % too much (review of
+    // b26d626, item 26)
+    const Aout = d.A && d.A[1 - i];
+    if (!(d.L > 0) && Aout > 0 && abs(Aout - d.A[i]) > 1e-12 * d.A[i]) {
+      const a = areaChange(cx, r, G * d.A[i] / Aout);
+      if (!a) return Object.assign(out, { ok: false, choked: true });
+      r = a;
+    }
     return Object.assign(out, r);
+  }
+  // the static state of a gas of stagnation state (P2, T2, M2) that passes to a flux G2 without a loss: the subsonic
+  // Mach number of P0/fac(M)^e, T0/fac(M) (the temperature of the line in the isothermal model) for that flux; null when
+  // that flux is sonic or more
+  function areaChange(cx, st, G2) {
+    const f0 = fac(cx, st.M2), P0 = st.P2 * pow(f0, cx.e), T0 = cx.iso ? cx.T : st.T2 * f0;
+    const at = (M) => { const fM = fac(cx, M), P = P0 / pow(fM, cx.e), T = cx.iso ? cx.T : T0 / fM; return { P, T, g: M * P * sqrt(cx.k / (cx.ZR * T)) }; };
+    // the flux of a Mach number rises up to the sonic one (M = 1 adiabatic, 1/√k isothermal for the stagnation relation)
+    const Mtop = cx.iso ? 1 / sqrt(cx.k) : 1;
+    if (!(G2 > 0)) return { P2: P0, T2: T0, M2: 0 };
+    if (at(Mtop).g < G2) return null;
+    let lo = 0, hi = Mtop;
+    for (let it = 0; it < 100; it++) { const mid = (lo + hi) / 2; if (at(mid).g < G2) lo = mid; else hi = mid; }
+    const M = (lo + hi) / 2, x = at(M);
+    return { P2: x.P, T2: x.T, M2: M };
   }
   // the pressure the outlet gives to a node of kind pk
   const outEq = (cx, s, pk) => (pk === 'static' ? s.P2 : p0Of(cx, s.P2, s.M2));
-  // pressure a node would have at the other end of a link of elevation difference dz, with no flow (gas column)
-  const restPressure = (cx, node, dz) => (dz ? node.P * exp(-cx.g * dz / (cx.ZR * tempOf(cx, node))) : node.P);
+  // the pressure at rest a height dz above a node: the column of the thermal model the march integrates, isothermal
+  // P·exp(−g·dz/(ZR·T)), adiabatic the isentropic column P·(1 − g·dz/(cp·T0))^(cp/ZR) (cp·T + g·z constant at rest).
+  // The adiabatic mode took the isothermal column, so the direction of a pipe near rest could follow the drawing and
+  // the march find no flow (review of b26d626, item 15; G-38)
+  const restPressure = (cx, node, dz) => {
+    if (!dz) return node.P;
+    if (cx.iso) return node.P * exp(-cx.g * dz / (cx.ZR * cx.T));
+    const b = 1 - cx.g * dz / (cx.cp * node.T0);
+    return b > 0 ? node.P * pow(b, cx.cp / cx.ZR) : 0;
+  };
 
   // mass flux G ≥ 0 entering from `up` that gives the pressure Pd at a node of kind pkd; choked when Pd is below the
   // outlet pressure at the critical flux. G0: starting value (the last solution of the same link). Returns
@@ -255,11 +290,14 @@
       if (top !== null && top !== undefined && top - lo.G <= 1e-14 * top) break;
       G = Gn;
     }
-    // a bracket with a change of sign that cannot shrink further: the end with the smaller misfit
-    if (hi) return !lo.s || abs(hi.F) < abs(lo.F) ? { G: hi.G, s: hi.s, choked: false } : { G: lo.G, s: lo.s, choked: false };
+    // a bracket with a change of sign that cannot shrink further: the end with the smaller misfit. One whose outlet
+    // misses the pressure by more than a thousandth of the drive found no root (miss): the solution is not converged
+    // (review of b26d626, item 15: 8.8·10⁻²⁴² kg/s and 561 Pa off the pressure imposed, marked converged)
+    const F0 = abs(restPressure(cx, up, dir * d.dz) - Pd), far = (F) => abs(F) > max(1e-3 * F0, 1e-9 * max(P0, Pd));
+    if (hi) return !lo.s || abs(hi.F) < abs(lo.F) ? { G: hi.G, s: hi.s, choked: false, miss: far(hi.F) } : { G: lo.G, s: lo.s, choked: false, miss: far(lo.F) };
     // no subsonic solution: the link is choked at the largest flux that does not choke
     if (lo.s) return { G: lo.G, s: lo.s, choked: true };
-    return { G: 0, s: ductOut(cx, d, dir, up, 0), choked: false };
+    return { G: 0, s: ductOut(cx, d, dir, up, 0), choked: false, miss: true };
   }
 
   // mass flow of a duct link (a → b positive) from its two nodes, with its derivatives when wanted (R-24 at choking)
@@ -278,7 +316,7 @@
     const G0 = cache && cache.dir === dir ? cache.G : 0;
     const r = solveFlux(cx, d, dir, up, dn.P, dn.pk, G0);
     if (cache) { cache.G = r.G; cache.dir = dir; }
-    const out = { m: dir * A * r.G, choked: r.choked, dir, G: r.G, s: r.s, dPa: 0, dPb: 0 };
+    const out = { m: dir * A * r.G, choked: r.choked, dir, G: r.G, s: r.s, dPa: 0, dPb: 0, miss: !!r.miss };
     if (!wantDer) return out;
     let dGdUp, dGdDn;
     if (r.choked) { dGdUp = r.G / up.P; dGdDn = 0; }
@@ -340,6 +378,30 @@
   // ------------------------------------------------------------------ nozzle
   // mass flow through an effective area CdA from the node `up` to an outside static pressure Pext (isentropic; the
   // node is taken as the stagnation state ahead of the nozzle). Negative when the outside pressure is the higher one.
+  // a nozzle fed through a pipe of area Afeed from a node of static pressure: the stagnation pressure of the end of the
+  // pipe, P·fac(M)^e with M of the flow of the nozzle there, found by substitution. A static node fed the nozzle as if
+  // at rest, which passed 26 % less at Mach 0.011 (review of b26d626, item 32; G-45)
+  function nozzleFed(cx, up, Pext, CdA, Text, Afeed) {
+    if (!(Afeed > 0) || up.pk !== 'static' || !(up.P >= Pext)) return nozzleFlow(cx, up, Pext, CdA, Text);
+    const T0 = tempOf(cx, up);
+    // the stagnation pressure of the end of the pipe for a flow m (its Mach number at the static pressure P; in the
+    // adiabatic model the static temperature T0/fac follows the Mach number)
+    const P0of = (m) => {
+      const G = m / Afeed;
+      let M = machOf(cx, G, up.P, T0);
+      for (let k = 0; k < 30 && !cx.iso; k++) M = machOf(cx, G, up.P, T0 / fac(cx, M));
+      return M < 1 ? p0Of(cx, up.P, M) : Infinity;
+    };
+    const at = (m) => nozzleFlow(cx, Object.assign({}, up, { P: P0of(m) }), Pext, CdA, Text);
+    // the flow is the root of nozzle(P0(m)) = m, between none and the flow at which the end of the pipe would be sonic
+    // (beyond, no root: the nozzle takes the node as at rest, as a nozzle with no pipe of its own)
+    const Mtop = 0.99 * (cx.iso ? 1 / sqrt(cx.k) : 1), Ttop = cx.iso ? T0 : T0 / fac(cx, Mtop);
+    let lo = 0, hi = Afeed * Mtop * up.P * sqrt(cx.k / (cx.ZR * Ttop));
+    const top = at(hi);
+    if (!(isFin(top.m) && top.m < hi)) return nozzleFlow(cx, up, Pext, CdA, Text);
+    for (let it = 0; it < 200 && hi - lo > 1e-15 * hi; it++) { const mid = (lo + hi) / 2; if (at(mid).m > mid) lo = mid; else hi = mid; }
+    return at((lo + hi) / 2);
+  }
   function nozzleFlow(cx, up, Pext, CdA, Text) {
     const { k, ZR } = cx;
     const rc = pow(2 / (k + 1), cx.e);
@@ -352,6 +414,6 @@
   }
 
   Object.assign(PumpIt.gas, {
-    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow },
+    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

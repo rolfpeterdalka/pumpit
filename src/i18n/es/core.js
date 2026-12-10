@@ -222,7 +222,6 @@ PumpIt.i18n.add('es', {
         diameter: 'tanque: diámetro mayor que cero',
         length: 'tanque: longitud mayor que cero',
         known: 'tanque: el nivel o la presión conocidos al inicio',
-        knownOpen: 'tanque: la presión de un tanque abierto es conocida',
         n: 'tanque: exponente del gas mayor que cero',
         pMax: 'tanque: presión de alivio por encima del vacío',
         pMin: 'tanque: presión de respiradero por encima del vacío',

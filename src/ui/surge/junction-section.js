@@ -80,7 +80,9 @@
       UI.timeData.changeQuantity(key, 'surge', qs, v, steadyIn, (n, lo, nq) => {
         const fresh = newData(lo, nq), oq = qs.find((x) => x.what === n.what);
         const keepStart = nq.noTable ? SI().TRIP_STARTS.includes(n.start) : E().STARTS.includes(n.start);
-        const was = n;
+        // a copy of the data before: n is cleared below (it kept nothing, so the program lost its use and trigger: review of
+        // b26d626, item 1)
+        const was = M.clone(n);
         for (const k of Object.keys(n)) delete n[k];
         Object.assign(n, fresh, { use: was.use });
         if (keepStart) {

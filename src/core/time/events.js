@@ -39,6 +39,8 @@
     opening: { cat: 'percent', at: 'opening' },
     state: { at: 'state' },
   };
+  // the junctions that discharge to an external pressure, and its field: the outlet a condition reads is that pressure
+  const DISCHARGES = { exitvalve: 'Pout', spray: 'Pext' };
   const OPS = ['>', '>=', '<', '<=', '=', '!='];
   const NUMERIC_OPS = ['>', '>=', '<', '<='];
   const STATE_OPS = ['=', '!='];
@@ -161,8 +163,16 @@
         const j = S.model.junctions.find((o) => o.id === x.id);
         return j && j.surfP ? S.si(j.surfP, 'pressure') : NaN;
       }
-      case 'pStatic': return pick(x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id], 'Pin', 'Pout');
-      case 'pStag': return pick(x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id], 'P0in', 'P0out');
+      case 'pStatic': case 'pStag': {
+        // the outlet of a discharge (an exit valve, a spray) is its external pressure, at rest, as its results give it;
+        // the row held the pressure of the node, before the loss of the discharge (review of b26d626, item 25)
+        if (x.kind !== 'p' && x.end === 'out') {
+          const j = S.model.junctions.find((o) => o.id === x.id);
+          const pe = j && DISCHARGES[j.type] ? j[DISCHARGES[j.type]] : null;
+          if (pe && Number.isFinite(pe.value)) return S.si(pe, 'pressure');
+        }
+        return q === 'pStatic' ? pick(x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id], 'Pin', 'Pout') : pick(x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id], 'P0in', 'P0out');
+      }
       case 'hgl': return pick(sol.pipes[x.id], 'HGLin', 'HGLout');
       case 'egl': return pick(sol.pipes[x.id], 'EGLin', 'EGLout');
       case 'flowVol': {

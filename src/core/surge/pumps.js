@@ -144,6 +144,21 @@
     return eta(Q) > 0 ? { Q, eta: eta(Q) } : null;
   }
 
+  // whether the curve of shaft power (its own, or the one of the efficiency data) goes below zero between 0 and its last
+  // point: the torque of a trip or a start would be negative while the pump pumps (review of b26d626, item 13: a fit
+  // through three rising points gave −239.8 N·m at the operating point, and the pump sped up after its trip)
+  function powerNegative(j) {
+    try {
+      const c = j.curve;
+      const head = c && Array.isArray(c.x) && c.x.length >= 2 && U.has('volFlow', c.xUnit) && U.has('head', c.yUnit)
+        ? H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => U.toSI(v, c.yUnit, 'head')), c.fit || '2') : null;
+      const P1 = powerCurve(j, head, 1, 1);
+      if (!P1) return false;
+      const top = Math.max(P1.xmax, 0), big = Math.max(Math.abs(H.evalCurve(P1, 0)), Math.abs(H.evalCurve(P1, top)));
+      return !!H.belowZero(P1, 0, top, 1e-9 * big);
+    } catch (e) { return false; }
+  }
+
   // the checklist of the four-quadrant data (keys under surge.checklist.pump)
   function validateFour(j, miss, v) {
     const fq = j.fourQuad;
@@ -174,6 +189,7 @@
     if (!(v.pos(j.inertia) && U.has('inertia', j.inertia.unit))) miss.push('pump.inertia');
     if (!(v.pos(j.rpm) && U.has('rotation', j.rpm.unit))) miss.push('pump.rpm');
     if (!(start && four) && !hasPower(j)) miss.push('pump.power');
+    else if (!(start && four) && powerNegative(j)) miss.push('pump.powerNegative');
     if (!start) return;
     // a pump that is off has its curve checked here only
     if (!v.curveOk(j.curve)) miss.push('pump.curve');
@@ -216,6 +232,12 @@
     const I = j.inertia && Number.isFinite(j.inertia.value) && U.has('inertia', j.inertia.unit) ? U.toSI(j.inertia.value, j.inertia.unit, 'inertia') : NaN;
     let P1 = null;
     try { P1 = (running || startable) && curve ? powerCurve(j, curve, rho, g) : null; } catch (err) { P1 = null; }
+    // a shaft power at the start below the power the pump gives the liquid, ρgQH: an efficiency above 100 % (review of
+    // b26d626, item 13)
+    if (running && P1 && m00 > 0 && s0 > 0) {
+      const Hs = Hof(m00 / rho, s0), shaft = s0 * s0 * s0 * H.evalCurve(P1, m00 / rho / (N * s0)), hyd = g * m00 / N * Hs;
+      if (Hs > 0 && shaft < hyd * (1 - 1e-6)) net.warn('warning', 'surge.warn.powerBelowHydraulic', { id: j.id, shaft: (shaft / 1000).toFixed(3), hyd: (hyd / 1000).toFixed(3) }, 'j:' + j.id);
+    }
     // the gain and the torque of the curves of the steady state, by the affinity laws
     const gainCurve = (m, s) => rho * g * Hof(m / rho, s);
     const torqueCurve = (m, s) => {
@@ -245,6 +267,10 @@
     let tripMode = false, startMode = false, speedMode = false; // the junction has a trip, a start or a table of speed in its data
     // turning: running in the steady state, started, or driven by a table of speed from rest
     const turning = () => running || b.st.started || (startable && speedMode);
+    // the speed shown and read by the conditions: none for a pump sizing a flow, which runs at no speed of its own (the
+    // steady state has none either; a condition on it was true at 0 % before: review of b26d626, item 14)
+    const sizing = j.state === 'on' && j.mode === 'fixedFlow';
+    const speedPct = () => (turning() ? b.st.s * 100 : sizing ? NaN : 0);
 
     // the four-quadrant data: the reference point and the scales of the table at the steady state
     function fourOf(jj) {
@@ -384,7 +410,7 @@
       stateName: () => (turning() ? b.st.check : undefined),
       values(o) {
         const st = b.st;
-        o[0] = st.P1; o[1] = st.P2; o[2] = st.m; o[3] = turning() ? st.s * 100 : 0; o[4] = (st.P2 - st.P1) / (rho * g); o[5] = st.T;
+        o[0] = st.P1; o[1] = st.P2; o[2] = st.m; o[3] = speedPct(); o[4] = (st.P2 - st.P1) / (rho * g); o[5] = st.T;
       },
       row() {
         const st = b.st;
@@ -392,7 +418,7 @@
         const Vi = vel(pin), Vo = vel(pout);
         return {
           junction: { P0in: st.P1, P0out: st.P2, Pin: st.P1 - rho * Vi * Vi / 2, Pout: st.P2 - rho * Vo * Vo / 2, m: st.m, Q: st.m / rho },
-          pump: { speed: turning() ? st.s * 100 : 0, Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g) },
+          pump: { speed: speedPct(), Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g) },
         };
       },
     };
