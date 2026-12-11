@@ -1370,5 +1370,47 @@ if (PumpIt) {
   ok('b26d626-29 an isothermal compressor takes the stagnation temperature of its suction pipe and the ratio of G-27 (1.86665 at Mach 0.6 before)', good29, rows29.join('; '));
 }
 
+console.log('\nOwn review of db9f723: an exit valve that takes gas in (G-47)');
+if (PumpIt) {
+  const M = PumpIt.model, q = M.q;
+  const air = { kind: 'gas', gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') };
+  const run = (m) => PumpIt.solver.run(M.effective(m, 'base'));
+  // a stagnation pressure P1 → 50 m of 100 mm (f 0.02) → an exit valve of K at 480 kPa(a), or an imposed stagnation
+  // pressure there (end 'pstag')
+  const line = (mode, P1, K, end = 'exit') => {
+    const m = M.newModel();
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: Object.assign({}, air) });
+    m.junctions.push(Object.assign(M.newJunction('pressure', 1, 0, 0), { P: q(P1, 'kPa(a)'), ptype: 'stagnation', pipeK: {} }),
+      end === 'exit' ? Object.assign(M.newJunction('exitvalve', 2, 0, 0), { Pout: q(480, 'kPa(a)'), lossModel: 'K', K, pipeK: {} })
+        : Object.assign(M.newJunction('pressure', 2, 0, 0), { P: q(480, 'kPa(a)'), ptype: 'stagnation', pipeK: {} }));
+    const p = M.newPipe(1, 1, 2); Object.assign(p, { length: q(50, 'm'), friction: { model: 'explicitF', f: 0.02 } }); p.geometry.d = q(100, 'mm'); m.pipes.push(p);
+    return m;
+  };
+  // (the K read back is that of the drop at the density and velocity of the end of the pipe, which a gas near Mach 0.3
+  // makes a few % larger than the K out; both models give the same)
+  const rowsIn = [], rowsOut = [], kOut = {};
+  let goodIn = true, goodOut = true;
+  for (const mode of ['isothermal', 'adiabatic']) {
+    const ref = run(line(mode, 420, 0, 'pstag')).pipes[1].m;
+    for (const K of [0, 0.5, 5]) {
+      const r = run(line(mode, 420, K)), v = r.valves[2];
+      const kOk = K ? Math.abs(v.K / K - 1) < 0.03 && v.Cv > 0 : v.K === 0 && Number.isNaN(v.Cv);
+      goodIn = goodIn && r.converged && v.m < 0 && kOk && (K ? v.m > ref : Math.abs(v.m / ref - 1) < 1e-9);
+      rowsIn.push(`${mode.slice(0, 3)} K ${K}: ${r.converged ? v.m.toFixed(6) : 'not converged'} kg/s, K ${v.K.toFixed(4)}`);
+    }
+    rowsIn.push(`${mode.slice(0, 3)} stagnation 480 kPa(a): ${ref.toFixed(6)}`);
+    for (const K of [0, 5]) {
+      const r = run(line(mode, 600, K)), v = r.valves[2];
+      goodOut = goodOut && r.converged && v.m > 0 && (K ? Math.abs(v.K / K - 1) < 0.1 : v.K === 0 && Number.isNaN(v.Cv));
+      if (K) kOut[mode] = v.K;
+      rowsOut.push(`${mode.slice(0, 3)} K ${K}: K ${v.K.toFixed(4)}, Cv ${v.Cv}`);
+    }
+  }
+  ok('G-47 an inflow through an exit valve converges in both models, from the gas at rest outside: K 0 is an imposed stagnation pressure, the K read back (an adiabatic K below 1 did not converge before)', goodIn, rowsIn.join('; '));
+  ok('G-47 an outflow: the K read back is the K of the valve, the same in both models, none for K 0 (the adiabatic model read 6.11 for 5 and 1.00 for 0 before)', goodOut && Math.abs(kOut.adiabatic / kOut.isothermal - 1) < 2e-3, rowsOut.join('; '));
+  const ch = run(line('isothermal', 20000, 0));
+  ok('G-47 an isothermal exit without a loss that chokes is shown choked, its node above the outside pressure (480 kPa(a) before)', ch.converged && ch.junctions[2].choked === true && ch.junctions[2].Pin > 600e3, `${ch.junctions[2].Pin} Pa(a)`);
+}
+
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

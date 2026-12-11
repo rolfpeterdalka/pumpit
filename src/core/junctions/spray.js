@@ -70,8 +70,8 @@
         const con = PumpIt.model.pipesAt(net.eff, j.id), P1 = con.length === 1 ? net.pp.get(con[0].id) : null;
         const lk = net.addLink({ kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, mode: 'loss', rel: 'nozzle', CdA: effectiveArea(j, net.si), Text: net.env.fluid.T, Afeed: P1 ? P1.A * P1.N : NaN });
         // holes as large as the pipe or larger, from a node of static pressure: no contraction, the end of the pipe is at
-        // the outside pressure (as an exit valve without a loss)
-        if (nd.pk === 'static' && lk.Afeed > 0 && lk.CdA >= lk.Afeed) { lk.mode = 'dP'; lk.value = 0; lk.con = (m, na, nb) => na.P - nb.P; lk.conScale = 'P'; }
+        // the outside pressure, the gas that comes in from rest outside (as an exit valve without a loss, G-47)
+        if (nd.pk === 'static' && lk.Afeed > 0 && lk.CdA >= lk.Afeed) JS.gasExitTie(lk, net, lk.Afeed);
         if (j.closed) { lk.mode = 'closed'; lk.fixedClosed = true; }
         return nd;
       },

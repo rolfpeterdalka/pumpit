@@ -98,6 +98,16 @@
   // Cv equivalent to a K at the flow area A (the inverse of gasValveK)
   const gasEquivalentCv = (K, A) => (K > 0 ? Math.sqrt(2 * A * A * U.PSI / (999.0 * GAL_MIN * GAL_MIN * K)) : NaN);
 
+  // the link of a discharge without a loss (an exit valve of K 0, holes as large as their pipe): its flow an unknown, the
+  // pressure of its node the one the flow needs through the area A (exitNeed, decision G-47). The isothermal model tied
+  // the static pressure of the node to the outside one both ways, which gave the gas that comes in the velocity of the
+  // pipe outside; the adiabatic model, whose node is a stagnation one, found no flow in for an exit valve below K 1
+  function gasExitTie(lk, net, A) {
+    const Fw = PumpIt.gas.flow, cx = net.cx;
+    lk.need = (m, na, nb) => Fw.exitNeed(cx, m, A, nb.P, na.T0, nb.T0, na.pk);
+    Object.assign(lk, { mode: 'dP', value: 0, conScale: 'P', con: (m, na, nb) => na.P - lk.need(m, na, nb).P });
+  }
+
   // flow and pressures through the discharge link of a single-node junction in the compressible mode
   function gasDischargeResults(j, jr, rc) {
     const el = rc.links.find((l) => l.kind === 'ext' && l.jid === j.id);
@@ -108,7 +118,7 @@
     jr.Q = jr.rho > 0 ? jr.m / jr.rho : NaN;
     jr.QN = jr.m / rc.env.rhoN;
     const s = el.idx >= 0 ? rc.res.st[el.idx] : null;
-    jr.choked = !!(s && s.choked);
+    jr.choked = !!(s && s.choked) || !!(el.need && el.idx >= 0 && el.need(jr.m, rc.nodeOf(el.a), rc.nodeOf(el.b)).choked);
     if (jr.choked && !rc.nd.isolated) rc.warn('warning', PumpIt.i18n.t('core.gas.chokedJunction', { id: j.id, m: PumpIt.solver.util.fmtSI(Math.abs(jr.m)) }), 'j:' + j.id);
   }
 
@@ -198,6 +208,6 @@
   PumpIt.junctionTypes.shared = {
     LOSS_FIELDS, keepsOnRetype, valveTime, gasTemperature, K_SPACE, CHARS, cvAtOpening, openingOfCv, openingCv, shutByOpening, checkCharacteristic,
     valveLoss, checkValveLoss, equivalentCv, flowCv, inlineValveResult, dischargeResults, pipeEndK,
-    gasValveK, gasEquivalentCv, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
+    gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

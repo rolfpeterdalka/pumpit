@@ -246,6 +246,22 @@
   }
   // the pressure the outlet gives to a node of kind pk
   const outEq = (cx, s, pk) => (pk === 'static' ? s.P2 : p0Of(cx, s.P2, s.M2));
+  // an exit without a loss between a node of kind pk and an outside pressure Pout (decision G-47): the pressure the node
+  // needs for the flow m through the area A, positive out. Out, the jet leaves at the outside static pressure, with the
+  // stagnation temperature T0 of the node; at the sonic flux of that pressure it chokes, and a larger flow leaves sonic at
+  // a static pressure above the outside one, in proportion to the flow. In, the gas comes from rest outside: the outside
+  // pressure is its stagnation pressure, Tout its temperature (NaN beyond the sonic flux). → { P, choked }
+  function exitNeed(cx, m, A, Pout, T0, Tout, pk) {
+    const G = abs(m) / A;
+    if (m >= 0) {
+      const s = inlet(cx, { P: Pout, pk: 'static', T0 }, G);
+      if (s) return { P: outEq(cx, { P2: s.P1, M2: s.M1 }, pk), choked: false };
+      const Ms = cx.Mlim, Ts = cx.iso ? cx.T : T0 / fac(cx, Ms), Gs = Ms * Pout * sqrt(cx.k / (cx.ZR * Ts));
+      return { P: outEq(cx, { P2: Pout * G / Gs, M2: Ms }, pk), choked: true };
+    }
+    const s = inlet(cx, { P: Pout, pk: 'stagnation', T0: Tout }, G);
+    return s ? { P: outEq(cx, { P2: s.P1, M2: s.M1 }, pk), choked: false } : { P: NaN, choked: true };
+  }
   // the pressure at rest a height dz above a node: the column of the thermal model the march integrates, isothermal
   // P·exp(−g·dz/(ZR·T)), adiabatic the isentropic column P·(1 − g·dz/(cp·T0))^(cp/ZR) (cp·T + g·z constant at rest).
   // The adiabatic mode took the isothermal column, so the direction of a pipe near rest could follow the drawing and
@@ -307,7 +323,9 @@
     const restB = restPressure(cx, na, d.dz);
     const dir = nb.P < restB ? 1 : (na.P < restPressure(cx, nb, -d.dz) ? -1 : 0);
     if (!dir) return zeroFlow(cx, d, na, nb, cache, wantDer);
-    const up = dir > 0 ? na : nb, dn = dir > 0 ? nb : na;
+    // an outside pressure that a flow enters from (d.restIn: an exit valve) holds its gas at rest, its pressure the
+    // stagnation one (G-47)
+    const up = dir > 0 ? na : d.restIn ? Object.assign({}, nb, { pk: 'stagnation' }) : nb, dn = dir > 0 ? nb : na;
     const A = d.A[dir > 0 ? 0 : 1] * d.N;
     // very small drive: linear through zero (a finite slope where the relation has a square root)
     const drive = (dir > 0 ? restB : restPressure(cx, nb, -d.dz)) - dn.P;
@@ -414,6 +432,6 @@
   }
 
   Object.assign(PumpIt.gas, {
-    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
+    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, exitNeed, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

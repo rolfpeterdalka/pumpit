@@ -57,7 +57,9 @@
     time: JS.valveTime,
 
     // compressible mode: a K element (K, or the K of Cv or Kv at the area of the pipe) from the end of the pipe to the
-    // outside pressure, where the static pressure of the jet is the residual one; it chokes like a K element
+    // outside pressure, where the static pressure of the jet is the residual one; it chokes like a K element. A flow that
+    // comes in takes the gas at rest outside, the residual pressure its stagnation pressure, as a nozzle and a liquid do
+    // (decision G-47)
     gas: {
       node(j, net, z) {
         const nd = net.addNode({ z, jid: j.id });
@@ -68,10 +70,12 @@
         const A = P.A * P.N, K = JS.shutByOpening(j) ? 0 : JS.gasValveK(j, j.K, A);
         const lk = {
           kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, mode: 'loss', rel: 'duct', P,
-          d: { L: 0, N: 1, A: [A, A], D: [P.Dh, P.Dh], K: [K, K], lam: [net.lamOf(P), net.lamOf(P)], fm: 'none', eD: 0, fx: 0, dz: 0, reLam: net.env.reLam, reTurb: net.env.reTurb },
+          d: { L: 0, N: 1, A: [A, A], D: [P.Dh, P.Dh], K: [K, K], lam: [net.lamOf(P), net.lamOf(P)], fm: 'none', eD: 0, fx: 0, dz: 0, reLam: net.env.reLam, reTurb: net.env.reTurb, restIn: true },
         };
-        // without a loss between two pressures of one kind, the end of the pipe is at the outside pressure
-        if (!(K > 0) && nd.pk === ext.pk) { lk.mode = 'dP'; lk.value = 0; lk.con = (m, na, nb) => na.P - nb.P; lk.conScale = 'P'; }
+        // without a loss: the pressure the node needs for its flow, the jet out at the outside pressure, the gas in from rest
+        // outside. A K element without a loss has no flow of its own for the pressures of its ends (in the adiabatic model
+        // an inflow from a stagnation pressure into a stagnation node), so its flow is an unknown
+        if (!(K > 0)) JS.gasExitTie(lk, net, A);
         if (j.closed || JS.shutByOpening(j)) { lk.mode = 'closed'; lk.fixedClosed = true; }
         net.addLink(lk);
         return nd;
@@ -79,14 +83,21 @@
       // K and Cv: the drop referred to the density and the velocity of the end of the pipe at the valve (its "out" end when
       // the pipe is drawn towards the valve, its "in" end when drawn from it), so the drawing does not change them
       // (G-40); an inflow, which warns, takes the same end, and its K and Cv are those of the loss along the flow, as
-      // for a liquid (review of e6b8f15, item 22)
+      // for a liquid (review of e6b8f15, item 22). The loss out is the drop of static pressure from the end of the pipe to
+      // the jet, as a valve between two pipes; in, the drop of stagnation pressure from the gas at rest outside to the end
+      // of the pipe (G-47). The loss out took the pressure of the node, a stagnation one in the adiabatic model, so the
+      // exit head of the jet counted as a loss: a K of 5 read 6.11 and an exit without a loss 1.00
       results(j, jr, rc) {
         JS.gasDischargeResults(j, jr, rc);
         if (rc.nd.isolated) return;
         const pc = rc.con[0], pr = pc && rc.pipeOf(pc.id);
         const vr = { type: j.type, m: jr.m, Q: jr.Q, QN: jr.QN, dP: jr.dP, Pin: jr.Pin, P0in: jr.P0in, Pout: jr.Pext, state: t('junctions.states.discharging'), choked: jr.choked };
         const atOut = pc && pc.down === j.id, rhoE = pr ? (atOut ? pr.rhoOut : pr.rhoIn) : NaN, VE = pr ? (atOut ? pr.Vout : pr.Vin) : NaN;
-        vr.K = VE && rhoE > 0 ? (jr.m < 0 ? -jr.dP : jr.dP) / (rhoE * VE * VE / 2) : NaN;
+        const PE = pr ? (atOut ? pr.Pout : pr.Pin) : NaN, P0E = pr ? (atOut ? pr.P0out : pr.P0in) : NaN;
+        // (an exit without a loss within the rounding of the pressures: none, so no Cv)
+        let loss = jr.m < 0 ? jr.Pext - P0E : PE - jr.Pext;
+        if (Math.abs(loss) <= 1e-9 * jr.Pext) loss = 0;
+        vr.K = VE && rhoE > 0 ? loss / (rhoE * VE * VE / 2) : NaN;
         vr.Cv = pr ? JS.gasEquivalentCv(vr.K, pr.A * pr.N) : NaN;
         if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
         if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
