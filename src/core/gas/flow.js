@@ -248,6 +248,24 @@
   }
   // the pressure the outlet gives to a node of kind pk
   const outEq = (cx, s, pk) => (pk === 'static' ? s.P2 : p0Of(cx, s.P2, s.M2));
+  // The K of a K element (a duct d of no length) that carries the mass flux G > 0 from `up` to the pressure Pd of a node
+  // of kind pkd, in the relation of the element itself (its laminar correction included, as the K of a liquid): the K a
+  // valve of that K would need for the same flow (decision G-49). The drop referred to the density and the velocity at
+  // the inlet, as for a liquid, reads more than that K as the gas expands: a valve of K 612 at 14 % of drop read 658, of
+  // K 3000 at 85 % read 5207, so a controlling valve gave a Cv the network did not pass. NaN when the element does not
+  // lose pressure there (a control valve that adds it) or chokes.
+  function elementK(cx, d, dir, up, G, Pd, pkd) {
+    if (!(G > 0)) return NaN;
+    const at = (K) => {
+      const s = ductOut(cx, Object.assign({}, d, { K: [K, K], lam: [null, null] }), dir, up, G);
+      return s.ok ? outEq(cx, s, pkd) - Pd : -Infinity;
+    };
+    if (!(at(0) > 0)) return NaN;
+    let lo = 0, hi = max(1, d.K[dir > 0 ? 0 : 1] || 0);
+    for (let n = 0; n < 200 && at(hi) > 0; n++) { lo = hi; hi *= 2; }
+    for (let n = 0; n < 200 && hi - lo > 1e-13 * hi; n++) { const mid = (lo + hi) / 2; if (at(mid) > 0) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
   // an exit without a loss between a node of kind pk and an outside pressure Pout (decision G-47): the pressure the node
   // needs for the flow m through the area A, positive out. Out, the jet leaves at the outside static pressure, with the
   // stagnation temperature T0 of the node; at the sonic flux of that pressure it chokes, and a larger flow leaves sonic at
@@ -434,6 +452,6 @@
   }
 
   Object.assign(PumpIt.gas, {
-    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, exitNeed, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
+    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, elementK, exitNeed, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

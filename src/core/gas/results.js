@@ -201,6 +201,13 @@
         isolated: jn.in.isolated && jn.out.isolated, rho: rhoIn,
         choked: !!(el && el.idx >= 0 && el.mode === 'loss' && res.st[el.idx] && res.st[el.idx].choked),
       };
+      // a K element (a valve, a control valve, a fitting): the K of its own relation for the flow and the two pressures,
+      // the K a valve would need for them (G-49); the drop over the inlet dynamic pressure where it chokes or adds pressure
+      if (el && el.rel === 'duct' && el.d && !(el.d.L > 0) && m && !jr.choked && !(jn.in.isolated && jn.out.isolated)) {
+        const dir = m > 0 ? 1 : -1, up = nodeOf(dir > 0 ? el.a : el.b), dn = nodeOf(dir > 0 ? el.b : el.a);
+        const Ke = Fw.elementK(cx, el.d, dir, up, Math.abs(m) / (el.d.A[dir > 0 ? 0 : 1] * (el.d.N || 1)), dn.P, dn.pk);
+        if (Number.isFinite(Ke)) jr.K = Ke;
+      }
       // a generic component and a flow control valve read their volume flow at the node the gas comes from, at rest
       // (stagnation in the adiabatic model), as their curve and set flow are solved; the volume flow and the density of
       // the row, and so the converter of the field, take the same state, so that a curve through the published point

@@ -830,8 +830,8 @@ console.log('\nReview of 319654f, bugs 5 and 6: results of a gas that depend on 
     return { e, s, r: s.ok && s.valves[9], text: s.ok ? 'solved' : s.errors.join('; ') };
   };
   const fwd = valve(false), rev = valve(true);
-  ok('319654f-5 gas Cv: the same valve and flow drawn against the flow give the same Cv (203.68, the area of the 100 mm pipe it comes from; 188.9 before the change of area of G-45)',
-    fwd.r && rev.r && rev.r.m < 0 && Math.abs(fwd.r.Cv - 203.6772) < 1e-3 && Math.abs(rev.r.Cv - fwd.r.Cv) < 1e-5, `${fwd.r && fwd.r.Cv} ${rev.r && rev.r.Cv}`);
+  ok('319654f-5 gas Cv: the same valve and flow drawn against the flow give the same Cv (206.84, the K of 5 at the area of the 100 mm pipe it comes from, G-49; 203.68 over the inlet dynamic pressure before, 188.9 before the change of area of G-45)',
+    fwd.r && rev.r && rev.r.m < 0 && Math.abs(fwd.r.Cv - 206.8401) < 1e-3 && Math.abs(rev.r.Cv - fwd.r.Cv) < 1e-5, `${fwd.r && fwd.r.Cv} ${rev.r && rev.r.Cv}`);
   const runs = [fwd, rev].map((o) => PumpIt.time.run(o.e));
   ok('319654f-5 gas Cv: an event on the Cv (≥ 300) fires in neither drawing', runs.every((x) => x.ok && !x.events.some((ev) => ev.key === 'core.time.log.table.started')), JSON.stringify(runs.map((x) => x.events.map((ev) => ev.key))));
   // bug 6: the extremes of the flows and velocities of a gas pipe take both ends and tell the end
@@ -904,8 +904,8 @@ if (PumpIt) {
   };
   const steady = (m) => PumpIt.solver.run(M.effective(m, 'base'));
   const [a, b] = [false, true].map((flip) => steady(exitAt(flip, 140))).map((s) => s.ok && s.valves[3]);
-  ok('a952425-2 gas exit valve: the same K and Cv (129.774) whichever way its pipe is drawn (145.25 drawn from the valve before)',
-    !!a && !!b && Math.abs(a.Cv - 129.7741) < 1e-3 && Math.abs(b.Cv - a.Cv) < 1e-9 * a.Cv && Math.abs(b.K - a.K) < 1e-9 * a.K && Math.abs(b.m - a.m) < 1e-12, `${a && a.Cv} ${b && b.Cv}`);
+  ok('a952425-2 gas exit valve: the same K and Cv (132.378, its K of 5, G-49; 129.774 over the dynamic pressure of the end before) whichever way its pipe is drawn (145.25 drawn from the valve before)',
+    !!a && !!b && Math.abs(a.Cv - 132.3777) < 1e-3 && Math.abs(b.Cv - a.Cv) < 1e-9 * a.Cv && Math.abs(b.K - a.K) < 1e-9 * a.K && Math.abs(b.m - a.m) < 1e-12, `${a && a.Cv} ${b && b.Cv}`);
   const runs = (limit) => [false, true].map((flip) => PumpIt.time.run(M.effective(exitAt(flip, limit), 'base')));
   const series = (r) => (r.ok ? [...r.series.valves[3].m] : []);
   const started = (r) => (r.ok ? r.events.filter((e) => e.key === 'core.time.log.table.started').length : -1);
@@ -1437,6 +1437,46 @@ if (PumpIt) {
   for (let i = 0; i < 20000; i++) { const dV = -0.5 / 20000, Pn = Mg * Z * R * T / V; T += -Pn * dV / (Mg * cv); V += dV; }
   const P2 = Mg * Z * R * T / V;
   ok('G-48 cv = Z·R/(k−1) keeps P·V^k for a closed gas compressed without heat', Math.abs(P2 * V ** k / (P1 * V1 ** k) - 1) < 1e-3, `${(P2 * V ** k / (P1 * V1 ** k)).toFixed(6)}`);
+}
+
+console.log('\nOwn review of 2e69b4d: the K of a K element in its own relation (G-49)');
+if (PumpIt) {
+  const M = PumpIt.model;
+  const plant = (mode) => { const e = M.effective(PumpIt.examples.get('airPlant').build(), 'base'); e.system.gasMode = mode; return e; };
+  const asValve = (e, extra) => Object.assign(e.junctions.find((j) => j.id === 3), PumpIt.junctionTypes.get('valve').defaults(), { type: 'valve' }, extra);
+  // a valve of a given K in place of the reducing valve of the air plant reads back its K at any drop, in both models (658
+  // for 612 and 5207 for 3000 before, the drop over the inlet dynamic pressure)
+  const rows = [];
+  let good = true;
+  for (const mode of ['isothermal', 'adiabatic']) {
+    for (const K of [0.5, 612, mode === 'isothermal' ? 3000 : 1000]) {
+      const e = plant(mode);
+      asValve(e, { lossModel: 'K', K });
+      const r = PumpIt.solver.run(e), v = r.ok && r.valves[3];
+      good = good && !!v && r.converged && Math.abs(v.K / K - 1) < 1e-8;
+      rows.push(`${mode} K ${K}: ${v && v.K.toFixed(4)} at ${v && (100 * v.dP / v.P0in).toFixed(1)} %`);
+    }
+  }
+  ok('G-49 a gas valve reads back its own K at any drop', good, rows.join('; '));
+  // the Cv of the controlling reducing valve, given to a plain valve, gives the same network (1.1 % less flow before)
+  const rows2 = [];
+  let good2 = true;
+  for (const mode of ['isothermal', 'adiabatic']) {
+    const e0 = plant(mode), r0 = PumpIt.solver.run(e0), Cv = r0.ok ? r0.valves[3].Cv : NaN;
+    const e1 = M.clone(e0);
+    asValve(e1, { lossModel: 'Cv', Cv });
+    const r1 = PumpIt.solver.run(e1);
+    let worst = r0.ok && r1.ok ? 0 : Infinity;
+    if (r0.ok && r1.ok) {
+      for (const k in r0.pipes) for (const f of ['m', 'Pin', 'Pout']) {
+        const a = r0.pipes[k][f], b = r1.pipes[k][f];
+        worst = Math.max(worst, Math.abs(a - b) / Math.max(f === 'm' ? 1e-3 : 1e3, Math.abs(a)));
+      }
+    }
+    good2 = good2 && worst < 1e-8;
+    rows2.push(`${mode}: Cv ${Cv.toFixed(4)}, worst ${worst.toExponential(2)}`);
+  }
+  ok('G-49 a valve of the Cv of a controlling reducing valve gives the same network', good2, rows2.join('; '));
 }
 
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');

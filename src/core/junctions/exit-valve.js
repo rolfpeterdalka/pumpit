@@ -98,6 +98,13 @@
         let loss = jr.m < 0 ? jr.Pext - P0E : PE - jr.Pext;
         if (Math.abs(loss) <= 1e-9 * jr.Pext) loss = 0;
         vr.K = VE && rhoE > 0 ? loss / (rhoE * VE * VE / 2) : NaN;
+        // with a loss, the K of the relation of the valve itself for the flow, as a valve between two pipes (G-49)
+        const el = rc.links.find((l) => l.kind === 'ext' && l.jid === j.id);
+        if (el && el.d && loss > 0 && !jr.choked && jr.m) {
+          const out = jr.m > 0, a = rc.nodeOf(el.a), b = rc.nodeOf(el.b);
+          const Ke = PumpIt.gas.flow.elementK(rc.cx, el.d, out ? 1 : -1, out ? a : Object.assign({}, b, { pk: 'stagnation' }), Math.abs(jr.m) / el.d.A[0], out ? b.P : a.P, out ? b.pk : a.pk);
+          if (Number.isFinite(Ke)) vr.K = Ke;
+        }
         vr.Cv = pr ? JS.gasEquivalentCv(vr.K, pr.A * pr.N) : NaN;
         if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
         if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
