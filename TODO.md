@@ -50,3 +50,7 @@
 - [ ] Water hammer, air valve: no warning when the steady pressure of its node is already below its opening pressure, so it lets air in as the run starts with no event behind it. The relief valve warns in the same case (`surge.warn.reliefSteady`); give the air valve the same warning.
 - [ ] Water hammer, a node with one pipe and a vapour cavity: the junction side is taken at Pc − hz, without the loss of the end of the pipe (its pipeK), while the liquid step and the gas cavities take it (`nodeBoundary` in `src/core/surge/boundaries.js`). With a K at that end, a nozzle or an exit valve discharges a little too much while the cavity lasts.
 - [ ] Water hammer, pump inspector: with more than one pump in parallel, say that the moment of inertia, the shaft power and the torque of the motor are those of one pump, as the calculation takes them.
+
+## Calculation (from the own review of fd8e6ab)
+
+- [ ] Water viscosity at low temperatures: the Vogel equation (`waterViscosity` in `src/core/fluids/water.js`) is 3.2 % below the IAPWS 2008 value at 0 °C (1.7339 against 1.7914 mPa·s), 1.9 % at 5 °C and 1.0 % at 10 °C; from 15 to 100 °C it stays within 0.5 %. It moves the friction factor little in turbulent flow but the laminar losses in proportion. Consider the IAPWS 2008 formulation for liquid water at atmospheric pressure, or a fit that holds near 0 °C.
