@@ -15,8 +15,11 @@
     validate: (j, miss) => JS.checkValveLoss(j, miss),
 
     buildElement(j, lk, net) {
-      lk.phi = JS.valveLoss(j, net.kElem(j.K, j.K), net.rho);
-      if (j.closed || JS.shutByOpening(j)) { lk.mode = 'closed'; lk.fixedClosed = true; }
+      // a K element of the K of its loss model, referred to the pipe the flow comes from (a valve shut by its opening, which
+      // has no Cv, is built with no loss and closed)
+      const shut = JS.shutByOpening(j);
+      lk.phi = net.kElem(shut ? 0 : JS.valveK(j, j.K, net.Ain), shut ? 0 : JS.valveK(j, j.K, net.Aout));
+      if (j.closed || shut) { lk.mode = 'closed'; lk.fixedClosed = true; }
     },
 
     elementResults(j, jr, rc) {

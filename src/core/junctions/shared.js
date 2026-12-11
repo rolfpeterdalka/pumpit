@@ -85,9 +85,11 @@
     if (el) { jr.m = rc.mOf(el); jr.Q = jr.m / rc.env.rho; jr.dP = rc.P0 - rc.Pn(el.b); jr.Pext = rc.Pn(el.b); }
   }
 
-  // ---------- compressible mode
   // K of a valve referred to the flow area A [m²]: the K given, or the K that the liquid relations of Cv (water at
-  // 60 °F, 999 kg/m³) and Kv (1000 kg/m³) give at that area — the same loss as in the incompressible mode, flow-free
+  // 60 °F, 999 kg/m³) and Kv (1000 kg/m³) give at that area, flow-free. Both modes build a valve of any loss model as a K
+  // element of this K, so a Cv, a Kv or an opening takes the laminar correction of the K values as a K does (the
+  // incompressible mode took the Cv relation as it is: with 300 cP, a valve of K 3 and the same valve by its Cv gave flows
+  // 24 % apart; own review of 350da79)
   //   Cv: ΔP = (ρ/999)·(Q/Cv)²·psi with Q in gpm → K = 2·A²·psi/(999·gpm²·Cv²)
   //   Kv: ΔP = (ρ/1000)·(Q/Kv)²·bar with Q in m³/h → K = 200·(3600·A/Kv)²
   function gasValveK(j, K, A) {
@@ -208,6 +210,6 @@
   PumpIt.junctionTypes.shared = {
     LOSS_FIELDS, keepsOnRetype, valveTime, gasTemperature, K_SPACE, CHARS, cvAtOpening, openingOfCv, openingCv, shutByOpening, checkCharacteristic,
     valveLoss, checkValveLoss, equivalentCv, flowCv, inlineValveResult, dischargeResults, pipeEndK,
-    gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
+    gasValveK, valveK: gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

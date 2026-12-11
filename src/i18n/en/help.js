@@ -1018,7 +1018,7 @@ Choosing a catalogue also sets the roughness of its material, which can still be
 [[eq:craneFT]]
 <ul>
 <li><b>Losses at the ends</b> (per-pipe loss table): the K leaving the junction or arriving at it, each with the velocity of its own pipe and only in the matching direction.</li>
-<li><b>Two-port components</b>: the K refers to the upstream pipe, according to the flow direction.</li>
+<li><b>Two-port components</b>: the K refers to the upstream pipe, according to the flow direction. A valve given by Cv, Kv or an opening becomes the K of the same loss at the area of that pipe, and takes the laminar correction below as a K does.</li>
 </ul>
 <h4>Laminar correction of the K values</h4>
 <p>Catalogue K values hold for turbulent flow. Below Re<sub>turb</sub>, the correction ([[t:inspector.system.craneFt]] by default) raises the K in proportion to the laminar friction factor:</p>

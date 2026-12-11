@@ -1302,5 +1302,34 @@ console.log('\nTODO: a roughness as large as the pipe');
   check('hydraulic diameter of a pipe, its reduction applied', rel(M.hydraulicDiameter(Object.assign(M.clone(e0.pipes[0]), { geometry: Object.assign({}, e0.pipes[0].geometry, { kind: 'circular', d: q(100, 'mm') }), idReduction: 10 })), 0.09) < 1e-12);
 }
 
+
+console.log('\nOwn review of 350da79: a valve by Cv, Kv or opening takes the laminar correction of a K');
+{
+  // a valve of K 3 halfway along pipe 2 of the looped example with an oil of 300 cP, and the same valve by its Cv, its Kv
+  // and an opening: one network (24 % apart before, the Cv relation taken without the correction)
+  const GAL_MIN = 3.785411784e-3 / 60, oil = { kind: 'user', name: 'oil', rho: q(900, 'kg/m³'), mu: q(300, 'cP') };
+  const build = (extra) => {
+    const m = PumpIt.examples.get('loop').build();
+    m.system.fluid = oil;
+    const p = m.pipes.find((x) => x.id === 2), p2 = M.clone(p), L = U.toSI(p.length.value, p.length.unit, 'length');
+    const id = Math.max(...m.junctions.map((j) => j.id)) + 1, pid = Math.max(...m.pipes.map((x) => x.id)) + 1;
+    const zs = [p.up, p.down].map((k) => { const j = m.junctions.find((x) => x.id === k); return U.toSI(j.elevation.value, j.elevation.unit, 'length'); });
+    m.junctions.push(Object.assign(M.newJunction('valve', id, 0, 0), { elevation: q((zs[0] + zs[1]) / 2, 'm') }, extra));
+    Object.assign(p2, { id: pid, up: id, down: p.down, length: q(L / 2, 'm') });
+    Object.assign(p, { down: id, length: q(L / 2, 'm') });
+    m.pipes.push(p2);
+    return S.run(M.effective(m, 'base'));
+  };
+  const A = Math.PI / 4 * M.hydraulicDiameter(M.effective(PumpIt.examples.get('loop').build(), 'base').pipes.find((x) => x.id === 2)) ** 2;
+  const Cv = A / GAL_MIN * Math.sqrt(2 * U.PSI / (999 * 3)), Kv = 3600 * A * Math.sqrt(2e5 / (1000 * 3));
+  const ref = build({ lossModel: 'K', K: 3 });
+  const rows = [['Cv', { lossModel: 'Cv', Cv }], ['Kv', { lossModel: 'Kv', Kv }], ['opening', { lossModel: 'opening', char: 'linear', CvMax: 2 * Cv, open: 50 }]].map(([n, x]) => {
+    const r = build(x);
+    let w = r.ok ? 0 : Infinity;
+    if (r.ok) for (const k in ref.pipes) w = Math.max(w, rel(r.pipes[k].m, ref.pipes[k].m));
+    return [n, w];
+  });
+  check('a valve by Cv, Kv or opening gives the network of its K in laminar flow (24 % apart before)', ref.ok && rows.every(([, w]) => w < 1e-9), rows.map(([n, w]) => `${n} ${w.toExponential(2)}`).join('; '));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

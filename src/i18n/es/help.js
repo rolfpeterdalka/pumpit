@@ -1018,7 +1018,7 @@ Al elegir un catálogo, la rugosidad pasa a ser la del material, y todavía se p
 [[eq:craneFT]]
 <ul>
 <li><b>Pérdidas en los extremos</b> (tabla de pérdidas por tubería): el K de salida de la unión o de llegada a ella, cada uno con la velocidad de su propia tubería y solo en el sentido correspondiente.</li>
-<li><b>Componentes de dos puertos</b>: el K se refiere a la tubería aguas arriba, según el sentido del flujo.</li>
+<li><b>Componentes de dos puertos</b>: el K se refiere a la tubería aguas arriba, según el sentido del flujo. Una válvula dada por Cv, Kv o apertura se vuelve el K de la misma pérdida en el área de esa tubería y recibe la corrección laminar de abajo, como un K.</li>
 </ul>
 <h4>Corrección laminar de los K</h4>
 <p>Los K de catálogo valen para flujo turbulento. Por debajo de Re<sub>turb</sub>, la corrección ([[t:inspector.system.craneFt]] por defecto) aumenta el K en proporción al factor de fricción laminar:</p>

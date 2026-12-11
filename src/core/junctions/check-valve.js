@@ -38,7 +38,7 @@
     },
 
     buildElement(j, lk, net) {
-      lk.phiOpen = JS.valveLoss(j, net.kElem(j.K, j.K), net.rho);
+      lk.phiOpen = net.kElem(JS.valveK(j, j.K, net.Ain), JS.valveK(j, j.K, net.Aout));
       lk.phi = lk.phiOpen;
       if (j.closed) { lk.mode = 'closed'; lk.fixedClosed = true; return; }
       lk.Ain = net.Pin.A * net.Pin.N;

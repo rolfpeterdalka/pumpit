@@ -28,7 +28,8 @@
       if (!P) { net.errors.push(t('junctions.exitvalve.error.noPipe', { id: j.id })); return nd; }
       const lk = net.addLink({
         kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, G: 0, mode: 'loss', P,
-        phi: JS.valveLoss(j, (m) => net.kTerm(j.K, P, m / (rho * P.A * P.N)), rho),
+        // a K element of the K of its loss model at the area of the pipe (none when shut by its opening, then closed)
+        phi: ((K) => (m) => net.kTerm(K, P, m / (rho * P.A * P.N)))(JS.shutByOpening(j) ? 0 : JS.valveK(j, j.K, P.A * P.N)),
         mref: rho * P.A * P.N * 0.01,
         m0: rho * P.A * P.N * 1,
       });

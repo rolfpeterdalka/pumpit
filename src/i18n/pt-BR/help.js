@@ -1018,7 +1018,7 @@ Ao escolher um catálogo, a rugosidade passa a ser a do material, e ainda pode s
 [[eq:craneFT]]
 <ul>
 <li><b>Perdas nas pontas</b> (tabela de perdas por tubo): o K de saída da junção ou de chegada a ela, cada um com a velocidade do próprio tubo e só no sentido correspondente.</li>
-<li><b>Componentes de duas portas</b>: o K se refere ao tubo de montante, conforme o sentido do escoamento.</li>
+<li><b>Componentes de duas portas</b>: o K se refere ao tubo de montante, conforme o sentido do escoamento. Uma válvula dada por Cv, Kv ou abertura vira o K da mesma perda na área desse tubo e recebe a correção laminar abaixo, como um K.</li>
 </ul>
 <h4>Correção laminar dos K</h4>
 <p>Os K de catálogo valem para escoamento turbulento. Abaixo de Re<sub>turb</sub>, a correção (por padrão, [[t:inspector.system.craneFt]]) aumenta o K na proporção do fator de atrito laminar:</p>
