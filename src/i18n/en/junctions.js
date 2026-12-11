@@ -139,6 +139,8 @@ PumpIt.i18n.add('en', {
         beyondCurve: 'Pump J{id} operating beyond the end of the given curve.',
         npshrRange: 'Pump J{id}: the fitted NPSH required curve gives {required} m at {flow} m³/h, below zero. The points typed are zero or more: review the fit (linear interpolation follows the points). The NPSH available is not compared with it.',
         npshrFit: 'Pump J{id}: the NPSH required curve cannot be fitted ({message}). The NPSH available is not compared with it.',
+        effFit: 'Pump J{id}: the efficiency curve cannot be fitted ({message}). The efficiency and the shaft power are unknown.',
+        effFitGas: 'Compressor J{id}: the efficiency curve cannot be fitted ({message}). The discharge temperature and the power take the polytropic efficiency of {eta} %.',
         npsh: 'Pump J{id}: NPSH available ({available} m) lower than required ({required} m).',
       },
       form: {

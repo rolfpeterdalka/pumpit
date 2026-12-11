@@ -1412,5 +1412,32 @@ if (PumpIt) {
   ok('G-47 an isothermal exit without a loss that chokes is shown choked, its node above the outside pressure (480 kPa(a) before)', ch.converged && ch.junctions[2].choked === true && ch.junctions[2].Pin > 600e3, `${ch.junctions[2].Pin} Pa(a)`);
 }
 
+console.log('\nOwn review of fd8e6ab: the stagnation temperature with Z ≠ 1 (G-48)');
+if (PumpIt) {
+  const M = PumpIt.model, q = M.q;
+  // a level pipe of the adiabatic model, 5 bar(a) at rest into 3.2 bar(a) static, Mach 0.39 at the end: T₀ is kept for
+  // any Z (300.48 K out for Z 0.9 and 301.45 K for Z 0.7 before, the energy balance on k·R/(k−1))
+  const rows = [];
+  let good = true;
+  for (const Z of [1, 0.9, 0.7]) {
+    const m = M.newModel();
+    Object.assign(m.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: { kind: 'gas', gas: 'custom', name: 'G', MW: 28.9647, k: 1.4, Z, mu: q(1.8e-5, 'Pa·s'), T: q(300, 'K') } });
+    m.junctions = [Object.assign(M.newJunction('reservoir', 1, 0, 0), { surfP: q(5, 'bar(a)'), liquidElev: q(0, 'm'), elevation: q(0, 'm') }),
+      Object.assign(M.newJunction('pressure', 2, 0, 0), { P: q(3.2, 'bar(a)'), ptype: 'static', elevation: q(0, 'm') })];
+    m.pipes = [Object.assign(M.newPipe(1, 1, 2), { length: q(30, 'm') })];
+    const r = PumpIt.solver.run(M.effective(m, 'base')), p = r.pipes[1];
+    good = good && r.ok && r.converged && Math.abs(p.T0out - 300) < 1e-6 && p.Mout > 0.35;
+    rows.push(`Z ${Z}: T0 out ${p.T0out.toFixed(6)} K, Mach ${p.Mout.toFixed(3)}`);
+  }
+  ok('G-48 the stagnation temperature is kept along a level adiabatic pipe whatever Z', good, rows.join('; '));
+  // a vessel of the time simulation compressed isentropically keeps P·V^k with Z ≠ 1: cv = Z·R/(k−1)
+  const R = 8314.462618 / 28.9647, Z = 0.8, k = 1.3, cv = Z * R / (k - 1);
+  const V1 = 1, T1 = 300, P1 = 2e5, Mg = P1 * V1 / (Z * R * T1);
+  let V = V1, T = T1;
+  for (let i = 0; i < 20000; i++) { const dV = -0.5 / 20000, Pn = Mg * Z * R * T / V; T += -Pn * dV / (Mg * cv); V += dV; }
+  const P2 = Mg * Z * R * T / V;
+  ok('G-48 cv = Z·R/(k−1) keeps P·V^k for a closed gas compressed without heat', Math.abs(P2 * V ** k / (P1 * V1 ** k) - 1) < 1e-3, `${(P2 * V ** k / (P1 * V1 ** k)).toFixed(6)}`);
+}
+
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

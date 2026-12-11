@@ -119,7 +119,8 @@
     let eta = null, lo = NaN, hi = NaN;
     if (ef && Array.isArray(ef.x) && ef.x.length >= 2 && ef.x.length === ef.y.length && ef.x.every(Number.isFinite) && ef.y.every(Number.isFinite) && U.has('volFlow', ef.xUnit) && ef.y.filter((y) => y > 0).length >= 2) {
       const xs = ef.x.map((x) => U.toSI(x, ef.xUnit, 'volFlow'));
-      const c = H.makeCurve(xs, ef.y.map((y) => y / 100), ef.fit || '2');
+      let c;
+      try { c = H.makeCurve(xs, ef.y.map((y) => y / 100), ef.fit || '2'); } catch (e) { return null; } // a curve that cannot be fitted: no best point
       eta = (Q) => H.evalCurve(c, Q);
       lo = Math.min(...xs); hi = Math.max(...xs);
     } else {

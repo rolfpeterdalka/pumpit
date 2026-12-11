@@ -140,6 +140,8 @@ PumpIt.i18n.add('pt-BR', {
         beyondCurve: 'Bomba J{id} operando além do fim da curva informada.',
         npshrRange: 'Bomba J{id}: a curva de NPSH requerido ajustada dá {required} m em {flow} m³/h, abaixo de zero. Os pontos digitados são zero ou mais: revise o ajuste (a interpolação linear segue os pontos). O NPSH disponível não é comparado com ela.',
         npshrFit: 'Bomba J{id}: a curva de NPSH requerido não pode ser ajustada ({message}). O NPSH disponível não é comparado com ela.',
+        effFit: 'Bomba J{id}: a curva de eficiência não pode ser ajustada ({message}). A eficiência e a potência no eixo ficam desconhecidas.',
+        effFitGas: 'Compressor J{id}: a curva de eficiência não pode ser ajustada ({message}). A temperatura de descarga e a potência tomam a eficiência politrópica de {eta} %.',
         npsh: 'Bomba J{id}: NPSH disponível ({available} m) menor que o requerido ({required} m).',
       },
       form: {

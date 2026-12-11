@@ -112,6 +112,8 @@
       }
       s.appendChild(f.qty(key, 'inertia', sx('inertia'), 'inertia', { info: sx('inertiaHint') }));
       s.appendChild(f.qty(key, 'rpm', sx('rpm'), 'rotation'));
+      // N identical pumps: the inertia, the power and the torque typed are those of one of them, as the calculation takes them
+      if (j.nPumps > 1) s.appendChild(f.hint(F.esc(sx('perPump', { n: j.nPumps }))));
       if (start) {
         const c = j.motor && Array.isArray(j.motor.x) ? j.motor : { x: [], y: [], yUnit: 'N·m' };
         const { el } = PumpIt.ui.dom;

@@ -26,7 +26,10 @@ function solveOk(m, sid = 'base') {
 console.log('\nProperties and correlations');
 {
   check('water ρ at 20 °C (Kell) ≈ 998.21 kg/m³', rel(F.waterDensity(20), 998.21) < 2e-4, F.waterDensity(20).toFixed(3));
-  check('water μ at 20 °C (Vogel) ≈ 1.002 mPa·s', rel(F.waterViscosity(20), 1.0016e-3) < 5e-3, (F.waterViscosity(20) * 1e3).toFixed(4));
+  check('water μ at 20 °C (IAPWS 2008) ≈ 1.0016 mPa·s', rel(F.waterViscosity(20), 1.0016e-3) < 5e-4, (F.waterViscosity(20) * 1e3).toFixed(4));
+  // the verification values of the IAPWS 2008 release (table 4), and the low temperatures where Vogel was 3 % off
+  check('water μ by IAPWS 2008: its verification values', rel(F.viscosityIAPWS(298.15, 998), 889.7351e-6) < 1e-8 && rel(F.viscosityIAPWS(298.15, 1200), 1437.649467e-6) < 1e-8 && rel(F.viscosityIAPWS(373.15, 1000), 307.883622e-6) < 1e-8);
+  check('water μ at 0 °C ≈ 1.7914 mPa·s', rel(F.waterViscosity(0), 1.7914e-3) < 1e-3, (F.waterViscosity(0) * 1e3).toFixed(4));
   check('Psat at 100 °C (IF97) = 101.418 kPa', rel(F.waterVaporPressure(100), 101418) < 1e-4, F.waterVaporPressure(100).toFixed(1));
   check('Psat at 20 °C (IF97) ≈ 2.339 kPa', rel(F.waterVaporPressure(20), 2339.2) < 1e-3, F.waterVaporPressure(20).toFixed(1));
   // original form of Colebrook: direct check of the implicit equation
@@ -397,7 +400,7 @@ console.log('\nReview of aca2807, case 9: the Reynolds numbers of the transition
   const saved = PumpIt.examples.get('pump').build(); Object.assign(saved.system, { reLam: 300000, reTurb: 3000 });
   check('the same in a model saved and read again', !M.validate(M.effective(JSON.parse(JSON.stringify(saved)), 'base')).ok);
   const r = solveOk(PumpIt.examples.get('pump').build());
-  check('2300 and 4000: P1 turbulent, f = 0.0172403', v(2300, 4000).ok && /turbulent/i.test(r.pipes[1].regime) && Math.abs(r.pipes[1].f - 0.0172403) < 1e-7, r.pipes[1].f);
+  check('2300 and 4000: P1 turbulent, f = 0.0172402', v(2300, 4000).ok && /turbulent/i.test(r.pipes[1].regime) && Math.abs(r.pipes[1].f - 0.0172402) < 1e-7, r.pipes[1].f);
 }
 
 // Review of aca2807, case 10: the Cv of a valve drawn against the flow is that of the loss along the flow
@@ -1191,11 +1194,11 @@ console.log('\nReview of e6b8f15, items 19 and 22 and the closed discharge: a co
     return { r, v, cond, inflow: r.warnings.some((w) => w.text === PumpIt.i18n.t('junctions.exitvalve.warn.inflow', { id: ev.id })) };
   };
   const out = exit(-0.5), inn = exit(0.5);
-  check('22 out at −0.5 bar(g): 5.60109 L/s, 10.3235 kPa, K 15, Cv 72.5243, "Cv > 70" true, no inflow warning',
-    out.r.ok && Math.abs(out.v.Q * 1000 - 5.60109) < 1e-5 && Math.abs(out.v.dP / 1000 - 10.3235) < 1e-4 && Math.abs(out.v.K - 15) < 1e-9 && Math.abs(out.v.Cv - 72.5243) < 1e-4 && out.cond === true && !out.inflow,
+  check('22 out at −0.5 bar(g): 5.60110 L/s, 10.3235 kPa, K 15, Cv 72.5243, "Cv > 70" true, no inflow warning',
+    out.r.ok && Math.abs(out.v.Q * 1000 - 5.60110) < 1e-5 && Math.abs(out.v.dP / 1000 - 10.3235) < 1e-4 && Math.abs(out.v.K - 15) < 1e-9 && Math.abs(out.v.Cv - 72.5243) < 1e-4 && out.cond === true && !out.inflow,
     `${out.v.Q * 1000} ${out.v.K} ${out.v.Cv} ${out.cond}`);
   check('22 in at +0.5 bar(g): the flow and the drop keep their signs, the same K and Cv, "Cv > 70" true, with the inflow warning',
-    inn.r.ok && Math.abs(inn.v.Q * 1000 + 5.60109) < 1e-5 && Math.abs(inn.v.dP / 1000 + 10.3235) < 1e-4 && Math.abs(inn.v.K - 15) < 1e-9 && Math.abs(inn.v.Cv - out.v.Cv) < 1e-9 && inn.cond === true && inn.inflow,
+    inn.r.ok && Math.abs(inn.v.Q * 1000 + 5.60110) < 1e-5 && Math.abs(inn.v.dP / 1000 + 10.3235) < 1e-4 && Math.abs(inn.v.K - 15) < 1e-9 && Math.abs(inn.v.Cv - out.v.Cv) < 1e-9 && inn.cond === true && inn.inflow,
     `${inn.v.Q * 1000} ${inn.v.K} ${inn.v.Cv} ${inn.cond}`);
 
   // a closed discharge: the pump runs without flow, a residue of either sign; a real reverse flow still warns
@@ -1248,6 +1251,55 @@ console.log('\nScenarios that change a reservoir connection');
   // the inherited child follows the base afterwards
   M.setField(m, 'base', 'j:4', 'pipeK.3.depth', q(1, 'm'));
   check('… a child that inherits everything still follows the base (24 m)', zAt(M.getObj(M.effective(m, c2.id), 'j:4')) === 24);
+}
+
+console.log('\nTODO: an empty value is no zero');
+{
+  const U = PumpIt.units, M = PumpIt.model, q = M.q;
+  check('units: an empty value has no SI value (NaN), not 0 nor the standard atmosphere for a gauge pressure',
+    [null, undefined, ''].every((v) => Number.isNaN(U.toSI(v, 'm', 'length')) && Number.isNaN(U.toSI(v, 'bar(g)', 'pressure')) && Number.isNaN(U.toSI(v, '°C', 'temperature')) && Number.isNaN(U.fromSI(v, 'kPa(g)', 'pressure'))));
+  check('units: 0 stays 0', U.toSI(0, 'm', 'length') === 0 && U.toSI(0, 'bar(g)', 'pressure', { patm: 1e5 }) === 1e5);
+  // a water hammer run with an empty duration: refused by the checklist and by the run (a direct run looped before)
+  const m = PumpIt.examples.get('pump').build();
+  m.solution.surge = Object.assign(PumpIt.surge.inputs.newControl(), { on: true, duration: q(null, 's') });
+  const eff = M.effective(m, 'base'), r = PumpIt.surge.run(eff);
+  check('water hammer: an empty duration is refused by the checklist and by the run', PumpIt.surge.inputs.checkControl(eff).includes('control.duration') && !r.ok && r.errors.length === 1, (r.errors || []).join('; '));
+  m.solution.surge.duration = q(1, 's'); m.solution.surge.artificial.minFlow = q(null, 'kg/s');
+  check('water hammer: an empty least flow of the artificial transient is refused (null >= 0 passed before)', PumpIt.surge.inputs.checkControl(M.effective(m, 'base')).includes('control.minFlow'));
+}
+
+console.log('\nTODO: an efficiency curve that cannot be fitted');
+{
+  // points at one flow (the checklist refuses them; a direct run stopped with an error before)
+  const run = (id) => {
+    const b = PumpIt.examples.get(id).build(), j = b.junctions.find((x) => x.type === 'pump');
+    const ref = S.run(M.effective(b, 'base'));
+    j.eff = { x: [10, 10], y: [60, 70], xUnit: 'm³/h', fit: '2' };
+    const r = S.run(M.effective(b, 'base'));
+    return { r, ref, pr: r.ok ? r.pumps[j.id] : null, id: j.id, warned: r.ok && r.warnings.some((w) => w.obj === 'j:' + j.id && /efficiency curve cannot be fitted/.test(w.text)) };
+  };
+  const a = run('pump');
+  check('pump: an efficiency curve that cannot be fitted leaves the efficiency and the shaft power unknown, with a warning, the flow as before',
+    a.r.ok && a.warned && Number.isNaN(a.pr.eta) && Number.isNaN(a.pr.Pshaft) && !a.pr.etaAssumed && rel(a.r.pipes[1].m, a.ref.pipes[1].m) < 1e-12, a.r.ok ? '' : a.r.errors.join('; '));
+  const g = run('airPlant');
+  check('compressor: it takes the polytropic efficiency of its field, with a warning', g.r.ok && g.warned && g.pr.eta === 0.78 && g.pr.T0out > 0, g.r.ok ? `${g.pr.eta}` : g.r.errors.join('; '));
+}
+
+console.log('\nTODO: a roughness as large as the pipe');
+{
+  // pipe 4 of the air plant, 52.5 mm: 460 mm ran 500 iterations and did not converge before
+  const at = (eps, unit = 'mm', model = 'roughness') => {
+    const m = PumpIt.examples.get('airPlant').build(), p = m.pipes.find((x) => x.id === 4);
+    p.friction = model === 'roughness' ? { model, eps: q(eps, unit), rel: 0, f: 0.02, C: 120 } : { model, eps: q(0, 'mm'), rel: eps, f: 0.02, C: 120 };
+    const e = M.effective(m, 'base');
+    return { miss: M.checkPipe(e, e.pipes.find((x) => x.id === 4)), r: S.run(e) };
+  };
+  const big = at(460), rel1 = at(1, '', 'relRoughness'), high = at(30), ok = at(1);
+  check('roughness of 460 mm on 52.5 mm: refused by the checklist (ε/D 8.762) and by the solver', big.miss.some((x) => /8\.762.*below 1/.test(x)) && !big.r.ok && /8\.762/.test(big.r.errors.join(' ')), big.miss.join(' | '));
+  check('a relative roughness of 1: refused', rel1.miss.some((x) => /below 1/.test(x)) && !rel1.r.ok);
+  check('30 mm (ε/D 0.5714): solved with a caution above 0.05; 1 mm (0.019) without it', high.r.ok && !high.miss.length && high.r.warnings.some((w) => w.obj === 'p:4' && /0\.5714/.test(w.text)) && ok.r.ok && !ok.r.warnings.some((w) => w.obj === 'p:4' && /relative roughness/.test(w.text)));
+  const e0 = M.effective(PumpIt.examples.get('airPlant').build(), 'base');
+  check('hydraulic diameter of a pipe, its reduction applied', rel(M.hydraulicDiameter(Object.assign(M.clone(e0.pipes[0]), { geometry: Object.assign({}, e0.pipes[0].geometry, { kind: 'circular', d: q(100, 'mm') }), idReduction: 10 })), 0.09) < 1e-12);
 }
 
 console.log(`\n${pass} checks passed, ${fail} failed`);

@@ -11,7 +11,7 @@ PumpIt.i18n.add('en', {
     fluids: {
       water: {
         label: 'Water (public correlations)',
-        sources: 'Density: Kell (1975). Viscosity: Vogel. Vapor pressure: IAPWS-IF97 region 4.',
+        sources: 'Density: Kell (1975). Viscosity: IAPWS 2008. Vapor pressure: IAPWS-IF97 region 4.',
       },
       gases: {
         air: 'Air',
@@ -115,6 +115,7 @@ PumpIt.i18n.add('en', {
         noncircular: 'area and wetted perimeter',
         roughness: 'roughness',
         relRoughness: 'relative roughness',
+        roughnessAboveD: 'roughness: the relative roughness ε/D is {rel}; it must be below 1',
         frictionFactor: 'friction factor',
         hwC: 'C coefficient',
         nParallel: 'number of parallel pipes',
@@ -331,6 +332,8 @@ PumpIt.i18n.add('en', {
       badFluid: 'Invalid fluid properties.',
       zeroGravity: 'Zero gravity: head outputs (HGL, EGL, ΔH) are meaningless.',
       badGeometry: 'Pipe P{id}: invalid geometry.',
+      roughnessAboveD: 'Pipe P{id}: the relative roughness ε/D is {rel}; a roughness as large as the section or larger has no meaning.',
+      roughnessHigh: 'Pipe P{id}: the relative roughness ε/D is {rel}, above 0.05, far beyond the data of the Colebrook equation. Check the roughness and its unit.',
       badFittings: 'Pipe P{id}: fitting {n} has a quantity or a coefficient that is not a number of zero or more.',
       badFittingSum: 'Pipe P{id}: its fittings add up to a K of {sum}; the sum is zero or more.',
       badFriction: 'Pipe P{id}: the friction model "{model}" is not one of the list.',

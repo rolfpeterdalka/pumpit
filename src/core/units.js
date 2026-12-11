@@ -105,7 +105,11 @@
 
   // ctx: { rho (kg/m³), patm (Pa), rhoN (kg/m³, normal density of a gas) }
   const normalRho = (ctx) => (ctx.rhoN > 0 ? ctx.rhoN : ctx.rho);
+  // an empty value (null, undefined or an empty text) has no SI value: NaN, never zero (or the standard atmosphere for a
+  // gauge pressure), so that the checklist or the calculation reports it instead of taking a value nobody gave
+  const empty = (v) => v === null || v === undefined || v === '';
   function toSI(v, unit, cat, ctx = {}) {
+    if (empty(v)) return NaN;
     if (cat === 'temperature') return tempToK(v, unit);
     if (cat === 'flow' && unit in CATS.volFlow) {
       if (!(ctx.rho > 0)) throw new Error(t('core.units.needsDensity'));
@@ -119,6 +123,7 @@
     return v * s.f + (s.g ? (ctx.patm ?? PATM) : 0);
   }
   function fromSI(v, unit, cat, ctx = {}) {
+    if (empty(v)) return NaN;
     if (cat === 'temperature') return tempFromK(v, unit);
     if (cat === 'flow' && unit in CATS.volFlow) {
       if (!(ctx.rho > 0)) throw new Error(t('core.units.needsDensity'));

@@ -1094,8 +1094,8 @@ Al elegir un catálogo, la rugosidad pasa a ser la del material, y todavía se p
             title: 'Propiedades del agua',
             body: `<p>Para el agua, las propiedades salen de correlaciones públicas, válidas de 0 a 150 °C (fuera de ese rango aparece un aviso). Densidad, según Kell (1975), con <i>t</i> en °C y ρ en kg/m³:</p>
 [[eq:kell]]
-<p>Viscosidad dinámica, según la ecuación de Vogel, con <i>T</i> en K:</p>
-[[eq:vogel]]
+<p>Viscosidad dinámica, según la formulación IAPWS 2008 para el agua, a la densidad de Kell, sin el aumento crítico (1 lejos del punto crítico), con <i>T</i> en K y H<sub>i</sub>, H<sub>ij</sub> los coeficientes de la norma:</p>
+[[eq:iapwsMu]]
 <p>Presión de vapor, según la ecuación de saturación de la IAPWS-IF97, región 4, con <i>T</i> en K, n<sub>1</sub>…n<sub>10</sub> los coeficientes de la norma, A = θ² + n<sub>1</sub>θ + n<sub>2</sub>, B = n<sub>3</sub>θ² + n<sub>4</sub>θ + n<sub>5</sub> y C = n<sub>6</sub>θ² + n<sub>7</sub>θ + n<sub>8</sub>:</p>
 [[eq:iapws]]
 <p>Con un fluido definido por el usuario, ρ, μ y Pv son los indicados. La presión de vapor solo entra en los avisos (presión estática por debajo de ella en una tubería) y en el NPSH disponible.</p>`,
@@ -1142,7 +1142,7 @@ Al elegir un catálogo, la rugosidad pasa a ser la del material, y todavía se p
 <li>Crane Co. <i>Flow of Fluids Through Valves, Fittings and Pipe</i>, Technical Paper 410 (método K/f<sub>T</sub>).</li>
 <li>Idelchik, I. E. <i>Handbook of Hydraulic Resistance</i> (orificios).</li>
 <li>Kell, G. S. (1975). Density, thermal expansivity and compressibility of liquid water from 0 to 150 °C.</li>
-<li>Vogel, H. (1921). Ecuación de temperatura de la viscosidad de los líquidos.</li>
+<li>IAPWS (2008). Release on the IAPWS Formulation 2008 for the Viscosity of Ordinary Water Substance; Huber, M. L. et al. (2009), J. Phys. Chem. Ref. Data 38(2).</li>
 <li>IAPWS-IF97, región 4 (presión de saturación del agua).</li>
 <li>ASME B36.10M (dimensiones de tubos de acero).</li>
 <li>ASME B36.19M-2018 (dimensiones de tubos de acero inoxidable), en la tabla del Hydraulic Institute.</li>

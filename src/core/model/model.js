@@ -229,6 +229,21 @@
   const FRICTION_MODELS = ['roughness', 'relRoughness', 'smooth', 'explicitF', 'hw', 'frictionless'];
   const frictionKnown = (fr) => !!fr && typeof fr === 'object' && FRICTION_MODELS.includes(fr.model);
 
+  // the hydraulic diameter of the section of a pipe in m, its inner diameter reduction applied (as the solver takes it),
+  // or NaN when the section is not complete
+  function hydraulicDiameter(p) {
+    const g = p && p.geometry;
+    const L = (x) => { try { return x && Number.isFinite(x.value) ? PumpIt.units.toSI(x.value, x.unit, 'length') : NaN; } catch (e) { return NaN; } };
+    if (!g) return NaN;
+    let Dh = NaN;
+    if (g.kind === 'circular') Dh = L(g.d);
+    else if (g.kind === 'annulus') Dh = L(g.dOuter) - L(g.dInner);
+    else if (g.kind === 'rectangular') { const w = L(g.width), h = L(g.height); Dh = 2 * w * h / (w + h); }
+    else if (g.kind === 'noncircular') { let A = NaN; try { A = Number.isFinite(g.area.value) ? PumpIt.units.toSI(g.area.value, g.area.unit, 'area') : NaN; } catch (e) { /* NaN */ } Dh = 4 * A / L(g.perim); }
+    Dh *= 1 - (p.idReduction || 0) / 100;
+    return Dh > 0 ? Dh : NaN;
+  }
+
   // what is wrong with the fittings of a pipe: [{ what: 'qty' | 'value' | 'sum', n (its row, from 1), it, sum }]. A
   // quantity is a finite number of zero or more (none given counts one); a coefficient (K, or the multiple of fT) a
   // finite number of zero or more: a negative one would give energy to a passive pipe, an empty one would be no loss.
@@ -285,7 +300,7 @@
     q, clone, newJunction, newPipe, pipeDefaults, newModel, newGasFluid, migrate,
     getPath, setPath, getObj, deepEqual,
     pipesAt, ports, REGIMES, GAS_MODES, LAMINAR_K, isCompressible, normalizeRegime,
-    TIME_METHODS, DATA_END, newTimeControl, normalizeTime, FRICTION_MODELS, frictionKnown, fittingIssues, patmOf, vaporText,
+    TIME_METHODS, DATA_END, newTimeControl, normalizeTime, FRICTION_MODELS, frictionKnown, hydraulicDiameter, fittingIssues, patmOf, vaporText,
   });
   // { type: definition } in display order, built from the junction type registry
   Object.defineProperty(PumpIt.model, 'JT', { get: () => types.table(), enumerable: true, configurable: true });

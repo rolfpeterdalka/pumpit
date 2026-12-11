@@ -27,6 +27,23 @@
     if (changed) app.toast(t(app.saveFailed ? 'app.saving.failed' : 'app.saving.again'));
   }
 
+  // a number typed and not confirmed yet (the focus still in its field, its text not that of the stored value): the results
+  // are still those of the value before, so the header says the edit is pending instead of "Calculated" (review of f309c58)
+  const pendingEdit = () => {
+    const a = document.activeElement;
+    return !!(a && a.tagName === 'INPUT' && a.dataset && a.dataset.stored !== undefined && a.value.trim() !== a.dataset.stored);
+  };
+  function renderCheck(v = app.validation(), r = app.currentResults()) {
+    const bad = UI.checklist.count(v);
+    let cls = 'bad', txt = t('app.status.pending', { n: bad });
+    if (pendingEdit()) { cls = 'warn'; txt = t('app.status.editing'); }
+    else if (v.ok && r && r.ok && r.converged) { cls = 'ok'; txt = t('app.status.calculated'); }
+    else if (v.ok && r && r.ok) { cls = 'warn'; txt = t('app.status.notConverged'); }
+    else if (v.ok && r && !r.ok) { cls = 'bad'; txt = t('app.status.refused'); }
+    $('#check-dot').className = 'dot ' + cls;
+    $('#check-text').textContent = txt;
+  }
+
   function render() {
     $('#model-title').value = app.model.title || '';
     renderSave();
@@ -42,13 +59,7 @@
     // checklist and calculation state
     const v = app.validation();
     const r = app.currentResults();
-    const bad = UI.checklist.count(v);
-    let cls = 'bad', txt = t('app.status.pending', { n: bad });
-    if (v.ok && r && r.ok && r.converged) { cls = 'ok'; txt = t('app.status.calculated'); }
-    else if (v.ok && r && r.ok) { cls = 'warn'; txt = t('app.status.notConverged'); }
-    else if (v.ok && r && !r.ok) { cls = 'bad'; txt = t('app.status.refused'); }
-    $('#check-dot').className = 'dot ' + cls;
-    $('#check-text').textContent = txt;
+    renderCheck(v, r);
     if (!$('#checklist-pop').hidden) UI.checklist.fill();
     const st = $('#status-line');
     if (!v.ok) st.textContent = t('app.status.completeChecklist');
@@ -70,6 +81,13 @@
   }
 
   function bind() {
+    // the state of the header follows a number as it is typed, and goes back once it is confirmed or left
+    const follow = (e) => { if (e.target && e.target.dataset && e.target.dataset.stored !== undefined) renderCheck(); };
+    document.addEventListener('input', follow);
+    const later = (e) => { if (e.target && e.target.dataset && e.target.dataset.stored !== undefined) setTimeout(() => renderCheck(), 0); };
+    document.addEventListener('focusout', later);
+    // a confirmed number: once its panel is drawn again with the stored value
+    document.addEventListener('change', later);
     $('#model-title').addEventListener('change', (e) => { app.pushUndo(); app.model.title = e.target.value.trim() || t('core.model.untitled'); app.save(); });
     // the stamp opens the system window, where the regime and the fluid are chosen
     $('#regime-stamp').addEventListener('click', () => UI.systemWindow.open());

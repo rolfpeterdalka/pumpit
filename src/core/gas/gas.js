@@ -84,7 +84,7 @@
   //   momentum:    (P'−P) + G(V'−V) + (f/D)(rhō V̄²/2)dx + rhō·g·dz_step = 0
   //   energy:      isothermal  T'=T ;  adiabatic/heat  cp(T'−T) + (V'²−V²)/2 = q_step
   function marchPipe(gas, { P1, T1, G, L, D, f, mode = 'isothermal', dz = 0, q = 0 }, nSeg = 200) {
-    const R = Rspec(gas), Z = gas.Z || 1, MW = gas.MW, cp = gas.k * R / (gas.k - 1);
+    const R = Rspec(gas), Z = gas.Z || 1, MW = gas.MW, cp = gas.k * Z * R / (gas.k - 1); // cp of Z·R, as T₀ and the sound speed (G-48)
     const Mmax = mode === 'isothermal' ? 1 / Math.sqrt(gas.k) : 1;
     const rho = (P, T) => P * MW / (Z * Ru * T);
     const Vof = (P, T) => G / rho(P, T);

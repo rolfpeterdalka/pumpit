@@ -35,7 +35,7 @@
     const internal = cx.iso ? 'static' : 'stagnation';
 
     const jById = new Map(eff.junctions.map((j) => [j.id, j]));
-    const pp = S.pipeData(eff, si, errors);
+    const pp = S.pipeData(eff, si, errors, warnings);
     const lamOf = (P) => ({ mode: env.lamMode, reLam: env.reLam, reTurb: env.reTurb, fT: P.fT, fTurb: P.fTurb });
 
     // friction of a pipe: Darcy always (§8.2); Hazen-Williams has no meaning for a gas and is taken as Darcy with the

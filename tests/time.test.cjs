@@ -1216,7 +1216,7 @@ console.log('\nThe cost counts the time integrated');
   job.cancel();
   const part = job.result();
   const P = part.totals.cost;
-  check('stopped at 6 h: 0.25 day, 89.43356, no estimate for a year', near(P.days, 0.25, 1e-12) && near(P.total, 89.43356, 5e-6) && Number.isNaN(P.annual), `${P.days} ${P.total} ${P.annual}`);
+  check('stopped at 6 h: 0.25 day, 89.43370, no estimate for a year', near(P.days, 0.25, 1e-12) && near(P.total, 89.43370, 5e-6) && Number.isNaN(P.annual), `${P.days} ${P.total} ${P.annual}`);
   check('and its totals and series stay', part.ok && part.stopped && part.stopped.reason === 'cancel' && part.totals.pumps[2].E > 0 && part.times.length > 0);
 }
 
@@ -1629,7 +1629,7 @@ console.log('\nReview of f309c58: times in other units, and two rows at the same
     return Q1(simulate(m));
   };
   const ref = stepAt(7.8, 's', 's');
-  check('a step at 7.8 s enters at 7.8 s', ref[1] === 92.1734 && ref[0] === 74.6622, ref.join(' · '));
+  check('a step at 7.8 s enters at 7.8 s', ref[1] === 92.1736 && ref[0] === 74.6625, ref.join(' · '));
   check('the same step at 0.13 min: the same series', JSON.stringify(stepAt(0.13, 'min', 's')) === JSON.stringify(ref));
   check('a step of 0.13 min and the point at 7.8 s: the same series', JSON.stringify(stepAt(7.8, 's', 'min')) === JSON.stringify(ref));
   // steps of 0.7 s and a point at 2.1 s (3 × 0.7 is 2.0999999999999996)
@@ -1638,7 +1638,7 @@ console.log('\nReview of f309c58: times in other units, and two rows at the same
     Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(4.2, 's'), step: q(0.7, 's') });
     J1(m).time = timeData('level', 'time', [], [table([0, 2.1], [50, 65], 's', 'm')], { interp: 'step' });
     const s = Q1(simulate(m));
-    check('steps of 0.7 s: the point at 2.1 s enters at the third step', s[2] === 74.6622 && s[3] === 92.1734, s.join(' · '));
+    check('steps of 0.7 s: the point at 2.1 s enters at the third step', s[2] === 74.6625 && s[3] === 92.1736, s.join(' · '));
   }
   // a condition time ≥ 0.13 min with steps of 7.8 s fires at 7.8 s
   for (const [v, u] of [[7.8, 's'], [0.13, 'min']]) {
@@ -1658,7 +1658,7 @@ console.log('\nReview of f309c58: times in other units, and two rows at the same
   };
   const a = resume([[0, 65], [10, 50], [10, 80], [20, 50]]), b = resume([[0, 65], [10, 80], [20, 50]]);
   check('resume from the value in use skips a row superseded at its own time: τ* = 20 s in both tables', a.tau.length === 1 && near(a.tau[0], 20, 1e-9) && near(b.tau[0], 20, 1e-9), a.tau.join(',') + ' / ' + b.tau.join(','));
-  check('... and the same series, without a jump', JSON.stringify(a.Q) === JSON.stringify(b.Q) && a.Q.every((x) => x === 74.6622), a.Q.join(' · '));
+  check('... and the same series, without a jump', JSON.stringify(a.Q) === JSON.stringify(b.Q) && a.Q.every((x) => x === 74.6625), a.Q.join(' · '));
 }
 
 // ==================== review of d581ce0 (Codex, H1–H6): its cases and its values

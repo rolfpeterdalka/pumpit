@@ -97,7 +97,10 @@
       };
       const series = list.map(({ s, i, kind, id, q }) => {
         const ys = values(run, kind, id, q).map((v, n) => conv(v, n, q, id));
-        return { name: seriesName(run, s), color: COLORS[i % COLORS.length], pts: xs.map((x, n) => [x, ys[n]]), at: [xs[ic], ys[ic]] };
+        // a long run is thinned for the screen as the water hammer charts are (the largest and the smallest of each stretch,
+        // the gaps and the ends kept): a day at 1 s drew 86 401 points in each curve. The results and the exports keep them all
+        const pts = UI.surgeCharts && UI.surgeCharts.thin ? UI.surgeCharts.thin(xs, ys) : xs.map((x, n) => [x, ys[n]]);
+        return { name: seriesName(run, s), color: COLORS[i % COLORS.length], pts, at: [xs[ic], ys[ic]] };
       });
       const unitSel = plain ? '' : `<select class="unit-sel" data-t="tchart" data-c="${cat}" data-cat="${cat}" aria-label="${F.esc(tx('unit'))}">${U.list(cat).map((x) => F.option(x, F.unit(x), x === u)).join('')}</select>`;
       html += `<div class="tc-panel"><div class="tc-panel-head">${unitSel}</div>${lineChart({

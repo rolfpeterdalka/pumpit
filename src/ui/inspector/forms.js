@@ -104,6 +104,7 @@
     const id = idOf(objKey, path), set = writer();
     const inp = el('input', { type: 'text', id, inputmode: 'decimal', autocomplete: 'off', disabled: opts.disabled });
     inp.value = F.inputStr(v.value);
+    if (inp.dataset) inp.dataset.stored = inp.value; // the text of the stored value: one that differs is not confirmed yet (header.js)
     // the input unit: changing it keeps the number (15 m becomes 15 mm), as its note says when it gets the focus
     const us = el('select', {
       class: 'unit has-tip', 'aria-label': t('inspector.fields.unitOf', { label }), 'aria-describedby': unitTip(),
@@ -112,6 +113,7 @@
     inp.addEventListener('change', () => {
       if (badNumber(inp)) return;
       const n = F.parseNum(inp.value);
+      if (inp.dataset) inp.dataset.stored = inp.value.trim(); // confirmed
       set(objKey, path, { value: Number.isFinite(n) ? n : null, unit: us.value });
     });
     // the number in the field, which a click on the selector may have just confirmed
@@ -170,10 +172,12 @@
     const id = idOf(objKey, path), set = writer();
     const inp = el('input', { type: 'text', id, inputmode: 'decimal', autocomplete: 'off', disabled: opts.disabled });
     inp.value = F.inputStr(v);
+    if (inp.dataset) inp.dataset.stored = inp.value;
     inp.addEventListener('change', () => {
       if (badNumber(inp)) return;
       let n = F.parseNum(inp.value);
       if (opts.int && Number.isFinite(n)) n = Math.round(n);
+      if (inp.dataset) inp.dataset.stored = inp.value.trim();
       set(objKey, path, Number.isFinite(n) ? n : null);
     });
     const after = opts.suffix ? el('span', { class: 'muted small', style: 'align-self:center;padding:0 2px' }, F.esc(opts.suffix)) : null;

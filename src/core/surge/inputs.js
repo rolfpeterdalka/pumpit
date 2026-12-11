@@ -230,7 +230,7 @@
     if (!FRICTION.includes(c.friction)) out.push('control.friction');
     const a = c.artificial;
     if (!(a.criterion >= 0)) out.push('control.criterion');
-    if (!(isQty(a.minFlow) && a.minFlow.value >= 0 && U.has('flow', a.minFlow.unit))) out.push('control.minFlow');
+    if (!(isQty(a.minFlow) && Number.isFinite(a.minFlow.value) && a.minFlow.value >= 0 && U.has('flow', a.minFlow.unit))) out.push('control.minFlow');
     if (!(Number.isInteger(c.saveEvery) && c.saveEvery >= 1)) out.push('control.saveEvery');
     if (!STATIONS.includes(c.stations)) out.push('control.stations');
     // the force sets (phase G3): their pipes in the transient, their stations and a path between them

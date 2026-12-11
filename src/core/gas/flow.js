@@ -18,11 +18,13 @@
   const { abs, max, min, sqrt, exp, log, pow } = Math;
   const isFin = Number.isFinite;
 
-  // gas context of one calculation: properties, thermal model, gravity [m/s²] and the temperature of the isothermal model
+  // gas context of one calculation: properties, thermal model, gravity [m/s²] and the temperature of the isothermal model.
+  // cp = k·Z·R/(k−1), the one of the sound speed √(k·Z·R·T) and of T₀ = T·(1 + (k−1)/2·M²): with Z ≠ 1 an energy balance on
+  // k·R/(k−1) did not keep T₀ along a level pipe (G-48)
   function context(fl, mode, g) {
     const k = fl.k, iso = mode !== 'adiabatic';
     return {
-      k, MW: fl.MW, Z: fl.Z, mu: fl.mu, ZR: fl.Z * Ru / fl.MW, cp: k * (Ru / fl.MW) / (k - 1), g, mode, iso, T: fl.T,
+      k, MW: fl.MW, Z: fl.Z, mu: fl.mu, ZR: fl.Z * Ru / fl.MW, cp: k * fl.Z * (Ru / fl.MW) / (k - 1), g, mode, iso, T: fl.T,
       Mlim: iso ? 1 / sqrt(k) : 1, e: k / (k - 1),
       ref: { MW: fl.MW, k, Z: fl.Z, mu: fl.mu }, // the gas object of the reference functions
     };

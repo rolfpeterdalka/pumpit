@@ -74,7 +74,8 @@
       }
     } else {
       // the gas of the model, for its finite vessels
-      const cv = fg.R / (fg.k - 1);
+      // cv of Z·R, so that an isentropic vessel keeps P·V^k (G-48)
+      const cv = fg.Z * fg.R / (fg.k - 1);
       plan.gp = { R: fg.R, Z: fg.Z, k: fg.k, cv, cp: fg.k * cv, T: fg.T, adiabatic: sys.gasMode === 'adiabatic' };
       for (const j of eff.junctions) {
         const tm = timeDef(j);

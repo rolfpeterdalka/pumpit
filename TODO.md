@@ -25,32 +25,32 @@
 
 ## Calculation (from the review of 6043c80)
 
-- [ ] Gas, adiabatic model: with Z ≠ 1 the stagnation temperature is not kept along a level pipe (Z 0.9, Mach 0.31: 300 K in, 300.46 K out). The march balances energy with cp = k·R/(k−1), while T₀ and the Mach number use Z·R. Make the two consistent.
-- [ ] Units: `units.toSI` turns an empty value (`null`) into zero, or into the standard atmosphere for a gauge pressure, in any field. Audit the fields that reach the calculation and report an empty one instead of taking it as zero.
+- [x] Gas, adiabatic model: with Z ≠ 1 the stagnation temperature is not kept along a level pipe (Z 0.9, Mach 0.31: 300 K in, 300.46 K out). The march balances energy with cp = k·R/(k−1), while T₀ and the Mach number use Z·R. Make the two consistent.
+- [x] Units: `units.toSI` turns an empty value (`null`) into zero, or into the standard atmosphere for a gauge pressure, in any field. Audit the fields that reach the calculation and report an empty one instead of taking it as zero.
 
 ## Calculation (from the review of 319654f)
 
-- [ ] Pump: an efficiency curve that cannot be fitted (for example, its points at one flow) stops the whole calculation. Leave the efficiency and the shaft power unknown with a warning, as the NPSH required curve does now; in the compressible mode the compressor needs a fallback for its discharge temperature.
+- [x] Pump: an efficiency curve that cannot be fitted (for example, its points at one flow) stops the whole calculation. Leave the efficiency and the shaft power unknown with a warning, as the NPSH required curve does now; in the compressible mode the compressor needs a fallback for its discharge temperature.
 
 ## Calculation (from the review of d581ce0)
 
-- [ ] Pipe roughness larger than the diameter is accepted (relative roughness above 1, where Colebrook has no meaning). In the gas plant example, pipe 4 with a roughness of 460 mm on 52.5 mm runs 500 iterations (about 1.6 s) and does not converge. Refuse a relative roughness of 1 or more in the checklist, or warn above a plausible limit (about 0.05).
+- [x] Pipe roughness larger than the diameter is accepted (relative roughness above 1, where Colebrook has no meaning). In the gas plant example, pipe 4 with a roughness of 460 mm on 52.5 mm runs 500 iterations (about 1.6 s) and does not converge. Refuse a relative roughness of 1 or more in the checklist, or warn above a plausible limit (about 0.05).
 
 ## Interface (from the Codex review of d581ce0)
 
-- [ ] Time chart: every step of a run is drawn. A day at 1 s puts 86,401 points in each curve, so the SVG gets heavy and slow to redraw. Thin long series for the screen as the water hammer charts do (the largest and the smallest of each stretch, the gaps and the first and last samples kept), leaving the exported values whole.
+- [x] Time chart: every step of a run is drawn. A day at 1 s puts 86,401 points in each curve, so the SVG gets heavy and slow to redraw. Thin long series for the screen as the water hammer charts do (the largest and the smallest of each stretch, the gaps and the first and last samples kept), leaving the exported values whole.
 
 ## Interface (from the review of f309c58)
 
-- [ ] Header: show that a number is being edited. While a field shows a number not yet confirmed (typed, the focus still in it), the indicator says "Calculated" and the results are those of the value before (1 kgf/cm²(g) typed in the surface pressure of J1 of the gravity example: still 74.6622 m³/h, 86.7312 m³/h once confirmed). Mark the pending edit while the text differs from the stored value, and go back to "Calculated" with the new result once it is confirmed.
+- [x] Header: show that a number is being edited. While a field shows a number not yet confirmed (typed, the focus still in it), the indicator says "Calculated" and the results are those of the value before (1 kgf/cm²(g) typed in the surface pressure of J1 of the gravity example: still 74.6622 m³/h, 86.7312 m³/h once confirmed). Mark the pending edit while the text differs from the stored value, and go back to "Calculated" with the new result once it is confirmed.
 - [x] Results over time: the times of the extremes and of the log tell fractions of a second apart (a run of 0.2 s had both extremes at 00:00:00).
 
 ## Calculation (from the own review of ba5b909)
 
-- [ ] Water hammer, air valve: no warning when the steady pressure of its node is already below its opening pressure, so it lets air in as the run starts with no event behind it. The relief valve warns in the same case (`surge.warn.reliefSteady`); give the air valve the same warning.
-- [ ] Water hammer, a node with one pipe and a vapour cavity: the junction side is taken at Pc − hz, without the loss of the end of the pipe (its pipeK), while the liquid step and the gas cavities take it (`nodeBoundary` in `src/core/surge/boundaries.js`). With a K at that end, a nozzle or an exit valve discharges a little too much while the cavity lasts.
-- [ ] Water hammer, pump inspector: with more than one pump in parallel, say that the moment of inertia, the shaft power and the torque of the motor are those of one pump, as the calculation takes them.
+- [x] Water hammer, air valve: no warning when the steady pressure of its node is already below its opening pressure, so it lets air in as the run starts with no event behind it. The relief valve warns in the same case (`surge.warn.reliefSteady`); give the air valve the same warning.
+- [x] Water hammer, a node with one pipe and a vapour cavity: the junction side is taken at Pc − hz, without the loss of the end of the pipe (its pipeK), while the liquid step and the gas cavities take it (`nodeBoundary` in `src/core/surge/boundaries.js`). With a K at that end, a nozzle or an exit valve discharges a little too much while the cavity lasts.
+- [x] Water hammer, pump inspector: with more than one pump in parallel, say that the moment of inertia, the shaft power and the torque of the motor are those of one pump, as the calculation takes them.
 
 ## Calculation (from the own review of fd8e6ab)
 
-- [ ] Water viscosity at low temperatures: the Vogel equation (`waterViscosity` in `src/core/fluids/water.js`) is 3.2 % below the IAPWS 2008 value at 0 °C (1.7339 against 1.7914 mPa·s), 1.9 % at 5 °C and 1.0 % at 10 °C; from 15 to 100 °C it stays within 0.5 %. It moves the friction factor little in turbulent flow but the laminar losses in proportion. Consider the IAPWS 2008 formulation for liquid water at atmospheric pressure, or a fit that holds near 0 °C.
+- [x] Water viscosity at low temperatures: the Vogel equation (`waterViscosity` in `src/core/fluids/water.js`) is 3.2 % below the IAPWS 2008 value at 0 °C (1.7339 against 1.7914 mPa·s), 1.9 % at 5 °C and 1.0 % at 10 °C; from 15 to 100 °C it stays within 0.5 %. It moves the friction factor little in turbulent flow but the laminar losses in proportion. Consider the IAPWS 2008 formulation for liquid water at atmospheric pressure, or a fit that holds near 0 °C.

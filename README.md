@@ -251,7 +251,7 @@ Reference: the clean-room specification (`Clean Room.md`), sections 0 to 8.
 | Drawing | Palette (collapsed by the arrow on its edge, remembered by the browser), pipes with a reference direction, moving (also as a group), multiple selection, copy and paste, delete, reverse direction, change the junction type keeping the compatible data, grid with snapping, zoom, pan, fit to screen, undo and redo; a 3D view of the same model, with the elevation as height (orbit camera, view cube; drawing and editing in it as well) |
 | Calculation | Automatic after every change and when switching scenarios; the checklist shows what is missing |
 | Scenarios | Scenario tree; a child stores only what differs from its parent; editing with the inherited value relinks to the parent; marker on changed fields; table of differences |
-| Fluid | Water (Kell 1975, Vogel, IAPWS-IF97 region 4) or the user's ρ, μ and Pv; in the compressible mode, a library gas or a custom one (MW, k, Z, μ, T) |
+| Fluid | Water (Kell 1975, IAPWS 2008 viscosity, IAPWS-IF97 region 4) or the user's ρ, μ and Pv; in the compressible mode, a library gas or a custom one (MW, k, Z, μ, T) |
 | Gas (compressible mode) | Isothermal and adiabatic models; closed isothermal form, march and Fanno; choking; static and stagnation pressures and temperatures, Mach number; compressor and blower; flows in Nm³/h; advice on the choice of regime |
 | Pipes | Catalogues of carbon steel (ASME B36.10M: Sch 40, 80, STD, XS; the default), stainless steel (ASME B36.19M: 5S, 10S, 40S, 80S), HDPE (ISO 4427-2 and NBR 15561: OD 20 to 1600 mm, SDR 41 to 7.4, PE 100 and PE 80) and ductile iron with cement mortar lining (NBR 7675 and ISO 2531: DN 80 to 1200, K7 and K9), each with the roughness of its material ([docs/pipe-library.md](docs/pipe-library.md)), or a given diameter; circular, annulus, rectangular and non-circular sections; fouling; N parallel pipes; closed pipe |
 | Friction | Absolute or relative roughness, smooth, given f, Hazen-Williams, frictionless; Colebrook in its original form (1.14 and 9.35); laminar 64/Re, and 64·φ/Re in an annulus and a rectangle (their exact laminar loss on the hydraulic diameter: φ from 1 for no inner pipe to 1.5 for a thin gap, and from 0.889 for a square to 1.5 for flat plates, after Shah and London); linear transition between Re 2300 and 4000 |
@@ -296,7 +296,7 @@ Goal seek and control, automatic sizing and settling slurries, cost calculation 
 | Typical roughness | Moody (1944); White, *Fluid Mechanics*, table 6.1; Hydraulic Institute, *Engineering Data Book* (stainless steel, plastics); Saint-Gobain PAM, cement mortar lining data (lined ductile iron) |
 | Orifice | Idelchik, *Handbook of Hydraulic Resistance* |
 | Water density | Kell, G. S. (1975), *J. Chem. Eng. Data* 20(1) |
-| Water viscosity | Vogel equation |
+| Water viscosity | IAPWS 2008 formulation, at the density of Kell |
 | Water vapour pressure | IAPWS-IF97, region 4 |
 | Network method | Todini & Pilati (1988); Jeppson (1976) |
 | Gas mixtures of an imported file | Molar masses from the IUPAC standard atomic weights; specific heats of the ideal gas at 300 K: Çengel & Boles, *Thermodynamics: An Engineering Approach*, table A-2(a) (after Kyle), and the NIST Chemistry WebBook (isobutane, pentane, hydrogen sulfide, ammonia); viscosities at 300 K and 100 kPa: Huber & Harvey, "Viscosity of Gases", *CRC Handbook of Chemistry and Physics*, 92nd ed.; viscosity of a mixture: Herning & Zipperer (1936) |

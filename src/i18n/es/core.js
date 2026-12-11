@@ -11,7 +11,7 @@ PumpIt.i18n.add('es', {
     fluids: {
       water: {
         label: 'Agua (correlaciones públicas)',
-        sources: 'Densidad: Kell (1975). Viscosidad: Vogel. Presión de vapor: IAPWS-IF97 región 4.',
+        sources: 'Densidad: Kell (1975). Viscosidad: IAPWS 2008. Presión de vapor: IAPWS-IF97 región 4.',
       },
       gases: {
         air: 'Aire',
@@ -113,6 +113,7 @@ PumpIt.i18n.add('es', {
         noncircular: 'área y perímetro mojado',
         roughness: 'rugosidad',
         relRoughness: 'rugosidad relativa',
+        roughnessAboveD: 'rugosidad: la rugosidad relativa ε/D es {rel}; debe ser menor que 1',
         frictionFactor: 'factor de fricción',
         hwC: 'coeficiente C',
         nParallel: 'número de tuberías en paralelo',
@@ -329,6 +330,8 @@ PumpIt.i18n.add('es', {
       badFluid: 'Propiedades del fluido no válidas.',
       zeroGravity: 'Gravedad cero: las salidas en altura (HGL, EGL, ΔH) no tienen sentido.',
       badGeometry: 'Tubería P{id}: geometría no válida.',
+      roughnessAboveD: 'Tubería P{id}: la rugosidad relativa ε/D es {rel}; una rugosidad tan grande como la sección o mayor no tiene sentido.',
+      roughnessHigh: 'Tubería P{id}: la rugosidad relativa ε/D es {rel}, mayor que 0,05, muy fuera de los datos de la ecuación de Colebrook. Revise la rugosidad y su unidad.',
       badFittings: 'Tubería P{id}: el accesorio {n} tiene una cantidad o un coeficiente que no es un número cero o mayor.',
       badFittingSum: 'Tubería P{id}: los accesorios suman K = {sum}; la suma es cero o mayor.',
       badFriction: 'Tubería P{id}: el modelo de fricción "{model}" no es uno de la lista.',

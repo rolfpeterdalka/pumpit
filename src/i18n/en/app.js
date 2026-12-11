@@ -85,6 +85,7 @@ PumpIt.i18n.add('en', {
     status: {
       pending: '{n} pending item(s)',
       calculated: 'Calculated',
+      editing: 'Value not confirmed: press Enter or leave the field to calculate',
       notConverged: 'Did not converge',
       refused: 'Calculation refused',
       completeChecklist: 'Complete the checklist to calculate',

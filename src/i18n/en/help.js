@@ -1094,8 +1094,8 @@ Choosing a catalogue also sets the roughness of its material, which can still be
             title: 'Water properties',
             body: `<p>For water, the properties come from public correlations, valid from 0 to 150 °C (outside that range, a warning appears). Density, by Kell (1975), with <i>t</i> in °C and ρ in kg/m³:</p>
 [[eq:kell]]
-<p>Dynamic viscosity, by the Vogel equation, with <i>T</i> in K:</p>
-[[eq:vogel]]
+<p>Dynamic viscosity, by the IAPWS 2008 formulation for water, at the density of Kell, without the critical enhancement (1 far from the critical point), with <i>T</i> in K and H<sub>i</sub>, H<sub>ij</sub> the coefficients of the standard:</p>
+[[eq:iapwsMu]]
 <p>Vapour pressure, by the saturation equation of IAPWS-IF97, region 4, with <i>T</i> in K, n<sub>1</sub>…n<sub>10</sub> the coefficients of the standard, A = θ² + n<sub>1</sub>θ + n<sub>2</sub>, B = n<sub>3</sub>θ² + n<sub>4</sub>θ + n<sub>5</sub> and C = n<sub>6</sub>θ² + n<sub>7</sub>θ + n<sub>8</sub>:</p>
 [[eq:iapws]]
 <p>With a user-defined fluid, ρ, μ and Pv are the values given. The vapour pressure only enters the warnings (static pressure below it in a pipe) and the available NPSH.</p>`,
@@ -1142,7 +1142,7 @@ Choosing a catalogue also sets the roughness of its material, which can still be
 <li>Crane Co. <i>Flow of Fluids Through Valves, Fittings and Pipe</i>, Technical Paper 410 (K/f<sub>T</sub> method).</li>
 <li>Idelchik, I. E. <i>Handbook of Hydraulic Resistance</i> (orifices).</li>
 <li>Kell, G. S. (1975). Density, thermal expansivity and compressibility of liquid water from 0 to 150 °C.</li>
-<li>Vogel, H. (1921). Temperature equation for the viscosity of liquids.</li>
+<li>IAPWS (2008). Release on the IAPWS Formulation 2008 for the Viscosity of Ordinary Water Substance; Huber, M. L. et al. (2009), J. Phys. Chem. Ref. Data 38(2).</li>
 <li>IAPWS-IF97, region 4 (saturation pressure of water).</li>
 <li>ASME B36.10M (steel pipe dimensions).</li>
 <li>ASME B36.19M-2018 (stainless steel pipe dimensions), as tabulated by the Hydraulic Institute.</li>

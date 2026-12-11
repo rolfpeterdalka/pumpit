@@ -12,7 +12,7 @@ PumpIt.i18n.add('pt-BR', {
     fluids: {
       water: {
         label: 'Água (correlações públicas)',
-        sources: 'Densidade: Kell (1975). Viscosidade: Vogel. Pressão de vapor: IAPWS-IF97 região 4.',
+        sources: 'Densidade: Kell (1975). Viscosidade: IAPWS 2008. Pressão de vapor: IAPWS-IF97 região 4.',
       },
       gases: {
         air: 'Ar',
@@ -114,6 +114,7 @@ PumpIt.i18n.add('pt-BR', {
         noncircular: 'área e perímetro molhado',
         roughness: 'rugosidade',
         relRoughness: 'rugosidade relativa',
+        roughnessAboveD: 'rugosidade: a rugosidade relativa ε/D é {rel}; ela deve ser menor que 1',
         frictionFactor: 'fator de atrito',
         hwC: 'coeficiente C',
         nParallel: 'número de tubos em paralelo',
@@ -330,6 +331,8 @@ PumpIt.i18n.add('pt-BR', {
       badFluid: 'Propriedades do fluido inválidas.',
       zeroGravity: 'Gravidade zero: saídas em altura (HGL, EGL, ΔH) não têm sentido.',
       badGeometry: 'Tubo P{id}: geometria inválida.',
+      roughnessAboveD: 'Tubo P{id}: a rugosidade relativa ε/D é {rel}; uma rugosidade do tamanho da seção ou maior não tem sentido.',
+      roughnessHigh: 'Tubo P{id}: a rugosidade relativa ε/D é {rel}, acima de 0,05, muito além dos dados da equação de Colebrook. Confira a rugosidade e sua unidade.',
       badFittings: 'Tubo P{id}: o acessório {n} tem quantidade ou coeficiente que não é um número zero ou maior.',
       badFittingSum: 'Tubo P{id}: os acessórios somam K = {sum}; a soma é zero ou maior.',
       badFriction: 'Tubo P{id}: o modelo de atrito "{model}" não é um dos da lista.',

@@ -34,9 +34,14 @@
       if (rises) warnings.push({ level: 'caution', text: t('junctions.pump.warn.curveRises', { id: j.id }), obj: 'j:' + j.id });
       if (!crosses) warnings.push({ level: 'caution', text: t('junctions.pump.warn.noZeroHead', { id: j.id }), obj: 'j:' + j.id });
     }
+    // the efficiency, optional: a curve that cannot be fitted leaves the efficiency and the shaft power unknown, with a
+    // warning, and the hydraulics as they are (as the NPSH required)
     if (needsCurve && j.eff && j.eff.x.length) {
       const c = j.eff;
-      lk.effCurve = H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => v / 100), c.fit);
+      try { lk.effCurve = H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => v / 100), c.fit); } catch (e) {
+        lk.effFailed = true;
+        warnings.push({ level: 'warning', text: t('junctions.pump.warn.effFit', { id: j.id, message: e.message }), obj: 'j:' + j.id });
+      }
     }
     // the NPSH required, optional: a curve that cannot be fitted leaves it unknown, with a warning, and the hydraulics as
     // they are. npshrTol: the rounding a fit through the points may leave below zero (10⁻⁹ of the highest point)
@@ -141,7 +146,7 @@
     const Qs = Number.isFinite(s) ? Q / (el.N * s) : NaN; // equivalent flow per pump on the 100% curve
     // the efficiency of the curve at the operating point (none without the speed its control looks for); without a
     // curve, 100 % (etaAssumed: the shaft power is the power given to the liquid)
-    r.eta = !el.effCurve ? 1 : Number.isFinite(Qs) ? H.evalCurve(el.effCurve, Qs) : NaN;
+    r.eta = el.effFailed ? NaN : !el.effCurve ? 1 : Number.isFinite(Qs) ? H.evalCurve(el.effCurve, Qs) : NaN;
     bestEfficiency(r, el, s, Q);
     r.Pideal = Q * dP;
     // a fitted curve may leave 0 to 100 % between valid points: no shaft power then. etaInvalid: the efficiency is not
@@ -166,7 +171,7 @@
     if (jr.reversed) warn('critical', t('junctions.pump.warn.reverse', { id: j.id }), 'j:' + j.id);
     if (el.curve && Number.isFinite(Qs) && Qs > el.curve.xmax * 1.0001) warn('warning', t('junctions.pump.warn.beyondCurve', { id: j.id }), 'j:' + j.id);
     if (Number.isFinite(r.NPSHR) && r.NPSHA < r.NPSHR) warn('warning', t('junctions.pump.warn.npsh', { id: j.id, available: r.NPSHA.toFixed(2), required: r.NPSHR.toFixed(2) }), 'j:' + j.id);
-    if (!el.effCurve) r.etaAssumed = true;
+    if (!el.effCurve && !el.effFailed) r.etaAssumed = true;
     return r;
   }
 
@@ -318,9 +323,12 @@
       const c = j.curve;
       try { lk.curve = H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => U.toSI(v, c.yUnit, 'head')), c.fit); } catch (e) { net.errors.push(t('junctions.pump.error.curve', { id: j.id, message: e.message })); return; }
     }
+    // an efficiency curve that cannot be fitted: the polytropic efficiency of the field (75 % without one), with a warning
     if (j.eff && j.eff.x.length) {
       const c = j.eff;
-      lk.effCurve = H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => v / 100), c.fit);
+      try { lk.effCurve = H.makeCurve(c.x.map((v) => U.toSI(v, c.xUnit, 'volFlow')), c.y.map((v) => v / 100), c.fit); } catch (e) {
+        net.warnings.push({ level: 'warning', text: t('junctions.pump.warn.effFitGas', { id: j.id, message: e.message, eta: String(j.etaGas > 0 ? j.etaGas : 75) }), obj: 'j:' + j.id });
+      }
     }
     // polytropic efficiency at a volume flow Q of the suction and the speed sp (the typed one, or the one of a control),
     // as the curve gives it; etaUse is the value the temperature takes, within 1 to 100 % (etaGas without a value)

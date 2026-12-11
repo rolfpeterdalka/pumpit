@@ -10,10 +10,26 @@
     return num / (1 + 16.879850e-3 * t);
   }
 
-  // Dynamic viscosity of water — Vogel equation, μ[mPa·s] = exp(A + B/(C + T[K])).
+  // Dynamic viscosity of liquid water — IAPWS 2008 (Huber et al., J. Phys. Chem. Ref. Data 38(2), 2009), without the
+  // critical enhancement (1 far from the critical point), at the density of Kell at 1 atm: μ = μ*·μ0(T̄)·μ1(T̄, ρ̄), with
+  // T̄ = T/647.096 K, ρ̄ = ρ/322 kg/m³ and μ* = 1 µPa·s. The Vogel equation used before was 3.2 % low at 0 °C
+  const H0 = [1.67752, 2.20462, 0.6366564, -0.241605];
+  const HIJ = [ // [i, j, H_ij]
+    [0, 0, 5.20094e-1], [1, 0, 8.50895e-2], [2, 0, -1.08374], [3, 0, -2.89555e-1],
+    [0, 1, 2.22531e-1], [1, 1, 9.99115e-1], [2, 1, 1.88797], [3, 1, 1.26613], [5, 1, 1.20573e-1],
+    [0, 2, -2.81378e-1], [1, 2, -9.06851e-1], [2, 2, -7.72479e-1], [3, 2, -4.89837e-1], [4, 2, -2.57040e-1],
+    [0, 3, 1.61913e-1], [1, 3, 2.57399e-1], [0, 4, -3.25372e-2], [3, 4, 6.98452e-2], [4, 5, 8.72102e-3],
+    [3, 6, -4.35673e-3], [5, 6, -5.93264e-4],
+  ];
+  function viscosityIAPWS(T, rho) {
+    const Tb = T / 647.096, rb = rho / 322;
+    const mu0 = 100 * Math.sqrt(Tb) / H0.reduce((a, h, i) => a + h / Tb ** i, 0);
+    const x = 1 / Tb - 1, y = rb - 1;
+    const mu1 = Math.exp(rb * HIJ.reduce((a, [i, j, h]) => a + h * x ** i * y ** j, 0));
+    return mu0 * mu1 * 1e-6; // Pa·s
+  }
   function waterViscosity(Tc) {
-    const T = Tc + 273.15;
-    return Math.exp(-3.7188 + 578.919 / (-137.546 + T)) * 1e-3; // Pa·s
+    return viscosityIAPWS(Tc + 273.15, waterDensity(Tc));
   }
 
   // Saturation pressure of water — IAPWS-IF97, region 4 (saturation equation). T in K, result in Pa.
@@ -46,5 +62,5 @@
     // the bulk modulus (Pa) and the range of its correlation (°C), for the wave speed of the water hammer
     K: waterBulkModulus, rangeK: [0, 95],
   });
-  Object.assign(PumpIt.fluids, { waterDensity, waterViscosity, waterVaporPressure, waterSoundSpeed, waterBulkModulus });
+  Object.assign(PumpIt.fluids, { waterDensity, waterViscosity, waterVaporPressure, waterSoundSpeed, waterBulkModulus, viscosityIAPWS });
 })(typeof window !== 'undefined' ? window : globalThis);

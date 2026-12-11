@@ -384,11 +384,22 @@
         const k = S.dt / net.env.rho, psi = cv.psi;
         if (one) {
           // the cavity at the station of the port: the pipe side by its characteristic, the junction side by the junction
+          // (the junction side at Pc − hz less the loss of the end of the pipe at the flow of the junction side, as the liquid
+          // step and the gas cavities take it; without that loss a K at the end let a nozzle discharge too much)
           const pt = ports[0];
           const qp = (pt.C - Pc) / pt.B;
-          const Pj = Pc - pt.hz;
-          let qj = nd.demand, ok = true;
-          const ext = shape.ext.map((x, i) => { const r = extFlow(x, Pj, outOnly, sc, st.ext[i]); ok = ok && r.ok; qj += r.m; return r.m; });
+          const side = (q) => {
+            const Pj = MOC().hasLoss(pt) ? Pc - pt.hz - MOC().portLoss(pt, q) : Pc - pt.hz;
+            let s2 = nd.demand, okk = true;
+            const ext = shape.ext.map((x, i) => { const r = extFlow(x, Pj, outOnly, sc, st.ext[i]); okk = okk && r.ok; s2 += r.m; return r.m; });
+            return { s: s2, Pj, ext, ok: okk };
+          };
+          let qj, y, ok = true;
+          if (!MOC().hasLoss(pt)) { y = side(0); qj = y.s; ok = y.ok; } else {
+            const r = solveRoot((q) => q - side(q).s, Number.isFinite(st.net) ? st.net : 0, sc);
+            y = side(r.x); qj = r.x; ok = r.ok && y.ok;
+          }
+          const Pj = y.Pj, ext = y.ext;
           const [qjOld, qpOld] = MOC().portOld(pt);
           const V = st.V + k * (psi * (qj - qp) + (1 - psi) * (qjOld - qpOld));
           if (ok && V > 0) { MOC().portSet(pt, Pc, qj, qp, V); Object.assign(nx, { P: Pj, V, out: qj - qp, net: qj, ext }); return; }

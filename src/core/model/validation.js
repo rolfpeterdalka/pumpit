@@ -25,6 +25,7 @@
   const repeatedX = (c) => { const seen = new Set(); for (const x of c.x) { if (seen.has(x)) return x; seen.add(x); } return null; };
   const curveOk = (c, min = 1) => c && c.x.length >= min && c.x.every(Number.isFinite) && c.y.every(Number.isFinite) && repeatedX(c) === null;
 
+  const lenSI = (x) => { try { return PumpIt.units.toSI(x.value, x.unit, 'length'); } catch (e) { return NaN; } };
   function checkPipe(m, p) {
     const miss = unitMiss(p);
     const need = (k) => miss.push(t('core.checklist.pipe.' + k));
@@ -50,6 +51,10 @@
     }
     if (f.model === 'roughness' && !(fin(f.eps) && f.eps.value >= 0)) need('roughness');
     if (f.model === 'relRoughness' && !(f.rel >= 0)) need('relRoughness');
+    // a roughness as large as the section or larger (relative roughness of 1 or more): Colebrook has no meaning there, and a
+    // run did not converge (460 mm on 52.5 mm)
+    const eD = f.model === 'relRoughness' ? f.rel : f.model === 'roughness' && fin(f.eps) && f.eps.value >= 0 ? lenSI(f.eps) / M.hydraulicDiameter(p) : NaN;
+    if (eD >= 1) miss.push(t('core.checklist.pipe.roughnessAboveD', { rel: String(+eD.toPrecision(4)) }));
     if (f.model === 'explicitF' && !(f.f > 0)) need('frictionFactor');
     if (f.model === 'hw' && !(f.C > 0)) need('hwC');
     if (!(Number.isInteger(p.nParallel) && p.nParallel >= 1)) need('nParallel');

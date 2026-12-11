@@ -1094,8 +1094,8 @@ Ao escolher um catálogo, a rugosidade passa a ser a do material, e ainda pode s
             title: 'Propriedades da água',
             body: `<p>Para a água, as propriedades vêm de correlações públicas, válidas de 0 a 150 °C (fora disso, aparece um aviso). Densidade, por Kell (1975), com <i>t</i> em °C e ρ em kg/m³:</p>
 [[eq:kell]]
-<p>Viscosidade dinâmica, pela equação de Vogel, com <i>T</i> em K:</p>
-[[eq:vogel]]
+<p>Viscosidade dinâmica, pela formulação IAPWS 2008 para a água, na densidade de Kell, sem o aumento crítico (1 longe do ponto crítico), com <i>T</i> em K e H<sub>i</sub>, H<sub>ij</sub> os coeficientes da norma:</p>
+[[eq:iapwsMu]]
 <p>Pressão de vapor, pela equação de saturação da IAPWS-IF97, região 4, com <i>T</i> em K, n<sub>1</sub>…n<sub>10</sub> os coeficientes da norma, A = θ² + n<sub>1</sub>θ + n<sub>2</sub>, B = n<sub>3</sub>θ² + n<sub>4</sub>θ + n<sub>5</sub> e C = n<sub>6</sub>θ² + n<sub>7</sub>θ + n<sub>8</sub>:</p>
 [[eq:iapws]]
 <p>Com fluido definido pelo usuário, ρ, μ e Pv são os informados. A pressão de vapor só entra nos avisos (pressão estática abaixo dela num tubo) e no NPSH disponível.</p>`,
@@ -1142,7 +1142,7 @@ Ao escolher um catálogo, a rugosidade passa a ser a do material, e ainda pode s
 <li>Crane Co. <i>Flow of Fluids Through Valves, Fittings and Pipe</i>, Technical Paper 410 (método K/f<sub>T</sub>).</li>
 <li>Idelchik, I. E. <i>Handbook of Hydraulic Resistance</i> (orifícios).</li>
 <li>Kell, G. S. (1975). Density, thermal expansivity and compressibility of liquid water from 0 to 150 °C.</li>
-<li>Vogel, H. (1921). Equação de temperatura da viscosidade de líquidos.</li>
+<li>IAPWS (2008). Release on the IAPWS Formulation 2008 for the Viscosity of Ordinary Water Substance; Huber, M. L. et al. (2009), J. Phys. Chem. Ref. Data 38(2).</li>
 <li>IAPWS-IF97, região 4 (pressão de saturação da água).</li>
 <li>ASME B36.10M (dimensões de tubos de aço).</li>
 <li>ASME B36.19M-2018 (dimensões de tubos de aço inoxidável), na tabela do Hydraulic Institute.</li>

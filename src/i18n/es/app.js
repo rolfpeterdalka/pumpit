@@ -84,6 +84,7 @@ PumpIt.i18n.add('es', {
     status: {
       pending: '{n} pendiente(s)',
       calculated: 'Calculado',
+      editing: 'Valor sin confirmar: pulse Enter o salga del campo para calcular',
       notConverged: 'No convergió',
       refused: 'Cálculo rechazado',
       completeChecklist: 'Complete la lista de verificación para calcular',

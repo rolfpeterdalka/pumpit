@@ -15,6 +15,7 @@
   // steady state since the review of a952425). A connection at the surface stays submerged, so that a reservoir whose level
   // is its bottom (a pressure source) still supplies
   const DRY = 1e-9;
+  const ROUGH_HIGH = 0.05; // the relative roughness above which a caution says Colebrook is far beyond its data
   const dry = (nd, zEnd) => !!nd.isRes && zEnd > nd.z + DRY;
 
   // the state of a pipe with a dry end, a device of the solver (src/core/solver/devices.js) under its own key: open, it
@@ -39,7 +40,7 @@
 
   // pipe data in SI, by pipe id (also used by the compressible mode): section, length, friction model, ΣK of the
   // fittings, parallel tubes and the elevations where the pipe connects
-  function pipeData(eff, si, errors) {
+  function pipeData(eff, si, errors, warnings = null) {
     const jById = new Map(eff.junctions.map((j) => [j.id, j]));
     const pp = new Map();
     for (const p of eff.pipes) {
@@ -73,6 +74,10 @@
       if (fr.model === 'roughness') eD = si(fr.eps, 'length') / Dh;
       else if (fr.model === 'relRoughness') eD = fr.rel;
       else if (fr.model === 'smooth') eD = 0;
+      // a roughness as large as the section or larger has no meaning in Colebrook (the checklist refuses it); above 5 % of
+      // it the equation is far beyond the data it was drawn from
+      if (eD >= 1) { errors.push(t('core.solver.roughnessAboveD', { id: p.id, rel: +eD.toPrecision(4) })); continue; }
+      if (eD > ROUGH_HIGH && warnings) warnings.push({ level: 'caution', text: t('core.solver.roughnessHigh', { id: p.id, rel: +eD.toPrecision(4) }), obj: 'p:' + p.id });
       else if (fr.model === 'explicitF') { fm = 'explicit'; fx = fr.f; }
       else if (fr.model === 'hw') { fm = 'hw'; C = fr.C; }
       else if (fr.model === 'frictionless') fm = 'none';
@@ -123,7 +128,7 @@
     const env = { rho, mu, pv: fl.pv, patm, g, reLam, reTurb, fluid: fl };
 
     const jById = new Map(eff.junctions.map((j) => [j.id, j]));
-    const pp = pipeData(eff, si, errors); // pipe data in SI
+    const pp = pipeData(eff, si, errors, warnings); // pipe data in SI
 
     // laminar correction factor of the K values, against the Crane fT or the pipe's own turbulent f; continuous at Re_lam
     // and Re_turb

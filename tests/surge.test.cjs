@@ -463,6 +463,21 @@ console.log('\nG2  Devices, finite reservoir and friction that varies');
   check('air valve: the pressure of the line would fall far below vacuum without it', Xb.P.min < 0, `${f3(kPa(Xb.P.min))} kPa`);
   check('air valve: it lets air in and holds the pressure above the vapour pressure', Xa.Va.max > 0 && Xa.P.min > 2340 && ra.log.some((e) => e.obj === 'j:2' && e.params.to === 'admit'), `${f3(kPa(Xa.P.min))} kPa, ${(Xa.Va.max * 1e3).toFixed(2)} L of air`);
   check('air valve: the air goes out again and the valve closes', ra.log.some((e) => e.obj === 'j:2' && e.params.to === 'expel') && ra.log.some((e) => e.obj === 'j:2' && e.params.from !== 'closed' && e.params.to === 'closed'));
+  // an air valve whose steady pressure is already below its opening pressure (the atmosphere): a warning, as a relief valve
+  // above its set pressure (TODO of the own review of ba5b909)
+  const avLow = () => {
+    const m = base();
+    J(m, 'flow', 1, { Q: q(area(0.3), 'm³/s'), dir: 'in' });
+    J(m, 'airValve', 2, { avType: 'both', CdAin: q(50, 'cm²'), CdAout: q(5, 'cm²'), Tair: q(20, '°C') });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(60, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 500, 0.3, 0.02, 1000);
+    pipe(m, 2, 2, 3, 500, 0.3, 0.02, 1000);
+    control(m, 0.01, 1, { cavitation: 'none' });
+    return simulate(m);
+  };
+  const airW = (r) => (r.warnings || []).some((w) => w.obj === 'j:2' && /already below its opening pressure/.test(w.text));
+  const rl = avLow();
+  check('air valve: a steady pressure below its opening pressure is warned of; none above it', rl.ok && airW(rl) && !airW(ra), rl.ok ? '' : rl.errors.join('; '));
 
   // the friction that varies with the Reynolds number: the steady state holds, and a transient differs from the steady
   // friction once the flows change
@@ -1927,6 +1942,33 @@ console.log('\nReview of b26d626, block 2');
   M.setField(m, 'base', 'j:1', 'surge', null);
   const last = (sid) => { const d = M.effValue(m, sid, 'j:1', 'surge'); return d && d.tables ? d.tables[0].v[1] : null; };
   check('b26d626-4 removing the block in the base keeps 8 m in C and its grandchild\'s 5 m (8 m before); D, which inherited it, loses its fragment', last(C.id) === 8 && last(G.id) === 5 && last(D.id) === null, `${last(C.id)} / ${last(G.id)} / ${last(D.id)}`);
+}
+
+console.log('\nTODO of the own review of ba5b909: a vapour cavity at a node with one pipe takes the loss of its end');
+{
+  // 300 m from 400 kPa(a) to an exit valve (K 1) into 0.5 kPa(a), a K of 5 at the end of the pipe; the reservoir falls to
+  // 1 kPa(a) and the end of the pipe reaches the vapour pressure while the liquid still leaves: the junction side is the
+  // cavity less the loss of the end at its flow (it took the cavity pressure itself, and discharged 15.74 kg/s for 6.43)
+  const m = M.newModel();
+  const r1 = Object.assign(M.newJunction('reservoir', 1, 0, 0), { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(400, 'kPa(a)') });
+  const ev = Object.assign(M.newJunction('exitvalve', 2, 0, 0), { elevation: q(0, 'm'), lossModel: 'K', K: 1, Pout: q(0.5, 'kPa(a)'), pipeK: { 1: { kIn: 5, kOut: 5 } } });
+  const p = Object.assign(M.newPipe(1, 1, 2), { length: q(300, 'm') });
+  m.junctions = [r1, ev]; m.pipes = [p];
+  r1.surge = { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1, 0.3], v: [400e3, 400e3, 1e3], tUnit: 's', vUnit: 'Pa(a)' }], repeat: false, interp: 'linear' };
+  m.solution.surge = Object.assign(SG.inputs.newControl(), { on: true, duration: q(14, 's'), cavitation: 'dvcm', friction: 'steady', dtMode: 'given', dt: q(0.005, 's') });
+  p.surge = Object.assign({}, p.surge || {}, { wave: 'given', a: q(1000, 'm/s') });
+  const r = SG.run(M.effective(m, 'base'));
+  let nc = 0, worst = 0, qmax = 0;
+  if (r.ok) {
+    const s = r.pipes[1].series, n = s.P.length - 1, js = r.junctions[2].series, A = r.steady.pipes[1].A, rho = PumpIt.fluids.evaluate(m.system).rho;
+    for (let k = 0; k < r.times.length; k++) {
+      if (!(s.V[n][k] > 0)) continue;
+      const qd = s.mD[n][k], loss = 5 * qd * Math.abs(qd) / (2 * rho * A * A);
+      nc++; qmax = Math.max(qmax, Math.abs(qd));
+      worst = Math.max(worst, Math.abs(s.P[n][k] - js.P[k] - loss) / Math.max(1, loss));
+    }
+  }
+  check('a cavity at the end of the pipe: the junction side is the cavity less the loss of the end, at the flow it discharges', r.ok && nc > 100 && qmax > 5 && qmax < 7 && worst < 1e-6, `${nc} steps, ${qmax.toFixed(3)} kg/s, ${worst.toExponential(2)}`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

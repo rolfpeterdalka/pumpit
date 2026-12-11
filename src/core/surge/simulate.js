@@ -33,6 +33,8 @@
     if (B.errors.length) return { errors: B.errors, warnings: B.warnings };
     const net = B.net, c = net.control;
     const dur = U.toSI(c.duration.value, c.duration.unit, 'time');
+    // a duration that is empty or not above zero (the checklist refuses it; a direct run never loops on it)
+    if (!(dur > 0) || !Number.isFinite(dur)) return { errors: [t('surge.error.duration')], warnings: B.warnings };
     const N = opts.steps > 0 ? Math.floor(opts.steps) : SG.network.stepsOf(dur, net.dt);
     const ctx = { rho: net.env.rho, patm: net.env.patm };
     const byJ = new Map(net.boundaries.map((x) => [x.jid, x]));

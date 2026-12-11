@@ -458,6 +458,9 @@
     const P0 = gen.st.P;
     const ma0 = has(jc.mAir0, 'mass') && jc.mAir0.value > 0 ? si(jc.mAir0, 'mass') : 0;
     const Va0 = ma0 > 0 ? ma0 * RT / P0 : 0;
+    // without air in the steady state, whose pressure should stay above its opening pressure (as a relief valve below its
+    // set pressure): already below it, it lets air in as the run starts, with no event behind it
+    if (CdAin > 0 && !(ma0 > 0) && P0 < Popen) net.warn('warning', 'surge.warn.airSteady', { id: j.id }, 'j:' + j.id);
     const big = sectionVolume(ports);
     const stateOf = (Va, mair) => (!(Va > 0) ? 'closed' : mair > 0 ? 'admit' : mair < 0 ? 'expel' : 'hold');
     const b = {

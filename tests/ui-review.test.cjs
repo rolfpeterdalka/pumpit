@@ -1837,8 +1837,8 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
   app.setVal('p:1', 'material.kind', 'hdpe');
   ok('E1 HDPE in the child: OD 225 SDR 11', pipe().material.nps === '225' && pipe().material.sch === '11');
   app.clearOv('p:1', 'material.kind');
-  ok('E1 restored from HDPE: steel 8" Sch 80, 193.68 mm, 72.15653 L/s (was Sch 40, 81.35626 L/s)',
-    pipe().material.sch === '80' && d(child) === 193.68 && near(flow(), 72.15653, 1e-6) && flow() === q8 && own() === '', `${pipe().material.sch} ${flow()} ${own()}`);
+  ok('E1 restored from HDPE: steel 8" Sch 80, 193.68 mm, 72.15674 L/s (was Sch 40, 81.35626 L/s)',
+    pipe().material.sch === '80' && d(child) === 193.68 && near(flow(), 72.15674, 1e-6) && flow() === q8 && own() === '', `${pipe().material.sch} ${flow()} ${own()}`);
   // a size of the child's own, in a catalogue of the same sizes, stays; its series of stainless steel does not
   start({ kind: 'steel', nps: '8', sch: '80' });
   app.setVal('p:1', 'material.nps', '2');
@@ -1861,10 +1861,10 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
   at('base');
   app.setVal('p:1', 'material.nps', '24');
   const q24 = direct({ kind: 'steel', nps: '24', sch: 'XS' });
-  ok('E8 NPS 24 in the base: the child calculates 24" XS, 584.20 mm and 1300.79981 L/s, as the direct choice (was 547.67 mm, 1099.08631 L/s)',
-    pipe(child).material.nps === '24' && d(child) === 584.2 && flow(child) === q24 && near(q24, 1300.79981, 1e-8), `${d(child)} ${flow(child)}`);
+  ok('E8 NPS 24 in the base: the child calculates 24" XS, 584.20 mm and 1300.80210 L/s, as the direct choice (was 547.67 mm, 1099.08831 L/s)',
+    pipe(child).material.nps === '24' && d(child) === 584.2 && flow(child) === q24 && near(q24, 1300.80210, 1e-8), `${d(child)} ${flow(child)}`);
   ok('E8 … and the grandchild, which inherits from the child', d(grand) === 584.2);
-  ok('E8 the base keeps Sch 80: 547.67 mm and 1099.08631 L/s', d('base') === 547.67 && near(flow('base'), 1099.08631, 1e-8));
+  ok('E8 the base keeps Sch 80: 547.67 mm and 1099.08831 L/s', d('base') === 547.67 && near(flow('base'), 1099.08831, 1e-8));
   app.setVal('p:1', 'material.nps', '8');
   ok('E8 the base back to NPS 8: the child is 8" XS again, with nothing but its series', d(child) === 193.68 && own() === 'p:1|material.sch', own());
   app.undo();
@@ -1896,7 +1896,7 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
   start({ kind: 'user', nps: '4', sch: '40' }, { kind: 'circular', d: q(100, 'mm') });
   app.setVal('p:1', 'geometry.d', q(200, 'mm'));
   const q200 = flow();
-  ok('E5 200 mm in the child: 78.51651 L/s', near(q200, 78.51651, 1e-6), String(q200));
+  ok('E5 200 mm in the child: 78.51674 L/s', near(q200, 78.51674, 1e-6), String(q200));
   at('base');
   app.setVal('p:1', 'material.kind', 'steel');
   ok('E5 steel in the base: the child calculates steel 4" Sch 40, 102.26 mm, and keeps its 200 mm dormant',
@@ -1905,9 +1905,9 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
   at('base');
   app.setVal('p:1', 'material.kind', 'user');
   app.setVal('p:1', 'geometry.d', q(100, 'mm'));
-  ok('E5 saved, opened, and the base back to 100 mm user-defined: the child has its 200 mm and 78.51651 L/s (was 100 mm, 12.60423 L/s)',
+  ok('E5 saved, opened, and the base back to 100 mm user-defined: the child has its 200 mm and 78.51674 L/s (was 100 mm, 12.60428 L/s)',
     d(child) === 200 && flow(child) === q200 && own() === 'p:1|geometry.d' && !app.model.scenarios.list[1].parked, `${d(child)} ${own()}`);
-  ok('E5 the base calculates its 100 mm', d('base') === 100 && near(flow('base'), 12.60423, 1e-6));
+  ok('E5 the base calculates its 100 mm', d('base') === 100 && near(flow('base'), 12.60428, 1e-6));
   app.undo(); app.undo();
   ok('E5 two undos: steel in both, the 200 mm dormant again', d(child) === 102.26 && !!app.model.scenarios.list[1].parked);
   // a pipe deleted takes its dormant section with it
@@ -1921,11 +1921,11 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
   app.setVal('p:1', 'geometry.width', q(200, 'mm'));
   app.setVal('p:1', 'geometry.height', q(150, 'mm'));
   const qRect = flow();
-  ok('E6 a rectangle 200 × 150 mm in the child: 68.01627 L/s', near(qRect, 68.01627, 1e-6), String(qRect));
+  ok('E6 a rectangle 200 × 150 mm in the child: 68.01648 L/s', near(qRect, 68.01648, 1e-6), String(qRect));
   at('base');
   app.setVal('p:1', 'material.kind', 'steel');
-  ok('E6 steel in the base: the child is circular steel 4" Sch 40, 13.37272 L/s, as the control (was the rectangle, 68.01627 L/s)',
-    pipe(child).geometry.kind === 'circular' && d(child) === 102.26 && flow(child) === flow('base') && near(flow(child), 13.37272, 1e-6), `${pipe(child).geometry.kind} ${flow(child)}`);
+  ok('E6 steel in the base: the child is circular steel 4" Sch 40, 13.37277 L/s, as the control (was the rectangle, 68.01648 L/s)',
+    pipe(child).geometry.kind === 'circular' && d(child) === 102.26 && flow(child) === flow('base') && near(flow(child), 13.37277, 1e-6), `${pipe(child).geometry.kind} ${flow(child)}`);
   app.setVal('p:1', 'material.kind', 'user');
   ok('E6 the base user-defined again: the rectangle of the child comes back', pipe(child).geometry.kind === 'rectangular' && flow(child) === qRect);
   // the child restores the material of a base of a catalogue: its rectangle goes dormant, and comes back with its own
@@ -1969,12 +1969,12 @@ console.log('\nReview of e81e282: catalogue pipes across scenarios and the first
     inp.value = text; inp.fire('change');
   };
   typeIn(child, 'kIn', '1');
-  ok('E7 K arriving 1 in an empty row of the child: that field alone, 71.58775 L/s', own(child, 'j:2|') === 'j:2|pipeK.1.kIn' && near(flow(child), 71.58775, 1e-6), own(child, 'j:2|'));
+  ok('E7 K arriving 1 in an empty row of the child: that field alone, 71.58796 L/s', own(child, 'j:2|') === 'j:2|pipeK.1.kIn' && near(flow(child), 71.58796, 1e-6), own(child, 'j:2|'));
   typeIn('base', 'elev', '20');
-  ok('E7 the base raises the connection to 20 m: the child follows, 49.78470 L/s (was 71.58775 L/s)',
-    near(flow('base'), 49.78470, 1e-6) && near(flow(child), 49.78470, 1e-6) && M.getObj(M.effective(app.model, child), 'j:2').pipeK[1].kIn === 1, String(flow(child)));
+  ok('E7 the base raises the connection to 20 m: the child follows, 49.78487 L/s (was 71.58796 L/s)',
+    near(flow('base'), 49.78487, 1e-6) && near(flow(child), 49.78487, 1e-6) && M.getObj(M.effective(app.model, child), 'j:2').pipeK[1].kIn === 1, String(flow(child)));
   reopen();
-  ok('E7 saved and opened again: the same', near(flow(child), 49.78470, 1e-6) && own(child, 'j:2|') === 'j:2|pipeK.1.kIn');
+  ok('E7 saved and opened again: the same', near(flow(child), 49.78487, 1e-6) && own(child, 'j:2|') === 'j:2|pipeK.1.kIn');
 }
 
 // ------------------------------------------------------------ another model in place of the one open (review of e81e282)
@@ -2054,7 +2054,7 @@ console.log('\nReview of e81e282: another model in place of the one open');
   const kIn = (m = app.model) => { const pk = M.getObj(M.effective(m, m.scenarios.current), 'j:2').pipeK; return pk && pk[1] ? pk[1].kIn || 0 : 0; };
   const open = (text, name = 'B.json') => { UI.files.openFile({ name, text }); return readers[readers.length - 1]; };
   const startA = () => { app.loadModel(JSON.parse(A), { fit: false }); app.undoStack = []; app.redoStack = []; readers.length = 0; toasts.length = 0; };
-  const isB = (m = app.model) => m.title === 'B' && len(m) === 1600 && kIn(m) === 0 && near(flow(m), 50.17091, 1e-6);
+  const isB = (m = app.model) => m.title === 'B' && len(m) === 1600 && kIn(m) === 0 && near(flow(m), 50.17109, 1e-6);
   const savedB = () => isB(JSON.parse(saved));
   // the length of P1 as the inspector draws it (its unit selector on m, as the page shows it)
   const lengthField = () => {
@@ -2065,15 +2065,15 @@ console.log('\nReview of e81e282: another model in place of the one open');
 
   // item 2: the length of P1 being typed in A when B is dropped
   startA();
-  ok('F2 A: 800 m, 72.15653 L/s; B: 1600 m, 50.17091 L/s', near(flow(), 72.15653, 1e-6) && near(flow(JSON.parse(B)), 50.17091, 1e-6));
+  ok('F2 A: 800 m, 72.15674 L/s; B: 1600 m, 50.17109 L/s', near(flow(), 72.15674, 1e-6) && near(flow(JSON.parse(B)), 50.17109, 1e-6));
   let inp = lengthField();
   typing(inp, '1200');
   open(B).finish();
-  ok('F2 B opens with its own 1600 m and 50.17091 L/s, and is saved so (was 1200 m, 58.36357 L/s)', isB() && savedB(), `${len()} ${flow()}`);
+  ok('F2 B opens with its own 1600 m and 50.17109 L/s, and is saved so (was 1200 m, 58.36376 L/s)', isB() && savedB(), `${len()} ${flow()}`);
   inp.value = '1300'; inp.fire('change');
   ok('F2 a late change of the field of A writes nothing into B', isB() && app.undoStack.length === 2, String(len()));
   app.undo();
-  ok('F2 undo of the open: A with the 1200 m typed in it, 58.36357 L/s', app.model.title === 'A' && len() === 1200 && near(flow(), 58.36357, 1e-6), `${len()} ${flow()}`);
+  ok('F2 undo of the open: A with the 1200 m typed in it, 58.36376 L/s', app.model.title === 'A' && len() === 1200 && near(flow(), 58.36376, 1e-6), `${len()} ${flow()}`);
   app.undo();
   ok('F2 undo again: A as it was, 800 m', app.model.title === 'A' && len() === 800);
   // the same with K arriving of P1 at J2 being typed in A
@@ -2081,7 +2081,7 @@ console.log('\nReview of e81e282: another model in place of the one open');
   inp = all(UI.pipeLossesTable.build('j:2', M.getObj(app.eff(), 'j:2'))).find((n) => n.id === 'pk-2-1-kIn');
   typing(inp, '100');
   open(B).finish();
-  ok('F2 the cell: B keeps its 1600 m, no loss and 50.17091 L/s, and is saved so (was K arriving 100, 37.69938 L/s)', isB() && savedB(), `${kIn()} ${flow()}`);
+  ok('F2 the cell: B keeps its 1600 m, no loss and 50.17109 L/s, and is saved so (was K arriving 100, 37.69938 L/s)', isB() && savedB(), `${kIn()} ${flow()}`);
   inp.value = '200'; inp.fire('change');
   ok('F2 a late change of the cell of A writes nothing into B', isB());
   app.undo();
@@ -2129,7 +2129,7 @@ console.log('\nReview of e81e282: another model in place of the one open');
   });
   ok('F3 delete the child of A, B dropped: the child of B stays', closed && isB() && s1() && s1().name === 'child of B');
   closed = dialogCase('convert', () => UI.dialogs.modal({ title: 'Converter', body: '', actions: [{ label: 'Cancelar' }, { label: 'Aplicar', primary: true, onClick: () => app.setVal('p:1', 'length', { value: 800000, unit: 'mm' }) }] }));
-  ok('F3 a conversion of the length of A to mm, B dropped: B keeps 1600 m (was 800000 mm, 72.15653 L/s)', closed && isB() && app.model.pipes[0].length.unit === 'm' && savedB());
+  ok('F3 a conversion of the length of A to mm, B dropped: B keeps 1600 m (was 800000 mm, 72.15674 L/s)', closed && isB() && app.model.pipes[0].length.unit === 'm' && savedB());
   // control: a file refused leaves the box of A open, and A works
   startA();
   UI.dialogs.confirmBox('Excluir', '', 'Excluir', () => { app.pushUndo(); M.deleteScenario(app.model, 's1'); app.changed(); });
@@ -2244,7 +2244,7 @@ console.log('\nA pipe drawn from a pipe with a reduction of its inner diameter (
   const id = app.addPipe(1, 2);
   const p2 = app.model.pipes.find((p) => p.id === id);
   const f1 = flow(1), f2 = flow(id);
-  ok('A1 the pipe drawn from P1 at 30 % gets 30 %, 70 mm inside, the same flow (4.89097 L/s; was 12.60423)',
+  ok('A1 the pipe drawn from P1 at 30 % gets 30 %, 70 mm inside, the same flow (4.89097 L/s; was 12.60428)',
     p2.idReduction === 30 && Math.abs(f1 - f2) <= 1e-3 && Math.abs(f2 - 4.89097) <= 1e-3, `${f1.toFixed(5)} / ${f2.toFixed(5)}`);
   app.sel = null; app.selSet = new Set();
   app.model.pipes.length = 0;
@@ -2469,7 +2469,7 @@ console.log('\nReview of f309c58: the inspector, the scenarios and the results')
   app.setVal('j:1', 'liquidElev', M.q(65, 'm')); // the change of the field, which the click makes first
   add.fire('click');
   ok('f309c58 item 7: the table starts at the level confirmed by the click, 65 m', JSON.stringify(J1().time.tables[0].v) === '[65,65]', JSON.stringify(J1().time.tables[0].v));
-  ok('… and keeps 92.1734 m³/h at 0, 10 and 20 min', Q1('base').join() === '92.1734,92.1734,92.1734', Q1('base').join());
+  ok('… and keeps 92.1736 m³/h at 0, 10 and 20 min', Q1('base').join() === '92.1736,92.1736,92.1736', Q1('base').join());
 
   // item 3: a point edited in the child is an override of the tables only; the use of the parent still reaches it
   fresh('s1');
@@ -2481,7 +2481,7 @@ console.log('\nReview of f309c58: the inspector, the scenarios and the results')
   ok('f309c58 item 3: a point edited in the child overrides only its tables', own() === 'j:1|time.tables', own());
   app.model.scenarios.current = 'base';
   app.setVal('j:1', 'time.use', false);
-  ok('… so the data put aside in the parent are aside in the child too', J1('s1').time.use === false && Q1('s1').join() === '74.6622,74.6622,74.6622', Q1('s1').join());
+  ok('… so the data put aside in the parent are aside in the child too', J1('s1').time.use === false && Q1('s1').join() === '74.6625,74.6625,74.6625', Q1('s1').join());
 
   // item 17: the data removed in the parent take the fragments of the child with them; a fragment saved is no data
   fresh('base');
