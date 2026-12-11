@@ -54,3 +54,7 @@
 ## Calculation (from the own review of fd8e6ab)
 
 - [x] Water viscosity at low temperatures: the Vogel equation (`waterViscosity` in `src/core/fluids/water.js`) is 3.2 % below the IAPWS 2008 value at 0 °C (1.7339 against 1.7914 mPa·s), 1.9 % at 5 °C and 1.0 % at 10 °C; from 15 to 100 °C it stays within 0.5 %. It moves the friction factor little in turbulent flow but the laminar losses in proportion. Consider the IAPWS 2008 formulation for liquid water at atmospheric pressure, or a fit that holds near 0 °C.
+
+## Calculation (from the own review of 2699dc6)
+
+- [ ] Gas, Hazen-Williams pipe: the compressible mode takes it as Darcy with the roughness kept in the pipe (`frictionOf` in `src/core/gas/network.js`), but that roughness is not checked against the diameter, as the checklist and `pipeData` do for the roughness models. A hidden roughness at or above the diameter gives Colebrook no meaning. Check it there, or take the default roughness when it is not below the diameter.

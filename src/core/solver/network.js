@@ -74,13 +74,13 @@
       if (fr.model === 'roughness') eD = si(fr.eps, 'length') / Dh;
       else if (fr.model === 'relRoughness') eD = fr.rel;
       else if (fr.model === 'smooth') eD = 0;
+      else if (fr.model === 'explicitF') { fm = 'explicit'; fx = fr.f; }
+      else if (fr.model === 'hw') { fm = 'hw'; C = fr.C; }
+      else if (fr.model === 'frictionless') fm = 'none';
       // a roughness as large as the section or larger has no meaning in Colebrook (the checklist refuses it); above 5 % of
       // it the equation is far beyond the data it was drawn from
       if (eD >= 1) { errors.push(t('core.solver.roughnessAboveD', { id: p.id, rel: +eD.toPrecision(4) })); continue; }
       if (eD > ROUGH_HIGH && warnings) warnings.push({ level: 'caution', text: t('core.solver.roughnessHigh', { id: p.id, rel: +eD.toPrecision(4) }), obj: 'p:' + p.id });
-      else if (fr.model === 'explicitF') { fm = 'explicit'; fx = fr.f; }
-      else if (fr.model === 'hw') { fm = 'hw'; C = fr.C; }
-      else if (fr.model === 'frictionless') fm = 'none';
       const fT = H.craneFT(Dh);
       let Ksum = 0;
       // a negative quantity or coefficient would turn a loss into a gain, an empty one into no loss
