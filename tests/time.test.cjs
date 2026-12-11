@@ -2009,5 +2009,29 @@ console.log('\nReview of b26d626, block 3');
   check('b26d626-9 a new tank marks its table as the program\'s', TM.tanks.newTank({ elevation: q(0, 'm') }).table.auto === true);
 }
 
+console.log('\nOwn review of 8d6f206: the first step of a tank found at the start keeps each pipe at its own connection');
+{
+  // reservoir J3 (12 m) → P2 50 m, 100 mm, f 0.02 → tank J1 (bottom 0, 10 m, 10 m², level found at the start), P2 at 5 m
+  // (or 2 m deep), P1 at the bottom → P1 50 m → 20 L/s out at J4. The flows hold, so every step is the same steady state:
+  // the step at 0 s put P2 at the bottom, 0.49 bar above its pressure at 5 m (1.833 against 1.343 bar(a))
+  const mk = (pk, connBy) => {
+    const m = base();
+    junction(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(12, 'm'), surfP: q(0, 'kPa(g)') });
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(3, 'm'), surfP: q(0, 'kPa(g)'), connBy, pipeK: pk,
+      tank: tank(0, 10, 10, { known: { level: false, pressure: true } }) });
+    junction(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(20, 'L/s'), dir: 'out' });
+    pipe(m, 2, 3, 1, 50, 0.1, 0.02);
+    pipe(m, 1, 1, 4, 50, 0.1, 0.02);
+    control(m, 120, 60);
+    return m;
+  };
+  for (const [what, pk, connBy] of [['at 5 m', { 2: { elev: q(5, 'm') } }, 'elevation'], ['2 m deep', { 2: { depth: q(2, 'm') } }, 'depth']]) {
+    const r = simulate(mk(pk, connBy));
+    const Pout = series(r, 'pipes', 2, 'Pout'), s0 = r.snapshot(0);
+    check(`P2 ${what}: the same pressure at the tank in every step, the snapshot of 0 s too`, Pout.every((x) => near(x, Pout[2], 1e-6)) && near(s0.pipes[2].Pout, Pout[2], 1e-6)
+      && near(s0.pipes[2].zout, connBy === 'depth' ? r.series.tanks[1].zs[0] - 2 : 5, 1e-9), Pout.map((x) => (x / 1e5).toFixed(4)).join(' ') + ' bar(a)');
+  }
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

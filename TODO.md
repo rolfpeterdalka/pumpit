@@ -58,3 +58,7 @@
 ## Calculation (from the own review of 2699dc6)
 
 - [ ] Gas, Hazen-Williams pipe: the compressible mode takes it as Darcy with the roughness kept in the pipe (`frictionOf` in `src/core/gas/network.js`), but that roughness is not checked against the diameter, as the checklist and `pipeData` do for the roughness models. A hidden roughness at or above the diameter gives Colebrook no meaning. Check it there, or take the default roughness when it is not below the diameter.
+
+## Calculation (from the own review of 8d6f206)
+
+- [ ] Device states, a run that takes its 50 passes: the loop of the device states (`run` in `src/core/solver/solver.js`, the same in `src/core/gas/solver.js`) ends after 50 passes without a cycle as if it had settled. The solution reported is that of the states before the last review, while the states given to `postprocess` (and shown on the devices) are the new ones, and no warning says so. It takes 50 different states in a row, which no example or fuzz reached. Warn there, as for a cycle, and report the states of the solution.

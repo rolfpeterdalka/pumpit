@@ -589,11 +589,22 @@
       const kk = sub ? k + 0.5 : k; // a step between two of the clock is never the first one
       const central = P.method === 'central' && k > 0, implicit = P.method === 'implicit' && k > 0;
       const levels = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
-      const out = central ? centralStep(P, st, k, tk, prev, sink) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
+      let out = central ? centralStep(P, st, k, tk, prev, sink) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
       if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors });
       if (k === 0 && !sub) {
         const err = resolveStart(P, st, R, out);
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
+        // the first step again, with the tanks and vessels at the state found (own review of 8d6f206): their free node
+        // joined every pipe at one elevation, so a pipe connected higher up (by elevation or by depth) had the pressure
+        // of its end off by the column between them, at the start and in its extremes (0.49 bar for 5 m of water), and a
+        // connection above the surface found was wet. The flows stay those found while every connection is under that
+        // surface; the forward method starts from the flows of the step. The snapshot of the step takes the same model
+        if (P.tanks.some((T) => T.free) || P.vessels.some((Vs) => Vs.free)) {
+          for (const T of P.tanks) T.free = false;
+          for (const Vs of P.vessels) Vs.free = false;
+          out = solveStep(P, st, 0, tk, P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i])), out, sink);
+          if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors });
+        }
       }
       // the forward method: a relief or a vent that acts at tk (a relief pressure a table lowered there) lets the gas out
       // at tk, so the interval starts from the gas the step was solved with, and the log tells it at tk (review of b96997b,
