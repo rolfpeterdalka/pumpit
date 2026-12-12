@@ -2033,5 +2033,60 @@ console.log('\nOwn review of 1e610e6: a pump beyond zero flow, and a dry end in 
     near(lowT, 2340, 1e-6) && cavT > 3 && worst < 1e-9, `lowest ${f3(kPa(lowT))} kPa(a), ${cavT} steps in a cavity, ${(worst * 1e3).toExponential(2)} L`);
 }
 
+console.log('\nOwn review of e4658aa: a cavity that collapses into a liquid below its pressure, and a pump back at its speed');
+{
+  // the gravity example with its valve by opening (Cv 3000, equal percentage, R = 50) closed from 0.1 s to 0.15 s, a =
+  // 1000 m/s, vapour cavities: with ψ < 1 a collapsing cavity could leave its station liquid far below the vapour pressure
+  // (−3.263 kPa(a) with ψ = 0.5, −1.529 kPa(a) with ψ = 0.75 in these 3 s, −82.9 kPa(a) later on); the cavity now forms
+  // again from no volume (W-68). With ψ = 1
+  // that never happens and the run is as before
+  const gravity = (psi) => {
+    const m = PumpIt.examples.get('gravity').build();
+    const v = m.junctions.find((x) => x.type === 'valve');
+    Object.assign(v, { lossModel: 'opening', open: 100, CvMax: 3000, char: 'equalPct', R: 50 });
+    v.surge = { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1, 0.15], v: [100, 100, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'linear' };
+    m.solution.surge = Object.assign(SG.inputs.newControl(), { on: true, duration: q(3, 's'), cavitation: 'dvcm', psi, friction: 'steady', dtMode: 'given', dt: q(0.005, 's'), stations: 'all' });
+    for (const p of m.pipes) p.surge = Object.assign({}, p.surge || {}, { wave: 'given', a: q(1000, 'm/s') });
+    const r = simulate(m);
+    let lo = Infinity, cav = 0;
+    for (const id in r.pipes) {
+      const S = r.pipes[id].series;
+      for (const row of S.P) for (const x of row) lo = Math.min(lo, x);
+      for (const row of S.V) for (const x of row) if (x > 0) cav++;
+    }
+    const X = Object.values(r.extremes.pipes);
+    return { lo, cav, Pmax: Math.max(...X.flatMap((x) => [...x.Pmax])) };
+  };
+  const g5 = gravity(0.5), g75 = gravity(0.75), g1 = gravity(1);
+  const line = (x) => `lowest ${f3(kPa(x.lo))} kPa(a), ${x.cav} samples in a cavity, highest ${kPa(x.Pmax).toFixed(1)} kPa(a)`;
+  check('e4658aa-1 vapour cavities with ψ = 0.5: no station below the vapour pressure after a collapse', g5.cav > 100 && near(g5.lo, g1.lo, 1e-6), line(g5));
+  check('… with ψ = 0.75 too', g75.cav > 100 && near(g75.lo, g1.lo, 1e-6), line(g75));
+  check('… with ψ = 1 the lowest is the vapour pressure of the water', g1.cav > 100 && g1.lo > 2300 && g1.lo < 2400, line(g1));
+}
+{
+  // T8 with its pump running at its speed (no trip), and the discharge reservoir raised from 500 to 1200 kPa(a) between
+  // 0.05 s and 0.1 s: the flow goes back through the pump while it turns at 100 %, where its head is that of W-67, 70 +
+  // 1000·Q², so the 107.264 m between the reservoirs settle the flow at the root of 70 + 1260.2·Q² (−171.6 kg/s). Before,
+  // the pump at its steady speed took the curve carried below zero flow, 70 − 1000·Q², and drove the reverse flow
+  const m = t8();
+  m.junctions.find((x) => x.id === 2).surge = { use: false };
+  m.junctions.find((x) => x.id === 3).surge = { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.05, 0.1], v: [500, 500, 1200], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'linear' };
+  m.solution.surge.duration = q(30, 's');
+  const r = simulate(m), sj = r.junctions[2].series, n = r.times.length;
+  let worst = 0, back = 0;
+  for (let i = 0; i < n; i++) {
+    const Q = sj.m[i] / 998.2;
+    if (!(Q < -1e-3)) continue;
+    back++;
+    worst = Math.max(worst, Math.abs(sj.dH[i] - (70 + 1000 * Q * Q)));
+  }
+  const X = Object.values(r.extremes.pipes);
+  const Pmax = Math.max(...X.flatMap((x) => [...x.Pmax])), Pmin = Math.min(...X.flatMap((x) => [...x.Pmin]));
+  const warned = r.warnings.some((w) => w.key === 'surge.warn.pumpReverse');
+  check('e4658aa-2 a pump at its steady speed whose flow goes back: its head 70 + 1000·Q² (W-67), the flow settles at −171.6 kg/s',
+    near(sj.m[n - 1], -171.6, 0.1) && back > 2000 && worst < 1e-6 && warned && Pmin > 0 && Pmax < 1500e3,
+    `${sj.m[n - 1].toFixed(3)} kg/s at 30 s, law within ${worst.toExponential(1)} m over ${back} steps, pressures ${kPa(Pmin).toFixed(1)} to ${kPa(Pmax).toFixed(1)} kPa(a)`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -260,8 +260,13 @@
     const four = fourOn(j) && (running || startable) && curve ? fourOf(j) : null;
     const gain = four ? four.gain : gainCurve;
     const torque = four ? four.torque : torqueCurve;
-    // the law at the speed s: the steady law itself at the speed of the steady state on its curve
-    const steadyLaw = running && !controlled && !four ? { mode: 'loss', phi: lk.phi } : null;
+    // the law at the speed s: the steady law itself at the speed of the steady state on its curve, and below the curve
+    // the head of W-67, which meets it there (the steady law carries the curve below zero flow, where it made the pump
+    // drive the flow that went back through it while it kept its speed: pressures far below absolute zero; own review of
+    // e4658aa), unless the steady state is already there
+    const mLo = Number.isFinite(a2) ? xLo * N * s0 * rho : NaN;
+    const below = Number.isFinite(mLo) && !(m00 < mLo) && lk.phi;
+    const steadyLaw = running && !controlled && !four ? { mode: 'loss', phi: below ? (m) => (m < mLo ? lk.phi(mLo) - gain(m, s0) + gain(mLo, s0) : lk.phi(m)) : lk.phi } : null;
     const lawAt = (s) => (steadyLaw && s === s0 ? steadyLaw : { mode: 'loss', phi: (m) => -gain(m, s) });
     // the torque of the motor of a start
     const motor = startable ? motorCurve(j) : null;

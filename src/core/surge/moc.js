@@ -12,9 +12,10 @@
 // with the friction linearized as in Wylie and Streeter (the new flow times the modulus of the old one). C+ takes the
 // downstream-side flow of A and C− the upstream-side flow of B. A station with a cavity holds the pressure of the cavity
 // and integrates its volume with the weight ψ (DVCM, §7.3); a cavity whose volume would not stay positive collapses and
-// the station is solved as liquid in the same step. Phase G3 adds the unsteady friction of Brunone (a term at the foot
-// of each characteristic) and the discrete gas cavities (DGCM: every station holds a small mass of free gas, whose
-// volume V then holds), after the addendum of the specification.
+// the station is solved as liquid in the same step, unless that liquid would be below the pressure of the cavity: the
+// cavity then forms again, from no volume (§7.2, decision W-68). Phase G3 adds the unsteady friction of Brunone (a term
+// at the foot of each characteristic) and the discrete gas cavities (DGCM: every station holds a small mass of free gas,
+// whose volume V then holds), after the addendum of the specification.
 //
 // The ends of a pipe are ports of the junctions (src/core/surge/boundaries.js): a port gives the characteristic that
 // leaves the pipe there, P = C − B·q with q the flow into the junction, and takes back the pressure and the two flows.
@@ -204,7 +205,9 @@
       const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
       if (V[i] > 0 || pl < Pc) {
         const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
-        const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+        // a cavity that collapses while the liquid would be below its pressure forms again from no volume (W-68)
+        let vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+        if (!(vol > 0) && pl < Pc) vol = k * psi * (qD - qU);
         if (vol > 0) { Pn[i] = Pc; mUn[i] = qU; mDn[i] = qD; Vn[i] = vol; cavs++; continue; }
       }
       Pn[i] = pl; mUn[i] = m; mDn[i] = m; Vn[i] = 0;
@@ -226,7 +229,9 @@
         const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
         if (V[i] > 0 || pl < Pc) {
           const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
-          const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+          // a cavity that collapses while the liquid would be below its pressure forms again from no volume (W-68)
+          let vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+          if (!(vol > 0) && pl < Pc) vol = k * psi * (qD - qU);
           if (vol > 0) { Pn[i] = Pc; mUn[i] = qU; mDn[i] = qD; Vn[i] = vol; cavs++; continue; }
         }
       }
@@ -260,7 +265,9 @@
         const Pc = sb ? cavityPc(p, i, cv, CP, BP, CM, BM) : Pv;
         if (V[i] > 0 || pl < Pc) {
           const qU = (CP - Pc) / BP, qD = (Pc - CM) / BM;
-          const vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+          // a cavity that collapses while the liquid would be below its pressure forms again from no volume (W-68)
+          let vol = V[i] + k * (psi * (qD - qU) + psi1 * (mD[i] - mU[i]));
+          if (!(vol > 0) && pl < Pc) vol = k * psi * (qD - qU);
           if (vol > 0) { Pn[i] = Pc; mUn[i] = qU; mDn[i] = qD; Vn[i] = vol; cavs++; continue; }
         }
       }

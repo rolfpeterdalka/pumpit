@@ -172,7 +172,10 @@
     if (!(V0 > 0) && !(pt.C < Pc)) return false;
     const qp = (pt.C - Pc) / pt.B;
     const [qjOld, qpOld] = MOC().portOld(pt);
-    const V = V0 + (S.dt / p.rho) * (cv.psi * -qp + (1 - cv.psi) * (qjOld - qpOld));
+    let V = V0 + (S.dt / p.rho) * (cv.psi * -qp + (1 - cv.psi) * (qjOld - qpOld));
+    // a cavity that collapses while the liquid of the closed end (P = C) would be below it forms again from no volume
+    // (decision W-68)
+    if (!(V > 0) && pt.C < Pc) V = (S.dt / p.rho) * cv.psi * -qp;
     if (!(V > 0)) return false;
     if (write) MOC().portSet(pt, Pc, 0, qp, V);
     return true;
@@ -403,6 +406,9 @@
           cavity = true;
         }
         const k = S.dt / net.env.rho, psi = cv.psi;
+        // a cavity that collapses into a liquid below its pressure forms again from no volume, with the flows of the step
+        // only (§7.2, decision W-68): what sets it, once the liquid is known
+        let again = null;
         if (one) {
           // the cavity at the station of the port: the pipe side by its characteristic, the junction side by the junction
           // (the junction side at Pc − hz less the loss of the end of the pipe at the flow of the junction side, as the liquid
@@ -423,7 +429,9 @@
           const Pj = y.Pj, ext = y.ext;
           const [qjOld, qpOld] = MOC().portOld(pt);
           const V = st.V + k * (psi * (qj - qp) + (1 - psi) * (qjOld - qpOld));
-          if (ok && V > 0) { MOC().portSet(pt, Pc, qj, qp, V); Object.assign(nx, { P: Pj, V, out: qj - qp, net: qj, ext }); return; }
+          const set = (Vk) => { MOC().portSet(pt, Pc, qj, qp, Vk); Object.assign(nx, { P: Pj, V: Vk, out: qj - qp, net: qj, ext }); };
+          if (ok && V > 0) { set(V); return; }
+          if (ok) again = () => { const Vk = k * psi * (qj - qp); if (pt.pipe.Pn[pt.i] < Pc && Vk > 0) set(Vk); };
         } else {
           let into = 0, ok = true;
           const qs = ports.map((pt) => { const q = portQ(pt, Pc, sc).q; into += q; return q; });
@@ -431,15 +439,18 @@
           const ext = shape.ext.map((x, i) => { const r = extFlow(x, Pc, outOnly, sc, st.ext[i]); ok = ok && r.ok; out += r.m; return r.m; });
           out -= into;
           const V = st.V + k * (psi * out + (1 - psi) * st.out);
-          if (ok && V > 0) {
+          const set = (Vk) => {
             nx.ext = ext;
             ports.forEach((pt, n) => MOC().portSet(pt, pt.C - pt.B * qs[n], qs[n], qs[n], 0));
-            Object.assign(nx, { P: Pc, V, out, net: into });
-            return;
-          }
+            Object.assign(nx, { P: Pc, V: Vk, out, net: into });
+          };
+          if (ok && V > 0) { set(V); return; }
+          if (ok) again = () => { const Vk = k * psi * out; if (nx.P < Pc && Vk > 0) set(Vk); };
         }
-        // the cavity collapses: the node is solved as liquid in the same step
+        // the cavity collapses: the node is solved as liquid in the same step, unless that liquid is below the pressure of
+        // the cavity (W-68)
         liquid();
+        if (again) again();
       },
       commit() { b.st = b.nx; },
       stateName: () => undefined,
@@ -504,42 +515,46 @@
   }
 
   // a step of an element with its cavities (§7.3): the sides go into a cavity when their pressure falls below that of
-  // the cavity, and a cavity that collapses solves the step again with that side liquid. → the new state of the sides,
-  // written into the ports: { m, P1, P2 (junction sides), V1, V2, ok }
+  // the cavity, and a cavity that collapses solves the step again with that side liquid; a side whose liquid is then
+  // below the pressure of the cavity has the cavity again, from no volume with the flows of the step only (fresh: §7.2,
+  // decision W-68). → the new state of the sides, written into the ports: { m, P1, P2 (junction sides), V1, V2, ok }
   function elementStep(e, law, S, st) {
     const p1 = e.pin, p2 = e.pout, cv = S.cv;
     const dead = !p1 || !p2 || law.mode === 'closed';
     let cav1 = !!(cv.on && p1 && st.V1 > 0), cav2 = !!(cv.on && p2 && st.V2 > 0);
-    let gone1 = false, gone2 = false;
+    let gone1 = false, gone2 = false, fresh1 = false, fresh2 = false;
     const Pc1 = cv.on && p1 ? MOC().portCavityP(p1, cv) : NaN, Pc2 = cv.on && p2 ? MOC().portCavityP(p2, cv) : NaN;
     const k = S.dt / e.rho, psi = cv.psi;
     let out = null;
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < 10; pass++) {
       const r = dead ? { m: 0, ok: true } : elementSolve(e, law, cav1, cav2, Pc1, Pc2, st.m);
       const m = r.m;
-      // the stations of the ports as liquid, and whether a side goes into a cavity
+      // the stations of the ports as liquid, and whether a side goes into a cavity (once more after it collapsed)
       const E1 = p1 ? (cav1 ? Pc1 : p1.C - p1.B * m) : NaN;
       const E2 = p2 ? (cav2 ? Pc2 : p2.C + p2.B * m) : NaN;
       if (cv.on) {
         let again = false;
-        if (p1 && !cav1 && !gone1 && E1 < Pc1) { cav1 = true; again = true; }
-        if (p2 && !cav2 && !gone2 && E2 < Pc2) { cav2 = true; again = true; }
+        if (p1 && !cav1 && !fresh1 && E1 < Pc1) { cav1 = true; fresh1 = gone1; again = true; }
+        if (p2 && !cav2 && !fresh2 && E2 < Pc2) { cav2 = true; fresh2 = gone2; again = true; }
         if (again && !dead) continue;
         if (again && dead) { /* a dead side needs no new solution: its flow stays zero */ }
       }
-      // the volumes of the cavities of the sides
+      // the volumes of the cavities of the sides; a dead side that collapses into a liquid below the pressure of the
+      // cavity (at no flow) has it again at once
       let V1 = 0, V2 = 0;
       let qp1 = m, qp2 = -m;
       if (p1 && cav1) {
         qp1 = (p1.C - Pc1) / p1.B;
         const [qo, qpo] = MOC().portOld(p1);
-        V1 = st.V1 + k * (psi * (m - qp1) + (1 - psi) * (qo - qpo));
+        V1 = fresh1 ? k * psi * (m - qp1) : st.V1 + k * (psi * (m - qp1) + (1 - psi) * (qo - qpo));
+        if (!(V1 > 0) && dead && !fresh1 && p1.C - p1.B * m < Pc1) { fresh1 = true; V1 = k * psi * (m - qp1); }
         if (!(V1 > 0)) { cav1 = false; gone1 = true; if (!dead) continue; V1 = 0; qp1 = m; }
       }
       if (p2 && cav2) {
         qp2 = (p2.C - Pc2) / p2.B;
         const [qo, qpo] = MOC().portOld(p2);
-        V2 = st.V2 + k * (psi * (-m - qp2) + (1 - psi) * (qo - qpo));
+        V2 = fresh2 ? k * psi * (-m - qp2) : st.V2 + k * (psi * (-m - qp2) + (1 - psi) * (qo - qpo));
+        if (!(V2 > 0) && dead && !fresh2 && p2.C + p2.B * m < Pc2) { fresh2 = true; V2 = k * psi * (-m - qp2); }
         if (!(V2 > 0)) { cav2 = false; gone2 = true; if (!dead) continue; V2 = 0; qp2 = -m; }
       }
       const P1e = p1 ? (cav1 ? Pc1 : p1.C - p1.B * m) : NaN;
