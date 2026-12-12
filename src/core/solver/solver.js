@@ -73,7 +73,7 @@
 
     let st = S.initialStates(prep, opts.states);
     const seen = new Set();
-    let res = null, cycling = false, pass = 0, totalIt = 0;
+    let res = null, cycling = false, pass = 0, totalIt = 0, solved = st;
     const allHist = [];
     for (pass = 0; pass < 50; pass++) {
       S.configure(prep, st);
@@ -99,6 +99,7 @@
       }
       res = S.newton(prep, guess, sc);
       if (!res.ok) return { ok: false, errors: [res.error], warnings: prep.warnings, history: res.hist };
+      solved = st;
       totalIt += res.it;
       allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
       if (!res.converged) {
@@ -117,7 +118,11 @@
       res.L.forEach((l, k) => guess.m.set(l, res.m[k]));
       res.N.forEach((nd) => guess.P.set(nd, res.P[nd.ix]));
     }
-    return S.postprocess(prep, res, st, { cycling, passes: pass + 1, totalIt, hist: allHist, logsDry: !!opts.logsDry });
+    // the passes all taken with the states still changing: the solution is that of the states it was solved with, which
+    // the devices show, with a warning (own review of e4658aa: the new states were shown, the old solution reported)
+    const exhausted = pass >= 50;
+    if (exhausted) st = solved;
+    return S.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, logsDry: !!opts.logsDry });
   }
 
   // the texts of the pipes closed by a reservoir connection above the liquid, one per dry end (network.js)

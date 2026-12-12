@@ -238,6 +238,17 @@
       st.valve[i] = g.valve;
     });
   }
+  // a step that cannot be solved while a gas vessel that feeds the network has lost most of its pressure: the vessel is
+  // the likely cause, which the error of the solver ("Singular system") does not say (own review of e4658aa)
+  function vesselNotes(P, st) {
+    const out = [];
+    P.vessels.forEach((Vs, i) => {
+      const Pk = st.vP[i];
+      if (Number.isFinite(Pk) && Vs.P0 > 0 && Pk < 0.5 * Vs.P0) out.push(t('core.time.vesselLow', { id: Vs.jid, p: PumpIt.solver.util.fmtSI(Pk / 1000), pct: Math.round(100 * Pk / Vs.P0) }));
+    });
+    return out;
+  }
+
   // the gas of the vessels after the interval from tk to tn (forward, §11 and item 1 of D.10): the flows of the step at
   // tk, its heat at tk, and the work of the boundary at the pressure of tk as the volume goes to that of tn. A vessel that
   // would empty in it, or whose table takes its volume to zero, stops the run. All the vessels are found before any is
@@ -590,7 +601,7 @@
       const central = P.method === 'central' && k > 0, implicit = P.method === 'implicit' && k > 0;
       const levels = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
       let out = central ? centralStep(P, st, k, tk, prev, sink) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
-      if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors });
+      if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
       if (k === 0 && !sub) {
         const err = resolveStart(P, st, R, out);
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
@@ -603,7 +614,7 @@
           for (const T of P.tanks) T.free = false;
           for (const Vs of P.vessels) Vs.free = false;
           out = solveStep(P, st, 0, tk, P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i])), out, sink);
-          if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors });
+          if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
         }
       }
       // the forward method: a relief or a vent that acts at tk (a relief pressure a table lowered there) lets the gas out

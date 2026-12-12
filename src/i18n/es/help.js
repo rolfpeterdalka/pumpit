@@ -1024,7 +1024,7 @@ Al elegir un catálogo, la rugosidad pasa a ser la del material, y todavía se p
 <p>Los K de catálogo valen para flujo turbulento. Por debajo de Re<sub>turb</sub>, la corrección ([[t:inspector.system.craneFt]] por defecto) aumenta el K en proporción al factor de fricción laminar:</p>
 [[eq:laminarK]]
 [[eq:laminarKTransition]]
-<p>f<sub>ref</sub> es el f<sub>T</sub> del Crane en el diámetro de la tubería ([[t:inspector.system.craneFt]]) o el factor de fricción totalmente turbulento de la propia tubería, según su rugosidad ([[t:inspector.system.pipeFt]]). La interpolación mantiene la pérdida continua en Re<sub>lam</sub> y en Re<sub>turb</sub>. Con la opción [[t:inspector.system.noCorrection]], el K se usa tal como se indicó.</p>`,
+<p>f<sub>ref</sub> es el f<sub>T</sub> del Crane en el diámetro de la tubería ([[t:inspector.system.craneFt]]) o el factor de fricción totalmente turbulento de la propia tubería, según su rugosidad ([[t:inspector.system.pipeFt]]): una tubería con f dado usa ese f, una tubería por Hazen-Williams la rugosidad guardada en ella (0,046 mm cuando no tiene), y una tubería sin fricción la de una tubería lisa. La interpolación mantiene la pérdida continua en Re<sub>lam</sub> y en Re<sub>turb</sub>. Con la opción [[t:inspector.system.noCorrection]], el K se usa tal como se indicó.</p>`,
           },
           pumps: {
             title: 'Bombas',

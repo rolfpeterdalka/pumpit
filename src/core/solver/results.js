@@ -15,6 +15,7 @@
     const warn = (level, text, obj) => W.push({ level, text, obj });
     if (!res.converged) warn('critical', t('core.solver.notConverged', { n: eff.solution.maxIter }));
     if (meta.cycling) warn('warning', t('core.solver.cycling'));
+    if (meta.exhausted) warn('warning', t('core.solver.statePasses'));
     if (eff.solution.relax <= eff.solution.tolRel * 10) warn('critical', t('core.solver.relaxation'));
 
     const mOf = (l) => (l.isolated || l.idx < 0 ? 0 : res.m[l.idx]);

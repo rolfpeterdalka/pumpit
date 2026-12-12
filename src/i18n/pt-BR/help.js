@@ -1024,7 +1024,7 @@ Ao escolher um catálogo, a rugosidade passa a ser a do material, e ainda pode s
 <p>Os K de catálogo valem para escoamento turbulento. Abaixo de Re<sub>turb</sub>, a correção (por padrão, [[t:inspector.system.craneFt]]) aumenta o K na proporção do fator de atrito laminar:</p>
 [[eq:laminarK]]
 [[eq:laminarKTransition]]
-<p>f<sub>ref</sub> é o f<sub>T</sub> do Crane no diâmetro do tubo ([[t:inspector.system.craneFt]]) ou o fator de atrito totalmente turbulento do próprio tubo, pela rugosidade dele ([[t:inspector.system.pipeFt]]). A interpolação mantém a perda contínua em Re<sub>lam</sub> e em Re<sub>turb</sub>. Com a opção [[t:inspector.system.noCorrection]], o K é usado como foi informado.</p>`,
+<p>f<sub>ref</sub> é o f<sub>T</sub> do Crane no diâmetro do tubo ([[t:inspector.system.craneFt]]) ou o fator de atrito totalmente turbulento do próprio tubo, pela rugosidade dele ([[t:inspector.system.pipeFt]]): um tubo com f dado usa esse f, um tubo por Hazen-Williams a rugosidade guardada nele (0,046 mm quando não tem), e um tubo sem atrito a de um tubo liso. A interpolação mantém a perda contínua em Re<sub>lam</sub> e em Re<sub>turb</sub>. Com a opção [[t:inspector.system.noCorrection]], o K é usado como foi informado.</p>`,
           },
           pumps: {
             title: 'Bombas',

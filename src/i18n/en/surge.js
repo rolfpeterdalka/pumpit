@@ -56,6 +56,7 @@ PumpIt.i18n.add('en', {
       shortDuration: 'The duration is shorter than 4·L/a of the longest pipe ({t} s): the response of a pipe takes at least that.',
       manySections: 'A pipe has {n} sections: the time step is very short for the longer pipes. Check the shortest pipe or give its wave speed.',
       noVapor: 'The fluid has no vapour pressure: the run goes without the cavitation model.',
+      dgcmPsi: 'Gas cavities with ψ = {psi}: below {low} their volume can swing from step to step and the stations oscillate; ψ from 0.6 to 1 (0.95 is suggested) avoids it.',
       fluidKRange: 'The temperature of the water ({T} °C) is outside the range of the correlation of its sound speed ({min}–{max} °C).',
       memory: 'The recorded series take about {mb} MB. Record every N steps, or fewer stations.',
       artificial: 'Artificial transient: the test step from the steady state moved stations by more than {criterion} %: {list}.',

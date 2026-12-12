@@ -25,6 +25,10 @@
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   const MEMORY_LIMIT = 200e6; // bytes of recorded series above which a caution suggests recording less (§9.5)
+
+  // the weight ψ below which the gas cavities may oscillate from step to step
+
+  const DGCM_PSI_LOW = 0.6;
   const MANY_SECTIONS = 500; // sections of one pipe above which the time step is suspicious (§4.4)
 
   // ---------- preparation (§9.2)
@@ -77,6 +81,10 @@
     if (P.N * net.dt < 4 * Tmax) W('info', 'surge.warn.shortDuration', { t: 4 * Tmax });
     if (nMax > MANY_SECTIONS) W('caution', 'surge.warn.manySections', { n: nMax });
     if (net.control.cavitation !== 'none' && !P.cv.on) W('warning', 'surge.warn.noVapor');
+    // gas cavities with ψ near 0.5: their volume equation is neutral to a flow that changes sign at every step, and the
+    // stations can oscillate (the system window moves ψ to 0.95 when they are chosen, a model may keep less; own review
+    // of e4658aa)
+    if (net.control.cavitation === 'dgcm' && P.cv.on && net.control.psi < DGCM_PSI_LOW) W('caution', 'surge.warn.dgcmPsi', { psi: net.control.psi, low: DGCM_PSI_LOW });
     const r = SG.wavespeed.fluidKRange(net.eff.system);
     if (r) W('caution', 'surge.warn.fluidKRange', { T: r.T, min: r.min, max: r.max });
     // the memory of the series

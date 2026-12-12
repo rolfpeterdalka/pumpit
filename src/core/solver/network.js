@@ -90,11 +90,23 @@
       const ju = jById.get(p.up), jd = jById.get(p.down);
       pp.set(p.id, {
         id: p.id, p, A, Dh, phiLam, L: si(p.length, 'length'), fm, eD, fx, C, Ksum, fT,
-        fTurb: H.colebrook(1e8, eD), // same pipe at a very high Re (reference of the 'pipeFt' laminar correction)
+        fTurb: turbRef(fm, eD, fx, fr, Dh), // reference of the 'pipeFt' laminar correction
         N: p.nParallel || 1,
         // a loose end has no elevation: the pipe is left out below, with its message
         zUp: ju ? endElev(ju, p.id) : 0, zDown: jd ? endElev(jd, p.id) : 0, closed: !!p.closed,
       });
+    }
+
+    // the fully turbulent friction factor of a pipe, the reference of the 'pipeFt' laminar correction: the same pipe at a
+    // very high Re; a given f is itself that factor, and a pipe by Hazen-Williams takes the roughness kept in it, or the
+    // default one, as the compressible mode does (a smooth reference before; own review of e4658aa)
+    function turbRef(fm, eD, fx, fr, Dh) {
+      if (fm === 'explicit') return fx;
+      if (fm === 'hw') {
+        const e = fr.eps, rel = e && Number.isFinite(e.value) && e.value >= 0 ? si(e, 'length') / Dh : NaN;
+        return H.colebrook(1e8, rel < 1 ? rel : 0.046e-3 / Dh);
+      }
+      return H.colebrook(1e8, eD);
     }
 
     // elevation where a pipe connects: the junction elevation, unless the type defines its own (reservoir depth)

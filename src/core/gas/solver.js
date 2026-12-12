@@ -274,7 +274,7 @@
     // back: the first solution that failed, with its states, while the valves that cannot control try their other
     // states; tried: the states each of them took
     // warm: the guess is the solution of the pass before
-    let res = null, cycling = false, pass = 0, totalIt = 0, guess = null, back = null, warm = false;
+    let res = null, cycling = false, pass = 0, totalIt = 0, guess = null, back = null, warm = false, solved = null;
     const tried = new Map();
     const allHist = [];
     for (pass = 0; pass < 50; pass++) {
@@ -300,6 +300,7 @@
         if (forced.length) return { ok: false, errors: forced, warnings: prep.warnings };
       }
       if (!res.ok) return { ok: false, errors: [res.error], warnings: prep.warnings, history: res.hist };
+      solved = { res, st };
       totalIt += res.it;
       allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
       if (!res.converged) break;
@@ -320,8 +321,12 @@
         m: new Map(res.L.map((l) => [l, res.m[l.idx]])), T0: res.T0,
       };
     }
+    // the passes all taken with the states still changing: the solution and the states it was solved with, with a warning
+    // (own review of e4658aa)
+    const exhausted = pass >= 50;
+    if (exhausted && solved) { ({ res, st } = solved); S.configure(prep, st); S.analyze(prep, opts); }
     if (opts.raw) return { ok: true, res, prep, st };
-    return Gas.postprocess(prep, res, st, { cycling, passes: pass + 1, totalIt, hist: allHist, sc });
+    return Gas.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, sc });
   }
 
   Object.assign(Gas, { solveModelGas, scales, initialGuess, mixTemperatures });

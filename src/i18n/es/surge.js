@@ -56,6 +56,7 @@ PumpIt.i18n.add('es', {
       shortDuration: 'La duración es menor que 4·L/a del tubo más largo ({t} s): la respuesta de un tubo tarda por lo menos eso.',
       manySections: 'Un tubo tiene {n} secciones: el paso de tiempo es muy corto para los tubos más largos. Revise el tubo más corto o dé su velocidad de onda.',
       noVapor: 'El fluido no tiene presión de vapor: la corrida sigue sin el modelo de cavitación.',
+      dgcmPsi: 'Cavidades de gas con ψ = {psi}: por debajo de {low} su volumen puede oscilar de paso a paso y las estaciones oscilan; ψ de 0,6 a 1 (se sugiere 0,95) lo evita.',
       fluidKRange: 'La temperatura del agua ({T} °C) está fuera del rango de la correlación de su velocidad del sonido ({min}–{max} °C).',
       memory: 'Las series guardadas ocupan unos {mb} MB. Guarde cada N pasos, o menos estaciones.',
       artificial: 'Transitorio artificial: el paso de prueba desde el régimen permanente movió estaciones en más de {criterion} %: {list}.',

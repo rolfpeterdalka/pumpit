@@ -45,7 +45,10 @@
       if (P.fm !== 'hw') return { fm: P.fm, eD: P.eD, fx: P.fx };
       hwPipes.push('P' + P.id);
       const e = P.p.friction.eps;
-      return { fm: 'darcy', eD: e && Number.isFinite(e.value) && e.value >= 0 ? si(e, 'length') / P.Dh : 0.046e-3 / P.Dh, fx: 0 };
+      // the roughness kept in the pipe, or the default one when there is none or when it is not below the diameter (a
+      // relative roughness of 1 or more gives Colebrook no meaning; own review of e4658aa)
+      const eD = e && Number.isFinite(e.value) && e.value >= 0 ? si(e, 'length') / P.Dh : NaN;
+      return { fm: 'darcy', eD: eD < 1 ? eD : 0.046e-3 / P.Dh, fx: 0 };
     }
 
     // ---- nodes and links

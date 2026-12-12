@@ -157,6 +157,9 @@
         else if (Number.isFinite(r.Pshaft) && !r.etaAssumed) pw = r.Pshaft;
         else if (Number.isFinite(r.Pgas)) pw = r.Pgas;
         else if (run && Number.isFinite(r.Pideal)) { pw = r.Pideal; o.noEff = true; }
+        // a pump that gives the liquid less than nothing (the flow back through it, or driven beyond its curve) gives no
+        // energy back: none is counted, with a caution (a credit before; own review of e4658aa). A compressor keeps its own
+        if (pw < 0 && !Number.isFinite(r.Pgas)) { pw = 0; warnOnce(R, 'caution', 'core.time.warn.pumpNegativePower', { id: j.id }, 'j:' + j.id); }
         if (Number.isFinite(pw)) {
           o.E += w * pw;
           if (plan.tariff) o.cost += PumpIt.time.cost.of(plan.tariff, w, pw, tk);
