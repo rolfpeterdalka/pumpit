@@ -218,11 +218,21 @@
     let s0 = running ? (controlled ? pr0.speed / 100 : lk.s) : 0;
     if (controlled && !(s0 > 0)) { net.warn('warning', 'surge.warn.pumpSpeedUnknown', { id: j.id }, 'j:' + j.id); s0 = lk.s; }
     const N = lkRun.N || 1;
-    // at s = 0 a polynomial curve keeps only its term in Q² (W-13): s²·H(Q/(N·s)) tends to a2·Q²/N², while its terms of
-    // order 3 and above would grow as 1/s (a cubic fit gave −251.7 m where the quadratic fit gives −20.4 m)
+    // at s = 0 a polynomial curve keeps only its term in Q² (W-13), which acts as a loss: s²·H(Q/(N·s)) tends to
+    // a2·Q²/N², while its terms of order 3 and above would grow as 1/s (a cubic fit gave −251.7 m where the quadratic fit
+    // gives −20.4 m). The loss opposes the flow both ways, −|a2|·Q·|Q|/N². Below zero flow (or below the first point of
+    // the curve, when that is lower), where the curve has no data, the head is that of the curve where its data end plus
+    // that loss, s²·H1(x0) + |a2|·(Q² − Q0²)/N² with Q0 = x0·N·s, which meets the curve there and the stopped pump at s = 0
+    // (decision W-67): the curve carried below zero flow, and a2·Q² at s = 0, made the pump drive the flow that went back
+    // through it, without limit (pressures of 10⁸ Pa) (own review of 1e610e6)
     const a2 = curve && curve.kind === 'poly' ? H.expand(curve.c, curve.x0, curve.s)[2] || 0 : NaN;
+    const xLo = curve ? Math.min(0, curve.xmin) : 0, Hlo = curve ? H.evalCurve(curve, xLo) : NaN;
     const Hof = (Q, s) => {
-      if (s <= S_MIN && Number.isFinite(a2)) return (a2 * Q * Q) / (N * N);
+      if (Number.isFinite(a2)) {
+        if (s <= S_MIN) return (-Math.abs(a2) * Q * Math.abs(Q)) / (N * N);
+        const Qlo = xLo * N * s;
+        if (Q < Qlo) return s * s * Hlo + (Math.abs(a2) * (Q * Q - Qlo * Qlo)) / (N * N);
+      }
       const sf = Math.max(s, S_MIN);
       return sf * sf * H.evalCurve(curve, Q / (N * sf));
     };
@@ -400,6 +410,10 @@
         } else if (r.c === 'run' && r.x.m > 0 && s > 0 && r.x.m / rho / (N * Math.max(s, S_MIN)) > curve.xmax * 1.0001) {
           // past the end of its curve (the four-quadrant data would be needed)
           net.warnOnce('warning', 'surge.warn.pumpBeyondCurve', { id: j.id, t: S.t }, 'j:' + j.id);
+        } else if (!S.test && r.c === 'run' && s > S_MIN && r.x.m < rho * N * s * xLo - 1e-9 * net.mScale) {
+          // the flow goes back while the pump turns, below its curve: its head there is an estimate (W-67), as the steady
+          // state warns
+          net.warnOnce('warning', 'surge.warn.pumpReverse', { id: j.id, t: S.t }, 'j:' + j.id);
         }
       },
       commit() {

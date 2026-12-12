@@ -1968,7 +1968,69 @@ console.log('\nTODO of the own review of ba5b909: a vapour cavity at a node with
       worst = Math.max(worst, Math.abs(s.P[n][k] - js.P[k] - loss) / Math.max(1, loss));
     }
   }
-  check('a cavity at the end of the pipe: the junction side is the cavity less the loss of the end, at the flow it discharges', r.ok && nc > 100 && qmax > 5 && qmax < 7 && worst < 1e-6, `${nc} steps, ${qmax.toFixed(3)} kg/s, ${worst.toExponential(2)}`);
+  check('a cavity at the end of the pipe: the junction side is the cavity less the loss of the end, at the flow it discharges', r.ok && nc > 100 && qmax > 5 && qmax < 7 && worst < 1e-6, `${nc} steps,${qmax.toFixed(3)} kg/s, ${worst.toExponential(2)}`);
+}
+
+console.log('\nOwn review of 1e610e6: a pump beyond zero flow, and a dry end in a cavity');
+{
+  // T8 driven by a table of its speed: the discharge reservoir (500 kPa(a)) pushes the flow back through the pump. Its
+  // curve 70 − 1000·Q² keeps 1000·Q² as a loss below zero flow, so stopped the flow settles where the 35.754 m between the
+  // reservoirs are 260.2·Q² in the pipes and 1000·Q² in the pump, −168.13 kg/s. Before, the stopped pump drove the reverse
+  // flow without limit (pressures of 10¹⁰ Pa), and so did the curve carried below zero flow while it still turned
+  const byTable = (to, ramp) => {
+    const m = t8();
+    m.junctions.find((x) => x.id === 2).surge = { use: true, what: 'speed', basis: 'absolute', start: 'time', when: [], tables: [{ t: ramp ? [0, ramp] : [0, 0.001], v: [100, to], tUnit: 's', vUnit: '%' }], repeat: false, interp: ramp ? 'linear' : 'step' };
+    m.solution.surge.duration = q(30, 's');
+    const r = simulate(m), sj = r.junctions[2].series, n = r.times.length;
+    // the head of the law at every step that runs back: s²·70 + 1000·Q² (m)
+    let worst = 0, back = 0;
+    for (let i = 0; i < n; i++) {
+      const Q = sj.m[i] / 998.2;
+      if (!(Q < -1e-3)) continue;
+      back++;
+      worst = Math.max(worst, Math.abs(sj.dH[i] - ((sj.s[i] / 100) ** 2 * 70 + 1000 * Q * Q)));
+    }
+    const X = Object.values(r.extremes.pipes);
+    const Pmax = Math.max(...X.flatMap((x) => [...x.Pmax])), mMax = Math.max(...X.flatMap((x) => [...x.mmax, ...x.mmin].map(Math.abs)));
+    return { r, mEnd: sj.m[n - 1], worst, back, Pmax, mMax, warned: r.warnings.some((w) => w.key === 'surge.warn.pumpReverse') };
+  };
+  const at0 = byTable(0, 0), slow = byTable(0, 10), at10 = byTable(10, 0);
+  const sum = (x) => `${x.mEnd.toFixed(3)} kg/s at 30 s, law within ${x.worst.toExponential(1)} m over ${x.back} steps, largest ${kPa(x.Pmax).toFixed(1)} kPa(a) and ${x.mMax.toFixed(1)} kg/s`;
+  check('1e610e6-1 a pump stopped at once by its table: the flow goes back through its loss 1000·Q² and settles at −168.13 kg/s, no larger than the steady flow',
+    near(at0.mEnd, -168.13, 0.02) && at0.back > 2000 && at0.worst < 1e-6 && at0.Pmax < 600e3 && at0.mMax < 170 && !at0.warned, sum(at0));
+  check('… stopped over 10 s, the flow goes back while it still turns (a warning), with the head s²·70 + 1000·Q², and the run stays bounded',
+    near(slow.mEnd, -168.13, 0.02) && slow.back > 2000 && slow.worst < 1e-6 && slow.Pmax < 600e3 && slow.mMax < 170 && slow.warned, sum(slow));
+  check('… held at 10 %, the flow goes back through it at 0.7 + 1000·Q² m: −166.5 kg/s',
+    near(at10.mEnd, -166.47, 0.02) && at10.worst < 1e-6 && at10.Pmax < 600e3 && at10.mMax < 170 && at10.warned, sum(at10));
+}
+{
+  // J1 an infinite reservoir with its surface at 10 m and the pipe joined at 5 m, J2 at 0 m; 100 m, 100 mm, f = 0.02, a =
+  // 1000 m/s, vapour cavities. The level of J1 falls to 4 m at 0.05 s, which leaves the end dry while the pipe draws from
+  // it: the end closes, and the column that goes on to J2 leaves a vapour cavity there, at the vapour pressure (the closed
+  // end went down to about −2.4 MPa before)
+  const m = base();
+  const j1 = J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(101.325, 'kPa(a)'), connBy: 'elevation', pipeK: { 1: { elev: q(5, 'm'), kIn: 0, kOut: 0 } } });
+  J(m, 'reservoir', 2, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(101.325, 'kPa(a)'), pipeK: { 1: { elev: q(0, 'm'), kIn: 0, kOut: 0 } } });
+  pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+  j1.surge = { use: true, what: 'level', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.05], v: [10, 4], tUnit: 's', vUnit: 'm' }], repeat: false, interp: 'step' };
+  control(m, 0.005, 1, { cavitation: 'dvcm', stations: 'all' });
+  const r = simulate(m), s = r.pipes[1], k0 = s.stations.indexOf(0);
+  const P0 = s.series.P[k0], V0 = s.series.V[k0], into = s.series.mU[k0];
+  const cav = [...V0].filter((v) => v > 0).length, lowest = Math.min(...P0), m0 = r.steady.pipes[1].m;
+  const fed = [...into].some((x, i) => V0[i] > 0 && x !== 0);
+  check('1e610e6-2 a level that leaves the end of a pipe dry while it draws: the end holds a vapour cavity at the vapour pressure, and J1 gives it no liquid meanwhile',
+    m0 > 10 && cav > 10 && near(lowest, 2340, 1e-6) && near(r.extremes.pipes[1].Pmin[0], 2340, 1e-6) && !fed, `steady ${m0.toFixed(3)} kg/s, ${cav} steps in a cavity, lowest ${f3(kPa(lowest))} kPa(a)`);
+  // the same with a finite tank that uncovers the end within a step (the net of item 36 of the review of b26d626, with
+  // its cavities on): the end stood closed at −800 kPa(a) and 805 kPa(a) in turn
+  const t = tankNet(false, 0.02, 1.0133, 0.3);
+  t.solution.surge.cavitation = 'dvcm';
+  const rt = simulate(t), st = rt.pipes[1], o = rt.junctions[1];
+  const L = o.series.level, N = o.series.net;
+  let worst = 0;
+  for (let i = 1; i < rt.times.length; i++) worst = Math.max(worst, Math.abs((L[i - 1] - L[i]) * 0.02 - (N[i - 1] + N[i]) / 2 / 998.2 * 0.01));
+  const lowT = Math.min(...st.series.P[0]), cavT = [...st.series.V[0]].filter((v) => v > 0).length;
+  check('… a finite tank that uncovers the end: a cavity at the vapour pressure there, and the volume of each step still the trapezoid of its flows',
+    near(lowT, 2340, 1e-6) && cavT > 3 && worst < 1e-9, `lowest ${f3(kPa(lowT))} kPa(a), ${cavT} steps in a cavity, ${(worst * 1e3).toExponential(2)} L`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

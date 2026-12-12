@@ -605,8 +605,11 @@
       input(jt, v) { jt.q.apply(jc, v); },
       solve(S) {
         const st = b.st, k2 = S.dt / (2 * rho);
+        // the uncovered ends whose station holds a vapour cavity that lasts this step: they give the tank no flow (as the
+        // infinite reservoir, own review of 1e610e6)
+        const cav = new Set(ports.filter((pt) => pt.dry && pt.pipe.V[pt.i] > 0 && BD().dryCavity(pt, S, false)));
         // the flows of the ports into the tank with its volume at V: the surface at its level, an uncovered end closed
-        // while it would draw from the tank
+        // while it would draw from the tank, its station in a cavity when the column leaves it
         // (given: the flows of the ports the surface uncovers within the step, which take the rest of the volume)
         const flows = (V, write, given) => {
           const zs = levelOfV(V);
@@ -615,9 +618,11 @@
           let s = 0;
           for (const pt of ports) {
             BD().level(net, pt, zs, true);
+            if (cav.has(pt)) { if (write) BD().dryCavity(pt, S, true); continue; }
             let q = given && given.has(pt) ? given.get(pt) : BD().portQ(pt, Ps, sc).q;
-            if (!(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - 1e-9) q = 0; // uncovered: no liquid from the tank
-            if (write) MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
+            const shut = !(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - 1e-9;
+            if (shut) q = 0; // uncovered: no liquid from the tank
+            if (write && !(shut && BD().dryCavity(pt, S, true))) MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
             s += q;
           }
           return { s, Ps };

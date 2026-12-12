@@ -39,6 +39,7 @@ PumpIt.i18n.add('es', {
       powerBelowHydraulic: 'Bomba J{id}: su potencia en el eje al inicio ({shaft} kW) queda bajo la potencia que entrega al líquido ({hyd} kW), un rendimiento mayor que 100 %. Revise la curva de potencia o de rendimiento: la parada o el arranque no serían correctos.',
       pumpSpeedIteration: 'Bomba J{id}: la velocidad no se ajustó en {t} s (50 iteraciones); la corrida sigue con el último valor.',
       pumpBeyondCurve: 'La bomba J{id} pasa del final de su curva desde {t} s (sus datos de cuatro cuadrantes, en la sección del golpe de ariete de la bomba, cubren cualquier caudal y velocidad).',
+      pumpReverse: 'Bomba J{id}: el caudal vuelve por ella desde {t} s mientras gira, más allá de su curva, donde su altura es una estimación (sus datos de cuatro cuadrantes, en la sección del golpe de ariete de la bomba, cubren cualquier caudal y velocidad).',
       motorBeyond: 'Bomba J{id}: su velocidad pasa del último punto de la tabla de su motor en {t} s; desde allí el motor mantiene el último par de la tabla.',
       bigGas: 'Tubo P{id}: el gas libre pasa del 10 % del volumen de una sección en la estación {i} desde {t} s; el modelo de cavidades de gas discretas pierde precisión.',
       bigGasJunction: 'Unión J{id}: el gas libre pasa del 10 % del volumen de una sección vecina desde {t} s; el modelo de cavidades de gas discretas pierde precisión.',
@@ -724,6 +725,7 @@ PumpIt.i18n.add('es', {
 <li>Una válvula de retención cierra cuando el caudal volvería, y abre de nuevo cuando la presión empuja hacia delante; sus modelos dinámicos la cierran por la deceleración del líquido o por el movimiento de su disco.</li>
 <li>Una válvula de control queda [[t:surge.junction.control.modes.frozen]], una válvula fija con la pérdida del régimen permanente, o [[t:surge.junction.control.modes.ideal]], manteniendo su consigna en cada paso, con una [[t:surge.junction.control.rate]] opcional, que necesita su característica.</li>
 <li>Una bomba que se paró o arrancó no deja volver el caudal, como una retención, salvo que tenga sus [[t:surge.junction.pump.four]].</li>
+<li>Una bomba llevada por una tabla de velocidad deja volver el caudal. Por debajo del caudal cero, donde su curva no tiene datos, su altura es la de la curva donde terminan sus datos más su término en Q² tomado como pérdida; parada, solo esa pérdida. Un aviso lo dice; sus [[t:surge.junction.pump.four]] dan la altura ahí.</li>
 <li>Una boquilla solo descarga hacia fuera.</li>
 </ul>`,
           },

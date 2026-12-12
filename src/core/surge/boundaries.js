@@ -160,6 +160,24 @@
   // the pressure of the junction side of a port with the flow q into the junction, the station at Pend
   const sideP = (pt, Pend, q) => Pend - pt.hz - MOC().portLoss(pt, q);
 
+  // a pipe end above the liquid of a reservoir, closed while it would draw from it (W-60), is a dead end: with the
+  // cavities on, its station holds a vapour cavity when the pressure of the closed end would fall below that of the
+  // cavity, and while the cavity lasts the end gives the reservoir no flow (the cavity is below the pressure of the tank).
+  // A level that left the end dry while the pipe drew from it stopped the column at once, at −2.4 MPa at the end (own
+  // review of 1e610e6). → whether the station is in a cavity in this step (written with write)
+  function dryCavity(pt, S, write) {
+    const cv = S.cv;
+    if (!cv.on) return false;
+    const p = pt.pipe, i = pt.i, V0 = p.V[i], Pc = MOC().portCavityP(pt, cv);
+    if (!(V0 > 0) && !(pt.C < Pc)) return false;
+    const qp = (pt.C - Pc) / pt.B;
+    const [qjOld, qpOld] = MOC().portOld(pt);
+    const V = V0 + (S.dt / p.rho) * (cv.psi * -qp + (1 - cv.psi) * (qjOld - qpOld));
+    if (!(V > 0)) return false;
+    if (write) MOC().portSet(pt, Pc, 0, qp, V);
+    return true;
+  }
+
   // the discharge through an outside link at the pressure P of the node (the steady law φ(ṁ) = P − P_ext); none when
   // closed, nor inwards for a nozzle
   function extFlow(x, P, outOnly, sc, guess) {
@@ -296,8 +314,11 @@
             const r = portQ(pt, nd.value, sc);
             if (!r.ok) net.rootFailed(j.id, S);
             // a dry end of a reservoir takes the liquid that falls in and gives none: closed while it would draw from the
-            // tank (decision T-09, as the steady state and the finite reservoir)
-            const q = pt.dry && r.q < 0 ? 0 : r.q;
+            // tank (decision T-09, as the steady state and the finite reservoir), its station in a cavity while the column
+            // is away from it
+            const shut = pt.dry && r.q < 0;
+            if ((shut || (pt.dry && pt.pipe.V[pt.i] > 0)) && dryCavity(pt, S, true)) continue;
+            const q = shut ? 0 : r.q;
             MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
             nx.net += q;
           }
@@ -699,6 +720,6 @@
   }
 
   PumpIt.surge = Object.assign(PumpIt.surge || {}, {
-    boundaries: { REL, root: solveRoot, bracketRoot, gasRoot, builder, nodeShape, elementShape, attach, level, portQ, extFlow, nodeBoundary, elementSolve, elementStep, elementWrite, elementPorts, elementBoundary, make },
+    boundaries: { REL, root: solveRoot, bracketRoot, gasRoot, builder, nodeShape, elementShape, attach, level, portQ, dryCavity, extFlow, nodeBoundary, elementSolve, elementStep, elementWrite, elementPorts, elementBoundary, make },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

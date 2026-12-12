@@ -39,6 +39,7 @@ PumpIt.i18n.add('pt-BR', {
       powerBelowHydraulic: 'Bomba J{id}: a potência no eixo na partida do cálculo ({shaft} kW) fica abaixo da potência que ela entrega ao líquido ({hyd} kW), uma eficiência acima de 100 %. Reveja a curva de potência ou de eficiência: a parada ou a partida não sairiam corretas.',
       pumpSpeedIteration: 'Bomba J{id}: a rotação não se acertou em {t} s (50 iterações); a corrida segue com o último valor.',
       pumpBeyondCurve: 'A bomba J{id} passa do fim da sua curva a partir de {t} s (os seus dados de quatro quadrantes, na seção do golpe de aríete da bomba, cobrem qualquer vazão e rotação).',
+      pumpReverse: 'Bomba J{id}: a vazão volta por ela a partir de {t} s enquanto ela gira, além da sua curva, onde a sua altura é uma estimativa (os seus dados de quatro quadrantes, na seção do golpe de aríete da bomba, cobrem qualquer vazão e rotação).',
       motorBeyond: 'Bomba J{id}: a rotação passa do último ponto da tabela do motor em {t} s; dali em diante o motor mantém o último torque da tabela.',
       bigGas: 'Tubo P{id}: o gás livre passa de 10 % do volume de uma seção na estação {i} a partir de {t} s; o modelo de cavidades de gás discretas perde precisão.',
       bigGasJunction: 'Junção J{id}: o gás livre passa de 10 % do volume de uma seção vizinha a partir de {t} s; o modelo de cavidades de gás discretas perde precisão.',
@@ -724,6 +725,7 @@ PumpIt.i18n.add('pt-BR', {
 <li>Uma válvula de retenção fecha quando a vazão voltaria, e abre de novo quando a pressão empurra para a frente; os seus modelos dinâmicos a fecham pela desaceleração do líquido ou pelo movimento do seu disco.</li>
 <li>Uma válvula de controle fica [[t:surge.junction.control.modes.frozen]], uma válvula fixa com a perda do regime permanente, ou [[t:surge.junction.control.modes.ideal]], mantendo o seu ajuste a cada passo, com uma [[t:surge.junction.control.rate]] opcional, que precisa da sua característica.</li>
 <li>Uma bomba que parou ou partiu não deixa a vazão voltar, como uma retenção, a menos que tenha os seus [[t:surge.junction.pump.four]].</li>
+<li>Uma bomba levada por uma tabela de rotação deixa a vazão voltar. Abaixo da vazão zero, onde a sua curva não tem dados, a sua altura é a da curva onde os seus dados acabam mais o seu termo em Q² tomado como perda; parada, só essa perda. Um aviso diz isso; os seus [[t:surge.junction.pump.four]] dão a altura aí.</li>
 <li>Um bocal só descarrega para fora.</li>
 </ul>`,
           },

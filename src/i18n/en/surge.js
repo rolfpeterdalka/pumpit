@@ -39,6 +39,7 @@ PumpIt.i18n.add('en', {
       powerBelowHydraulic: 'Pump J{id}: its shaft power at the start ({shaft} kW) is below the power it gives the liquid ({hyd} kW), an efficiency above 100 %. Review the curve of power or of efficiency: the trip or the start would not be right.',
       pumpSpeedIteration: 'Pump J{id}: the speed did not settle at {t} s (50 iterations); the run goes on with the last value.',
       pumpBeyondCurve: 'Pump J{id} goes past the end of its curve from {t} s on (its four-quadrant data, in the water hammer section of the pump, cover every flow and speed).',
+      pumpReverse: 'Pump J{id}: the flow goes back through it from {t} s on while it turns, beyond its curve, where its head is an estimate (its four-quadrant data, in the water hammer section of the pump, cover every flow and speed).',
       motorBeyond: 'Pump J{id}: its speed passes the last point of the table of its motor at {t} s; from there the motor keeps the last torque of the table.',
       bigGas: 'Pipe P{id}: its free gas passes 10 % of the volume of a section at station {i} from {t} s on; the discrete gas cavity model loses accuracy.',
       bigGasJunction: 'Junction J{id}: its free gas passes 10 % of the volume of a section next to it from {t} s on; the discrete gas cavity model loses accuracy.',
@@ -724,6 +725,7 @@ PumpIt.i18n.add('en', {
 <li>A check valve closes when the flow would go back, and opens again when the pressure pushes forward; its dynamic models close it by the deceleration of the liquid or by the motion of its disc.</li>
 <li>A control valve is [[t:surge.junction.control.modes.frozen]], a fixed valve with the loss of the steady state, or [[t:surge.junction.control.modes.ideal]], holding its set point at every step, with an optional [[t:surge.junction.control.rate]], which needs its characteristic.</li>
 <li>A tripped or started pump lets no flow back, as a check valve would, unless it has its [[t:surge.junction.pump.four]].</li>
+<li>A pump driven by a table of its speed lets the flow go back. Below zero flow, where its curve has no data, its head is that of the curve where its data end plus its term in Q² taken as a loss; stopped, that loss alone. A warning says so; its [[t:surge.junction.pump.four]] give the head there.</li>
 <li>A nozzle only discharges outwards.</li>
 </ul>`,
           },
