@@ -71,8 +71,10 @@
       // a condition or a join of other events
       const kind = el('select', { id: `te-${i}-kind` }, ['cond'].concat(JOINS()).map((k) => F.option(k, tx('kinds.' + k), (e.op || 'cond') === k)).join(''));
       kind.addEventListener('change', () => {
-        if (kind.value === 'cond') { delete e.op; delete e.of; e.cond = e.cond || UI.timeData.newCondition(); }
-        else { e.op = kind.value; e.of = Array.isArray(e.of) ? e.of : []; delete e.cond; }
+        // the condition and the events joined are both kept, only the kind in use counts (the condition of 1 s came back
+        // as the new condition of 1 h after a trial of a join; item 1 of the review of ba4ac5e)
+        if (kind.value === 'cond') { delete e.op; e.cond = e.cond || UI.timeData.newCondition(); }
+        else { e.op = kind.value; e.of = Array.isArray(e.of) ? e.of : []; }
         save();
       });
       box.appendChild(field(tx('kind'), kind));

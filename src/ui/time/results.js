@@ -226,8 +226,11 @@
     // counts the energy given to the liquid, and so does its cost
     const star = (o) => (o.noEff ? ' *' : '');
     const energyCols = gas ? [[tx('energyGas'), 'tto.E', 'energy']] : [[tx('energy'), 'tto.E', 'energy'], [tx('energyIdeal'), 'tto.E', 'energy']];
-    let html = table(tx('kinds.pumps'), energyCols.concat([amount, [tx('ton'), 'tto.t', 'time'], [tx('starts'), '', null]], costHead),
-      Object.entries(T.pumps).map(([id, o]) => ({ key: 'j:' + id, cells: (gas ? [v(o.E, 'energy', 'tto.E')] : [v(o.E, 'energy', 'tto.E') + star(o), v(o.Eideal, 'energy', 'tto.E')]).concat([gas ? v(o.M, 'mass', 'tto.M') : v(o.V, 'volume', 'tto.V'), v(o.ton, 'time', 'tto.t'), String(o.starts)], C ? [money(o.cost) + (Number.isFinite(o.cost) ? star(o) : '')] : []) })),
+    // the demand of a machine at a fixed flow it could not deliver (item 12 of the review of ba4ac5e)
+    const unmetCol = Object.values(T.pumps).some((o) => o.unmet !== undefined);
+    const unmetOf = (o) => (o.unmet === undefined ? '' : gas ? v(o.unmetM, 'mass', 'tto.M') : v(o.unmet, 'volume', 'tto.V'));
+    let html = table(tx('kinds.pumps'), energyCols.concat([amount], unmetCol ? [[tx('unmet'), amount[1], amount[2]]] : [], [[tx('ton'), 'tto.t', 'time'], [tx('starts'), '', null]], costHead),
+      Object.entries(T.pumps).map(([id, o]) => ({ key: 'j:' + id, cells: (gas ? [v(o.E, 'energy', 'tto.E')] : [v(o.E, 'energy', 'tto.E') + star(o), v(o.Eideal, 'energy', 'tto.E')]).concat([gas ? v(o.M, 'mass', 'tto.M') : v(o.V, 'volume', 'tto.V')], unmetCol ? [unmetOf(o)] : [], [v(o.ton, 'time', 'tto.t'), String(o.starts)], C ? [money(o.cost) + (Number.isFinite(o.cost) ? star(o) : '')] : []) })),
       Object.values(T.pumps).some((o) => o.noEff) ? tx('noEff') : '');
     if (C) {
       const cur = C.currency ? ' ' + F.esc(C.currency) : '';

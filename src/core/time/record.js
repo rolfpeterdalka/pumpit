@@ -142,6 +142,8 @@
         const run = tm.isOn(j);
         on.set(j.id, run);
         const o = T.pumps[j.id] || (T.pumps[j.id] = { E: 0, Eideal: 0, V: 0, M: 0, ton: 0, starts: 0, noEff: false, cost: plan.tariff ? 0 : NaN });
+        // a machine at a fixed flow is a demand: what it could not deliver counts as without supply (T-10)
+        if (j.mode === 'fixedFlow' && o.unmet === undefined) { o.unmet = 0; o.unmetM = 0; }
         if (run && wasOn && wasOn.get(j.id) === false) o.starts++;
         if (!(w > 0)) continue;
         if (run) o.ton += w;
@@ -175,7 +177,9 @@
     }
     if (w > 0) {
       for (const u of sol.unsupplied || []) {
-        const o = T.flows[u.jid];
+        // (the demand of a machine at a fixed flow too: it was dropped, 20 L of a pump held by a closed valve; item 12 of
+        // the review of ba4ac5e)
+        const o = T.flows[u.jid] || (T.pumps[u.jid] && T.pumps[u.jid].unmet !== undefined ? T.pumps[u.jid] : null);
         if (o) { o.unmet += w * Math.abs(u.m) / rho; o.unmetM += w * Math.abs(u.m); }
         // a gas flow given as a volume at the conditions of a node without pressure: its mass is not known
         if (!Number.isFinite(u.m)) warnOnce(R, 'caution', 'core.time.warn.unmetUnknown', { id: u.jid }, 'j:' + u.jid);

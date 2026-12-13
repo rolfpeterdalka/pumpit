@@ -2121,5 +2121,234 @@ console.log('\nReview of f1e1e59');
   }
   check('f1e1e59-27 a closed tank emptied again after its relief takes its inlet pressure: the gas let out is not found again', good, rows.join('; '));
 }
+
+console.log('\nReview of ba4ac5e');
+// J1 → P1 (10 m, 100 mm, f 0.02) → J2 → P2 (the same) → J3, J1 and J3 at given stagnation pressures
+function line3(P1, P3, j2, gas) {
+  const m = base();
+  if (gas) Object.assign(m.system, { regime: 'compressible', gasMode: gas, fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+  junction(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(P1, 'kPa(a)'), ptype: 'stagnation' });
+  junction(m, j2.type, 2, Object.assign({ elevation: q(0, 'm') }, j2));
+  junction(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(P3, 'kPa(a)'), ptype: 'stagnation' });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 10, 0.1, 0.02);
+  control(m, 3, 1, 's', { method: 'forward' });
+  return m;
+}
+const started = (r, id) => r.events.filter((e) => e.key === 'core.time.log.table.started' && e.obj === 'j:' + id);
+const valve50 = (open = 50) => ({ type: 'valve', lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open });
+{
+  // item 9: a stagnation pressure of 218 kPa(a) at J1 against a limit of 218 kPa(a), 2.18 bar(a) or 0.218 MPa(a): the
+  // inclusive comparisons hold in the three units and the strict ones in none (2.18 bar(a) is 218000.00000000003 Pa)
+  const rows = []; let good = true;
+  for (const [v, u] of [[218, 'kPa(a)'], [2.18, 'bar(a)'], [0.218, 'MPa(a)'], [217999, 'Pa(a)'], [218001, 'Pa(a)']]) for (const op of ['>=', '>', '<', '<=']) {
+    const m = line3(218, 200, valve50());
+    m.junctions[1].time = timeData('open', 'single', [{ q: 'pStag', obj: 'p:1', end: 'in', op, value: q(v, u) }], [table([0, 1, 3], [100, 60, 60], 's', '%')], { basis: 'relative', interp: 'step' });
+    const r = simulate(m), fired = started(r, 2).length > 0;
+    const x = u === 'Pa(a)' ? v : 218000, want = op === '>=' ? x <= 218000 : op === '>' ? x < 218000 : op === '<' ? x > 218000 : x >= 218000;
+    good = good && fired === want;
+    if (fired !== want) rows.push(`${op} ${v} ${u}: ${fired}`);
+  }
+  check('ba4ac5e-9 a limit equal to the pressure but for the rounding of its unit is that pressure: only >= and <= fire, in kPa, bar and MPa; 1 Pa either side still counts', good, rows.join('; '));
+}
+{
+  // item 11: a pump at a fixed flow of 0 (stopped, T-14) between 200 and 400 kPa(a): its rotor gives no head, and a table
+  // started by its head of 15 m or more does not start (the 20.4 m the line holds across it started it)
+  const pump0 = { type: 'pump', mode: 'fixedFlow', fixedFlow: q(0, 'L/s'), state: 'on', speed: 100, nPumps: 1 };
+  const m = line3(200, 400, pump0);
+  m.junctions[1].time = timeData('Q', 'single', [{ q: 'pumpHead', obj: 'j:2', op: '>=', value: q(15, 'm') }], [table([0, 1], [0, 10], 's', 'L/s')], { interp: 'step' });
+  const r = simulate(m);
+  const vol = [...r.series.pipes[1].Q].reduce((a, x) => a + Math.abs(x), 0);
+  const c = line3(200, 400, pump0);
+  c.junctions[1].time = timeData('Q', 'time', [], [table([0, 1], [0, 10], 's', 'L/s')], { interp: 'step' });
+  const rc = simulate(c);
+  check('ba4ac5e-11 a pump at a fixed flow of zero reads no head: no start, no flow; by the clock it still delivers its table',
+    started(r, 2).length === 0 && vol === 0 && Math.abs(at(rc, 'pipes', 1, 'Q', 1) - 0.01) < 1e-9, `${started(r, 2).length} starts, ${vol}`);
+}
+{
+  // item 13: a PDCV set to 0 Pa (open K 0, linear Cv 1000) between 300 and 200 kPa(a) passes 55.536 L/s without a drop:
+  // it reads 100 % open, and a table of J1 started by its opening below 1 % does not start (it read 0 % and fired)
+  const run = (dp) => {
+    const m = line3(300, 200, { type: 'control', ctype: 'PDCV', setDP: q(dp, 'Pa'), alwaysControl: false, kOpen: 0, char: 'linear', CvMax: 1000, R: 50, special: 'none' });
+    m.junctions[0].time = timeData('P', 'single', [{ q: 'opening', obj: 'j:2', op: '<', value: q(1, '%') }], [table([0, 1, 3], [300, 210, 210], 's', 'kPa(a)')], { interp: 'step' });
+    return simulate(m);
+  };
+  const rows = []; let good = true;
+  for (const dp of [0.1, 0, 10e3]) {
+    const r = run(dp), o = at(r, 'valves', 2, 'open', 0);
+    good = good && started(r, 1).length === 0 && Math.abs(at(r, 'pipes', 1, 'Q', 1) - at(r, 'pipes', 1, 'Q', 0)) < 1e-12;
+    rows.push(`${dp} Pa: ${o} %, ${(at(r, 'pipes', 1, 'Q', 1) * 1e3).toFixed(6)} L/s`);
+  }
+  check('ba4ac5e-13 a PDCV without a drop reads fully open, and a condition on a small opening does not fire', good, rows.join('; '));
+}
+{
+  // item 14: a PDCV held fully open by its special condition, then a table of its drop of 0, 50 and 80 kPa: from 1 s it
+  // controls, as without the special condition (39.270 and 24.836 L/s), liquid and adiabatic gas
+  const rows = []; let good = true;
+  for (const gas of [null, 'adiabatic']) {
+    const run = (special) => {
+      const m = line3(300, 200, { type: 'control', ctype: 'PDCV', setDP: q(0, 'kPa'), alwaysControl: false, kOpen: 0, char: 'none', special }, gas);
+      m.junctions[1].time = timeData('set', 'time', [], [table([0, 1, 3], [0, 50, 80], 's', 'kPa')], { interp: 'step' });
+      return simulate(m);
+    };
+    const a = run('open'), b = run('none');
+    const m = (r, t) => at(r, 'pipes', 1, 'm', t);
+    good = good && [1, 2, 3].every((t) => Math.abs(m(a, t) / m(b, t) - 1) < 1e-6) && m(b, 1) < m(b, 0) * 0.9;
+    rows.push(`${gas || 'liquid'}: ${[0, 1, 3].map((t) => m(a, t).toFixed(6)).join(', ')} vs ${[0, 1, 3].map((t) => m(b, t).toFixed(6)).join(', ')}`);
+  }
+  check('ba4ac5e-14 a PDCV out of its special condition controls the drop of its table', good, rows.join('; '));
+}
+{
+  // item 15: a gas valve shut by its opening (linear, Cv 100) reads Cv 0, so a condition on its Cv fires as one on its
+  // opening does; the same for a liquid exit valve at rest
+  const rows = []; let good = true;
+  for (const gas of ['adiabatic', 'isothermal', null]) {
+    const run = (cond) => {
+      const m = line3(300, 200, valve50(0), gas);
+      m.junctions[1].time = timeData('open', 'single', [cond], [table([0, 1, 3], [0, 50, 50], 's', '%')], { interp: 'step' });
+      return simulate(m);
+    };
+    const a = run({ q: 'cv', obj: 'j:2', op: '<=', value: q(0.1, '') }), b = run({ q: 'opening', obj: 'j:2', op: '<=', value: q(0.1, '%') });
+    const ma = at(a, 'pipes', 1, 'm', 1), mb = at(b, 'pipes', 1, 'm', 1);
+    good = good && at(a, 'valves', 2, 'Cv', 0) === 0 && started(a, 2).length === 1 && Math.abs(ma / mb - 1) < 1e-9 && ma > 0;
+    rows.push(`${gas || 'liquid'}: Cv ${at(a, 'valves', 2, 'Cv', 0)}, ${ma.toFixed(6)} vs ${mb.toFixed(6)} kg/s`);
+  }
+  for (const P1 of [300, 80]) {
+    const run = (cond) => {
+      const m = base();
+      junction(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(P1, 'kPa(a)'), ptype: 'stagnation' });
+      junction(m, 'exitvalve', 2, { elevation: q(0, 'm'), Pout: q(100, 'kPa(a)'), lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 0 });
+      pipe(m, 1, 1, 2, 10, 0.1, 0.02);
+      control(m, 3, 1, 's', { method: 'forward' });
+      m.junctions[1].time = timeData('open', 'single', [cond], [table([0, 1, 3], [0, 50, 50], 's', '%')], { interp: 'step' });
+      return simulate(m);
+    };
+    const a = run({ q: 'cv', obj: 'j:2', op: '<=', value: q(0.1, '') }), b = run({ q: 'opening', obj: 'j:2', op: '<=', value: q(0.1, '%') });
+    const ma = at(a, 'pipes', 1, 'm', 1), mb = at(b, 'pipes', 1, 'm', 1);
+    good = good && started(a, 2).length === 1 && Math.abs(ma - mb) < 1e-9 && ma !== 0;
+    rows.push(`exit valve ${P1} kPa(a): ${(ma).toFixed(6)} vs ${mb.toFixed(6)} kg/s`);
+  }
+  check('ba4ac5e-15 a valve at rest reads the Cv of its opening in the compressible mode, and an exit valve both ways', good, rows.join('; '));
+}
+{
+  // item 4: the tank of f1e1e59-25 (1 m² at 9 m, 1 m³/s out, cut below 7 m, exact time of events, steps of 2 s) beside a
+  // line of its own J3 (300 kPa(a)) → J4 drawing 0.1 m³/s, cut by a clock event at 2 s: J4 takes its table at 4 s, the
+  // next step, with < as with <= and for thresholds of 5, 6 and 7 m (with < it took it at 2 s, 0.2 m³ instead of 0.4)
+  const run = (op, thr) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(9, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'm³/s'), dir: 'out' });
+    junction(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    junction(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(0.1, 'm³/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 10, 1, 0.02); pipe(m, 2, 3, 4, 10, 1, 0.02);
+    m.junctions[1].time = timeData('Q', 'single', [{ q: 'tankLevel', obj: 'j:1', op, value: q(thr, 'm') }], [table([0, 10], [0, 0], 's', 'm³/s')], { interp: 'step' });
+    m.junctions[3].time = timeData('Q', 'single', [{ q: 'time', op: '>=', value: q(2, 's') }], [table([0, 10], [0, 0], 's', 'm³/s')], { interp: 'step' });
+    control(m, 10, 2, 's', { method: 'forward', exactEvents: true });
+    return simulate(m);
+  };
+  const rows = []; let good = true;
+  for (const thr of [5, 6, 7]) for (const op of ['<', '<=']) {
+    const r = run(op, thr), V = r.totals.flows[4] ? Math.abs(r.totals.flows[4].V) : NaN;
+    const i2 = [...r.times].indexOf(2), Q4 = at(r, 'pipes', 2, 'Q', 4);
+    good = good && Math.abs(V - 0.4) < 1e-9 && Q4 === 0 && at(r, 'pipes', 2, 'Q', 2) > 0 && i2 >= 0 && r.exact[i2] !== 1 && Math.abs(r.totals.tanks[1].Vf - thr) < 1e-9;
+    rows.push(`${op} ${thr} m: J4 ${V} m³, tank ${r.totals.tanks[1].Vf.toFixed(6)} m³`);
+  }
+  check('ba4ac5e-4 the exact time of a level event leaves a clock event elsewhere at the next step', good, rows.join('; '));
+}
+{
+  // item 3: a closed tank (1 m², 10 m, 5 m, gas 250 kPa(a), n 1, inlet 100, relief 300 kPa(a)) drained at 1 L/s, its
+  // relief from a linear table 300 → 210 kPa(a) in 1 s, extrapolated: at 3 s the relief would be 30 kPa(a), below the
+  // inlet: the run stops there, and every step before has the bottom pressure of its gas and its column
+  const m = base();
+  junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(5, 'm'), surfP: q(250, 'kPa(a)'), tank: tank(0, 10, 1, { model: 'closed', gas: { n: 1, pMax: q(300, 'kPa(a)'), pMin: q(100, 'kPa(a)') } }) });
+  junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'L/s'), dir: 'out' });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02);
+  m.junctions[0].time = timeData('pMax', 'time', [], [table([0, 1], [300, 210], 's', 'kPa(a)')]);
+  control(m, 5, 1, 's', { method: 'forward', dataEnd: 'extrapolate' });
+  const r = TM.run(M.effective(m, 'base'));
+  const n = r.times.length, Pb = (i) => r.series.tanks[1].Pg[i] + 1000 * 9.80665 * r.series.tanks[1].h[i];
+  const okCol = [...r.times].every((t, i) => Math.abs(r.series.pipes[1].P0in[i] - Pb(i)) < 1 + 1000 * (r.series.pipes[1].V[i] ** 2));
+  check('ba4ac5e-3 a relief pressure extrapolated below the inlet pressure stops the run at 3 s; before it the bottom pressure is that of the gas and its column',
+    r.stopped && Math.abs(r.stopped.t - 3) < 1e-9 && /J1/.test(r.stopped.errors.join()) && n === 3 && okCol, `${r.stopped && r.stopped.t} ${r.stopped && r.stopped.errors.join()} ${n}`);
+}
+{
+  // item 8: an adiabatic gas source J1 from 300 to 180 kPa(a) in 1 s, extrapolated, to a valve and J3 at 200 kPa(a): at
+  // 2.5 s it would reach zero; the run stops at the first step at or below it (3 s with steps of 1 s, 2.5 s with 0.5 s)
+  const rows = []; let good = true;
+  for (const [dt, tStop] of [[1, 3], [0.5, 2.5]]) {
+    const m = line3(300, 200, valve50(), 'adiabatic');
+    m.junctions[0].time = timeData('P', 'time', [], [table([0, 1], [300, 180], 's', 'kPa(a)')]);
+    control(m, 3, dt, 's', { method: 'forward', dataEnd: 'extrapolate' });
+    const r = TM.run(M.effective(m, 'base'));
+    good = good && r.stopped && Math.abs(r.stopped.t - tStop) < 1e-9 && /J1/.test(r.stopped.errors.join());
+    rows.push(`${dt} s: ${r.stopped && r.stopped.t} ${r.stopped && r.stopped.errors.join()}`);
+  }
+  // a gauge pressure below zero with an absolute one above it still runs
+  const g = line3(300, 50, valve50(), 'adiabatic');
+  g.junctions[2].P = q(-50, 'kPa(g)');
+  g.junctions[0].time = timeData('P', 'time', [], [table([0, 1], [300, 80], 's', 'kPa(a)')]);
+  const rg = TM.run(M.effective(g, 'base'));
+  check('ba4ac5e-8 a gas pressure of a table at or below absolute zero stops the run, at its first step', good && rg.ok && !rg.stopped, rows.join('; ') + (rg.stopped ? ' | ' + rg.stopped.errors.join() : ''));
+}
+{
+  // item 5: an adiabatic vessel of 1 m³ at 500 kPa(a) and 300 K (5.806088 kg of air) drained through 100 m of 300 mm by
+  // a constant mass flow, implicit method, one step of 10 s: the discrete balance of T-34 gives T1 = T0·M0/(M0 + 0.4·D)
+  // and P1 = P0·(1 − D/M0)·T1/T0; at 0.42 kg/s it stopped as if empty
+  const run = (mdot) => {
+    const m = base();
+    Object.assign(m.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)'), vessel: { model: 'finite', volume: q(1, 'm³') } });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(mdot, 'kg/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 100, 0.3, 0.02);
+    control(m, 10, 10, 's', { method: 'implicit' });
+    return TM.run(M.effective(m, 'base'));
+  };
+  const rows = []; let good = true;
+  for (const [mdot, P1, T1] of [[0.40, 121.933, 235.188], [0.42, 107.272, 232.675], [0.45, 85.858, 229.004]]) {
+    const r = run(mdot), P = r.series.tanks[1].Pv ? at(r, 'tanks', 1, 'Pv', 10) / 1e3 : NaN, T = at(r, 'tanks', 1, 'Tv', 10);
+    good = good && !r.stopped && Math.abs(P - P1) < 0.01 && Math.abs(T - T1) < 0.01;
+    rows.push(`${mdot} kg/s: ${P.toFixed(3)} kPa(a), ${T.toFixed(3)} K`);
+  }
+  const r6 = run(0.6);
+  good = good && r6.stopped && /empty/.test(r6.stopped.errors.join());
+  check('ba4ac5e-5 the implicit method finds the balance of a vessel whose trial temperature has no state, and stops only when the gas runs out', good, rows.join('; ') + ' | 0.6: ' + (r6.stopped && r6.stopped.errors.join()));
+}
+{
+  // item 12: J1 (200 kPa(a)) → a machine J2 at a fixed flow → valve J4 (linear, Cv 100) → J3 (400 kPa(a)); J4 at 100, 0
+  // and 100 % from 0, 1 and 3 s: the machine delivers the first second and its demand is without supply for two, 20 L
+  // of 10 L/s (a liquid) and 0.2 kg of 0.1 kg/s (a gas); open throughout, none
+  const run = (gas, shut) => {
+    const m = line3(200, 400, gas ? { type: 'pump', mode: 'fixedFlow', fixedFlow: q(0.1, 'kg/s'), state: 'on', speed: 100, nPumps: 1 } : { type: 'pump', mode: 'fixedFlow', fixedFlow: q(10, 'L/s'), state: 'on', speed: 100, nPumps: 1 }, gas ? 'adiabatic' : null);
+    m.pipes[1].down = 4;
+    junction(m, 'valve', 4, Object.assign({ elevation: q(0, 'm') }, valve50(100)));
+    pipe(m, 3, 4, 3, 10, 0.1, 0.02);
+    if (shut) m.junctions[3].time = timeData('open', 'time', [], [table([0, 1, 3], [100, 0, 100], 's', '%')], { basis: 'relative', interp: 'step' });
+    return simulate(m);
+  };
+  const rows = []; let good = true;
+  for (const gas of [false, true]) for (const shut of [true, false]) {
+    const o = run(gas, shut).totals.pumps[2], u = gas ? o.unmetM : o.unmet, want = shut ? (gas ? 0.2 : 0.02) : 0, got = gas ? o.M : o.V;
+    good = good && Math.abs(u - want) < 1e-9 && Math.abs(got - (shut ? 1 : 3) * (gas ? 0.1 : 0.01)) < 1e-9;
+    rows.push(`${gas ? 'gas' : 'liquid'}${shut ? ' shut' : ''}: delivered ${got}, without supply ${u}`);
+  }
+  check('ba4ac5e-12 the demand a machine at a fixed flow could not deliver counts as without supply', good, rows.join('; '));
+}
+{
+  // item 17: J1 (300 kPa(a)) → 10 m → exit valve J2 (linear, Cv 100, 50 %) to 100 kPa(a); a table of J2 started by the
+  // stagnation pressure of its outlet below 150 kPa(a) fires at 0 s, and the outlet of its series and of its extremes is
+  // that same 100 kPa(a), 195.432 kPa below its inlet (both sides read the node, 295.432 kPa(a), before)
+  const run = (end) => {
+    const m = base();
+    junction(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    junction(m, 'exitvalve', 2, { elevation: q(0, 'm'), Pout: q(100, 'kPa(a)'), lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02);
+    control(m, 3, 1, 's', { method: 'forward' });
+    m.junctions[1].time = timeData('open', 'single', [{ q: 'pStag', obj: 'j:2', end, op: '<', value: q(150, 'kPa(a)') }], [table([0, 1, 3], [100, 60, 60], 's', '%')], { basis: 'relative', interp: 'step' });
+    return simulate(m);
+  };
+  const r = run('out'), ri = run('in'), J = r.series.junctions[2], X = r.extremes.junctions && r.extremes.junctions[2];
+  check('ba4ac5e-17 the outlet of an exit valve in the series is the outside pressure its condition reads',
+    started(r, 2).length === 1 && started(ri, 2).length === 0 && J.P0out[0] === 100e3 && Math.abs((J.P0in[0] - J.P0out[0]) / 1e3 - 195.432) < 1e-3 && Math.abs(at(r, 'pipes', 1, 'Q', 1) * 1e3 - 10.146163) < 1e-6,
+    `${J.P0in[0]} ${J.P0out[0]} ${JSON.stringify(X)}`);
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

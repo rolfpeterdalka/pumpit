@@ -41,5 +41,9 @@
     },
 
     infoResults: JT.shared.dischargeInfo('junctions.exitvalve.results.loss'),
+
+    // what the valve discharges leaves the network, an inflow from the outside enters it (it was not among the
+    // boundaries, and the balance showed one side only; item 18 of the review of ba4ac5e)
+    boundaryFlow: (r) => -r.m,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -47,7 +47,7 @@
       // valve has the same K and Cv; the flow and the drop keep their signs (review of e6b8f15, item 22)
       const loss = jr.m < 0 ? -jr.dP : jr.dP;
       vr.K = pr && pr.V ? loss / (rho * pr.V * pr.V / 2) : NaN;
-      vr.Cv = JS.flowCv(jr.m, jr.dP, rho);
+      vr.Cv = JS.restCv(j, jr.m) ?? JS.flowCv(jr.m, jr.dP, rho);
       if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
       if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
       if (jr.m < 0) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);
@@ -109,7 +109,7 @@
         // an exit without a loss, open and not choked: K 0 and no Cv from its own relation, whatever residue of the
         // pressures of the solution (0.008 Pa gave a Cv of 2e6, which a condition read; item 11 of the review of f1e1e59)
         if (el && el.need && !jr.choked) vr.K = 0;
-        vr.Cv = pr ? JS.gasEquivalentCv(vr.K, pr.A * pr.N) : NaN;
+        vr.Cv = JS.restCv(j, jr.m) ?? (pr ? JS.gasEquivalentCv(vr.K, pr.A * pr.N) : NaN);
         // the stagnation pressures of its two sides, on the same basis: the end of the pipe, and outside the jet out at the
         // outside pressure with the velocity of the area of the pipe, or the gas at rest that comes in; the drop between
         // them along the drawing out of the pipe. The drop was that of the node to the static outside pressure, so an exit

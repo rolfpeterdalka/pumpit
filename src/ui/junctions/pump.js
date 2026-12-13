@@ -39,7 +39,7 @@
     }));
     box.appendChild(f.hint(F.esc(sx('fourTableHint'))));
     s.appendChild(box);
-    if (!j.noReverse) s.appendChild(f.hint(F.esc(sx('fourReverse'))));
+    if (!(j.noReverse && j.mode === 'curve')) s.appendChild(f.hint(F.esc(sx('fourReverse'))));
   }
 
   JT.register('pump', {
@@ -112,6 +112,10 @@
       const fourable = j.mode !== 'fixedFlow' && j.mode !== 'ratio';
       if (!(j.mode === 'curve' && (j.state === 'on' || start))) {
         s.appendChild(f.hint(F.esc(sx('notCurve'))));
+        // the rated speed a reference of the four-quadrant data other than the steady state is scaled by (it was hidden
+        // out of the curve, and two pumps that looked the same ran 37 % apart; item 20 of the review of ba4ac5e)
+        const fq = j.fourQuad;
+        if (fourable && fq && fq.use && fq.ref && fq.ref !== 'steady') s.appendChild(f.qty(key, 'rpm', sx('rpm'), 'rotation', { info: sx('rpmFourHint') }));
         if (fourable) fourBlock(s, key, j, f);
         return;
       }

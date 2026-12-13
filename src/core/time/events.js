@@ -207,8 +207,10 @@
       const x = pc.q === 'time' ? S.t : S.t - S.ta;
       return Number.isFinite(pc.v) && PumpIt.time.tables.sameTime(x, pc.v) ? pc.v : x;
     }
-    const a = read(pc.q, pc, S);
-    return pc.second ? a - read(pc.q, pc.second, S) : a;
+    // a value equal to that of the condition but for the rounding of a conversion of units is that value: 2.18 bar(a)
+    // is 218000.00000000003 Pa, and a pressure of 218 kPa(a) did not reach it (item 9 of the review of ba4ac5e)
+    const a = read(pc.q, pc, S), x = pc.second ? a - read(pc.q, pc.second, S) : a;
+    return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= 1e-12 * Math.max(Math.abs(x), Math.abs(pc.v)) ? pc.v : x;
   }
 
   // the truth of a condition in the step: true, false, or null when its quantity has no value (an isolated pipe). A

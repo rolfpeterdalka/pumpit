@@ -2946,5 +2946,145 @@ console.log('\nReview of f1e1e59: time data across scenarios and their trigger')
   ok('f1e1e59-39 a result that did not converge gives no density to convert with (5.18 kg/m³ of its last iteration before), nor an isolated node',
     res(false) === undefined && res(true, true) === undefined && res(true) === 5.18, `${res(false)} ${res(true)}`);
 }
+
+// review of ba4ac5e: a named event, a hidden temperature column, the limit of a difference and the trigger of the water
+// hammer, each tried and back without an edit
+console.log('\nReview of ba4ac5e: trials that come back');
+{
+  const c8 = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P8 = c8.PumpIt, UI = P8.ui, M = P8.model, q = M.q;
+  const sections = [], built = [];
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (t, x, o, fn) => fn() };
+  UI.canvas = { dropDraft() {} };
+  UI.scene3d = { carryView() {} };
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  const div = () => new Node('div');
+  UI.forms = { section: div, hint: div, chk: div, sel: div, qty: div, num: div, readout: div, unitOptions: () => '', wrap: (k, p, l, ctl) => { const d = div(); d.appendChild(ctl); return d; } };
+  UI.pointTable = { build: (o) => { built.push(o); return div(); } };
+  UI.junctionTypes = { get: () => ({}) };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c8, { filename: f });
+  run('src/ui/app/state.js');
+  const app = P8.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/time/data-section.js');
+  run('src/ui/time/events-section.js');
+  run('src/ui/surge/junction-section.js');
+  run('src/ui/time/tank-section.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, okResults: () => null, timeOn: () => true, surgeOn: () => true, timeRun: () => null, surgeRun: () => null });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));
+  const pick = (host, id, v) => { const sel = find(host, id); sel.value = v; (sel.listeners.change || []).forEach((fn) => fn()); };
+  const render = (id) => { const host = div(); built.length = 0; sections.forEach((fn) => { try { fn(host, id); } catch (e) { host.err = e; } }); return host; };
+  // J1 (300 kPa(a)) → 10 m → valve J2 (linear, Cv 100, 50 %) → 10 m → J3 (200 kPa(a)), as in the time tests
+  const build = (gas) => {
+    const m = M.newModel();
+    m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.34, 'kPa(a)') };
+    if (gas) Object.assign(m.system, { regime: 'compressible', gasMode: gas, fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's'), method: 'forward' });
+    m.junctions.push(Object.assign(M.newJunction('pressure', 1, 0, 0), { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' }));
+    m.junctions.push(Object.assign(M.newJunction('valve', 2, 0, 0), { elevation: q(0, 'm'), lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 }));
+    m.junctions.push(Object.assign(M.newJunction('pressure', 3, 0, 0), { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'stagnation' }));
+    for (const [id, a, b] of [[1, 1, 2], [2, 2, 3]]) { const p = M.newPipe(id, a, b); p.length = q(10, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); }
+    return m;
+  };
+  const flows = () => { const eff = app.eff(); if (!M.validate(eff).ok) return 'invalid'; return [...P8.time.run(eff).series.pipes[1].m].map((x) => x.toFixed(9)).join(); };
+
+  // item 1: the named event Corte (time ≥ 1 s) that J2 starts with; its kind to "and" and back: 1 s again, and the run
+  app.model = build(); app.undoStack = [];
+  app.model.events = [{ name: 'Corte', cond: { q: 'time', op: '>=', value: q(1, 's') } }];
+  app.model.junctions[1].time = { use: true, what: 'open', basis: 'relative', start: 'combined', combined: 'Corte', when: [], tables: [{ t: [0, 1, 3], v: [100, 60, 60], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' };
+  const f0 = flows();
+  pick(UI.timeEvents.section(), 'te-0-kind', 'and');
+  const joined = flows();
+  pick(UI.timeEvents.section(), 'te-0-kind', 'cond');
+  const back = JSON.parse(JSON.stringify(app.model)).events[0];
+  ok('ba4ac5e-1 a named event tried as a join and back is its condition of 1 s again, and the run of before',
+    f0 !== 'invalid' && joined !== f0 && back.cond.value.value === 1 && back.cond.value.unit === 's' && flows() === f0, JSON.stringify(back));
+
+  // item 6: an isothermal gas source with a hidden temperature column (300, 600, 600 K): an edit of its pressure keeps
+  // the column, and back in the adiabatic mode the run is that of the same edit made there
+  const gasSource = (mode) => {
+    app.model = build(mode); app.undoStack = [];
+    app.model.junctions[0].time = { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1, 3], v: [300, 300, 300], tUnit: 's', vUnit: 'kPa(a)', v2: [300, 600, 600], v2Unit: 'K' }], repeat: false, interp: 'step' };
+    render(1);
+    const o = built.find((b) => b.id === 'td-1-t0');
+    o.onChange({ xs: [0, 1, 3], ys: [300, 320, 300], ys2: o.ys2, xUnit: 's', yUnit: 'kPa(a)', y2Unit: 'K' });
+    app.model.system.gasMode = 'adiabatic';
+    return app.model.junctions[0].time.tables[0];
+  };
+  const viaIso = gasSource('isothermal'), fIso = flows(), direct = gasSource('adiabatic'), fDirect = flows();
+  ok('ba4ac5e-6 an edit of the pressure in the isothermal mode keeps the hidden temperatures: the run of the same edit made in the adiabatic mode',
+    (viaIso.v2 || []).join() === '300,600,600' && viaIso.v2Unit === 'K' && fIso === fDirect && fIso !== 'invalid', JSON.stringify(viaIso));
+
+  // item 7: a limit of 250 kPa(a) on the stagnation pressure of the inlet of P1; a difference to J3 and back: 250 kPa(a)
+  app.model = build(); app.undoStack = [];
+  const seen = [];
+  const blk = (c) => UI.timeData.conditionBlock('tq', '', c, (n) => seen.push(n));
+  const c0 = { q: 'pStag', obj: 'p:1', end: 'in', op: '>=', value: q(250, 'kPa(a)') };
+  pick(blk(c0), 'tq-obj2', 'j:3');
+  const c1 = seen[seen.length - 1];
+  pick(blk(c1), 'tq-obj2', '');
+  const c2 = JSON.parse(JSON.stringify(seen[seen.length - 1]));
+  ok('ba4ac5e-7 a difference tried and back: the limit is 250 kPa(a) again', c2.value.value === 250 && c2.value.unit === 'kPa(a)' && !c2.obj2, JSON.stringify(c1.value) + ' → ' + JSON.stringify(c2.value));
+
+  // item 10: a water hammer table of the opening of J2 by the clock from 5 to 8 s; an event tried and back: 5 and 8 s
+  app.model = build(); app.undoStack = [];
+  app.model.solution.time.on = false;
+  app.model.solution.surge = Object.assign(P8.surge.inputs.newControl(), { on: true });
+  app.model.junctions[1].surge = { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: [5, 8], v: [50, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'linear' };
+  const h1 = render(2);
+  pick(h1, 'sd-2-start', 'single');
+  const moved = app.model.junctions[1].surge.tables[0].t.join();
+  pick(render(2), 'sd-2-start', 'time');
+  const tt = JSON.parse(JSON.stringify(app.model)).junctions[1].surge.tables[0].t.join();
+  ok('ba4ac5e-10 a water hammer table tried on an event and back on the clock starts at 5 s again', moved === '0,3' && tt === '5,8', `${moved} → ${tt} ${h1.err || ''}`);
+
+  // item 2: an adiabatic vessel J1 of 2 m³ at 500 kPa(a) with heat and volume by table, its single row at 1 m³ typed by
+  // the user; adiabatic and back: 1 m³ still (the table of the field, 2 m³, came back); a new table takes the field
+  app.model = build('adiabatic'); app.undoStack = [];
+  Object.assign(app.model.junctions[0], { type: 'reservoir', liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)'), vessel: P8.time.vessels.newVessel() });
+  delete app.model.junctions[0].P;
+  app.model.junctions[0].vessel.volume = q(2, 'm³');
+  app.model.junctions[0].vessel.thermal = 'heatVolume';
+  app.model.junctions[0].vessel.time.tables[0] = Object.assign({}, app.model.junctions[0].vessel.time.tables[0], { v2: [2] });
+  render(1);
+  const ht = built.find((b) => /-ht$/.test(b.id));
+  ht.onChange({ xs: [0], ys: [0], ys2: [1], xUnit: 's', yUnit: 'kW', y2Unit: 'm³' });
+  pick(render(1), 'vs-1-thermal', 'adiabatic');
+  pick(render(1), 'vs-1-thermal', 'heatVolume');
+  const kept = JSON.parse(JSON.stringify(app.model)).junctions[0].vessel.time.tables[0];
+  app.model.junctions[0].vessel = Object.assign(P8.time.vessels.newVessel(), { volume: q(2, 'm³') });
+  pick(render(1), 'vs-1-thermal', 'heatVolume');
+  const fresh = app.model.junctions[0].vessel.time.tables[0];
+  ok('ba4ac5e-2 a heat table typed by the user stays through a change of the thermal model; a new one takes the volume of the field',
+    kept.v2.join() === '1' && fresh.v2.join() === '2', JSON.stringify(kept) + ' | ' + JSON.stringify(fresh));
+}
+
+console.log('\nA paste carries the event a junction keeps while it starts by the clock (review of ba4ac5e, item 16)');
+{
+  const c2 = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P2 = c2.PumpIt, UI = P2.ui, M = P2.model, q = M.q;
+  UI.dialogs = { toast() {} };
+  UI.canvas = { dropDraft() {} };
+  UI.scene3d = { carryView() {}, ensureVisible() {}, elevationM: () => 0 };
+  c2.navigator = { clipboard: { writeText: (s) => { c2.lastClip = s; return { catch() {} }; } } };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c2, { filename: f });
+  run('src/ui/app/state.js');
+  const app = P2.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/app/clipboard.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, savePrefs() {}, recalc() {}, hitOf: (k) => ({ key: k }) });
+  const m = M.newModel();
+  m.junctions.push(Object.assign(M.newJunction('reservoir', 1, 0, 0), { liquidElev: q(20, 'm') }), Object.assign(M.newJunction('flow', 2, 100, 0), { Q: q(1, 'L/s') }));
+  m.pipes.push(M.newPipe(1, 1, 2)); m.nextId = { p: 2, j: 3 };
+  m.events = [{ name: 'Cut', cond: { q: 'pStag', obj: 'j:1', end: 'in', op: '>=', value: q(250, 'kPa(a)') } }];
+  m.junctions[1].time = { use: true, what: 'Q', basis: 'absolute', start: 'time', combined: 'Cut', when: [], tables: [{ t: [0, 5], v: [3, 3], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' };
+  app.model = m; app.undoStack = []; app.selSet = new Set(['j:1', 'j:2', 'p:1']); app.copySelection();
+  app.paste();
+  const j4 = m.junctions.find((j) => j.id === 3), j5 = m.junctions.find((j) => j.id === 4);
+  const ev = m.events.find((e) => e.name === (j5 && j5.time.combined));
+  ok('ba4ac5e-16 the copy of a junction that starts by the clock with an event kept watches the copied line', !!ev && ev.name !== 'Cut' && ev.cond.obj === 'j:' + j4.id && m.events[0].cond.obj === 'j:1',
+    JSON.stringify(m.events) + ' ' + (j5 && j5.time.combined));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

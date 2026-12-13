@@ -139,7 +139,10 @@
         x.when = x.when || [];
         while (x.when.length < E().EVENTS[v]) x.when.push(newCondition());
         while (x.tables.length < E().TABLES[v]) x.tables.push(M.clone(x.tables[x.tables.length - 1]));
-        if (v !== 'time') for (const tb of x.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((y) => y - t0); }
+        // a table moved to start at zero after an event keeps where it started, and by the clock again it is back there
+        // (as in the time data, T-40; item 10 of the review of ba4ac5e: a closure from 5 s came back at 0 s)
+        if (v !== 'time') for (const tb of x.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((y) => y - t0); tb.origin = t0 + (tb.origin || 0); }
+        if (v === 'time') for (const tb of x.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((y) => y + t0); delete tb.origin; }
       })), { info: tx('startHint') }));
       if (d.start !== 'time') s.appendChild(field(t('time.data.resume'), select('resume', SI().RESUMES.map((x) => [x, t('time.data.resumes.' + x)]), d.resume || 'start', (v) => write((x) => { x.resume = v; })), { info: t('time.data.resumeHint') }));
       const nE = E().EVENTS[d.start] || 0, nT = E().TABLES[d.start] || 1;

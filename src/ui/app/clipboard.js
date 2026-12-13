@@ -68,7 +68,9 @@
     };
     for (const j of junctions) for (const f of CONDITIONS_NAMED) {
       const d = j[f];
-      if (d && typeof d === 'object' && d.start === 'combined' && typeof d.combined === 'string') add(d.combined);
+      // (an event kept while the junction starts by the clock for a while too: the copy came back to it and watched the
+      // original line; item 16 of the review of ba4ac5e)
+      if (d && typeof d === 'object' && typeof d.combined === 'string' && d.combined) add(d.combined);
     }
     return eventsOf(eff).filter((e) => names.has(e.name));
   }

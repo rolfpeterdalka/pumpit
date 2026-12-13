@@ -129,6 +129,9 @@
     // a pump held by its check valve: running, against it, without flow
     if (el.device) r.checkClosed = st && st[j.id] === 'shut';
     r.Hrotor = r.checkClosed && el.Hof ? el.Hof(0) : dH;
+    // a machine at a fixed flow of zero is stopped (T-14): its rotor gives nothing, whatever the line holds between its
+    // ports (20.4 m of back pressure started its table; item 11 of the review of ba4ac5e)
+    if (j.mode === 'fixedFlow' && !(j.fixedFlow && j.fixedFlow.value > 0)) r.Hrotor = 0;
     if (j.mode === 'fixedFlow') {
       // sizing: reports the required head; without a curve there is no speed, efficiency or NPSHR
       r.speed = NaN; r.eta = NaN; r.etaAssumed = true;

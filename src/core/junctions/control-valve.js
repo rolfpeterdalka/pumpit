@@ -203,7 +203,14 @@
     vr.state = t('junctions.states.' + (s === 'control' ? 'controlling' : s === 'open' ? 'fullyOpen' : 'closed'));
     vr.ctype = j.ctype;
     // the opening, from the characteristic: closed 0 %, fully open 100 %, controlling the inverse of its Cv
-    if (j.char && j.char !== 'none' && j.CvMax > 0) vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : 100 * JS.openingOfCv(j.char, j.CvMax, j.R, Number.isFinite(cvNom) ? cvNom : vr.Cv);
+    // (a valve that passes a flow without a drop has no finite Cv: it is wide open, not shut; one without flow nor drop
+    // has no opening to read. A PDCV set to 0 Pa read 0 %, and a condition on its opening fired; item 13 of the review
+    // of ba4ac5e)
+    if (j.char && j.char !== 'none' && j.CvMax > 0) {
+      const cv = Number.isFinite(cvNom) ? cvNom : vr.Cv;
+      const flows = Number.isFinite(rc.m) && rc.m !== 0;
+      vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : Number.isFinite(cv) || cv === Infinity ? 100 * JS.openingOfCv(j.char, j.CvMax, j.R, cv) : flows ? 100 : NaN;
+    }
     // it gives the liquid energy when the drop along the flow is negative, Q·ΔP < 0; without flow it gives none (review
     // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps)
     if (s === 'control' && rc.m * rc.dP < 0) {

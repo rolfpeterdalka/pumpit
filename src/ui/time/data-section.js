@@ -278,8 +278,22 @@
           const was = n.tables[i];
           n.tables[i] = { t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit };
           if (second) Object.assign(n.tables[i], { v2: x.ys2, v2Unit: rel ? '%' : x.y2Unit });
-          // temperatures kept aside stay with the times they were typed for
-          if (!second && was && Array.isArray(was.v2Off) && M.deepEqual(was.t, x.xs) && was.tUnit === x.xUnit) Object.assign(n.tables[i], { v2Off: was.v2Off, v2UnitOff: was.v2UnitOff });
+          // a second column not shown (switched off, or hidden in a regime without it, as the temperature of an
+          // isothermal gas) stays with its rows: an edit of the pressure in the isothermal mode dropped the temperatures
+          // and the source supplied the steady one back in the adiabatic mode (item 6 of the review of ba4ac5e). A row
+          // keeps its value by its place while the rows are as many, else by its time (a new time takes that of the row
+          // before it)
+          if (!second && was) {
+            const rowsOf = (col) => {
+              if (!Array.isArray(col) || col.length !== (was.t || []).length) return null;
+              if (x.xs.length === col.length) return col.slice();
+              return x.xs.map((tt) => { let k = 0; for (let r = 0; r < was.t.length; r++) if (was.t[r] <= tt + 1e-12 * Math.max(1, Math.abs(tt))) k = r; return col[k]; });
+            };
+            const same = was.tUnit === x.xUnit;
+            const v2 = same && rowsOf(was.v2), off = same && rowsOf(was.v2Off);
+            if (v2) Object.assign(n.tables[i], { v2, v2Unit: was.v2Unit });
+            if (off) Object.assign(n.tables[i], { v2Off: off, v2UnitOff: was.v2UnitOff });
+          }
         }),
       }));
       s.appendChild(box);
@@ -354,7 +368,14 @@
           const n = cur();
           if (v) { n.obj2 = v; if (E().needsEnd(q.at)) n.end2 = n.end2 === 'out' ? 'out' : 'in'; } else { delete n.obj2; delete n.end2; }
           const cat = E().valueCat(n);
-          if (n.value && typeof n.value === 'object' && !PumpIt.units.has(cat, n.value.unit)) n.value = { value: n.value.value, unit: unitFor(cat, 'absolute') };
+          // a limit of another category (a pressure and a difference of pressures): the one of before is kept aside
+          // (alt), and back to its category it comes back as it was (250 kPa(a) came back as 250 kgf/cm²(g); item 7 of
+          // the review of ba4ac5e)
+          if (n.value && typeof n.value === 'object' && !PumpIt.units.has(cat, n.value.unit)) {
+            const alt = n.alt && typeof n.alt === 'object' && PumpIt.units.has(cat, n.alt.unit) ? n.alt : null;
+            n.alt = n.value;
+            n.value = alt || { value: n.value.value, unit: unitFor(cat, 'absolute') };
+          }
           onChange(n);
         })));
         if (c.obj2 && E().needsEnd(q.at)) box.appendChild(lab(tx('cond.end2'), select('end2', [['in', tx('cond.ends.in')], ['out', tx('cond.ends.out')]], c.end2, (v) => onChange(Object.assign(cur(), { end2: v })))));

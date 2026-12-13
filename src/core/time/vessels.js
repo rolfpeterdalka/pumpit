@@ -22,7 +22,8 @@
   const isFinite = (j) => !!(j && j.vessel && typeof j.vessel === 'object' && j.vessel.model === 'finite');
   // the table of the heat and the volume of a vessel, by the clock, from a volume V (m³)
   const newHeatTable = (V = 1) => ({ use: true, what: 'heatVolume', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0], v: [0], tUnit: 's', vUnit: 'kW', v2: [V], v2Unit: 'm³' }], repeat: false, interp: 'linear' });
-  const newVessel = () => ({ model: 'finite', volume: q(1, 'm³'), thermal: 'system', known: true, time: newHeatTable() });
+  // (its table is marked as written by the program, auto, until the user edits it: item 2 of the review of ba4ac5e)
+  const newVessel = () => { const time = newHeatTable(); time.tables[0].auto = true; return { model: 'finite', volume: q(1, 'm³'), thermal: 'system', known: true, time }; };
   // the quantity of the table of heat and volume: a heat rate, and a volume above zero
   const HEAT = { cat: 'power', second: { cat: 'volume', min: 0 } };
 
@@ -131,5 +132,16 @@
     return Number.isFinite(Pn) ? { M: Mn, U: Un, T: Tn, P: Pn, V: Vn } : null;
   }
 
-  PumpIt.time = Object.assign(PumpIt.time || {}, { vessels: { MODELS, THERMAL, isFinite, newVessel, newHeatTable, thermalOf, check, checkHeat, prepare, start, heatAt, flows, after } });
+  // The state at the end of the step with the gas that leaves at the temperature of that end: the balance of after()
+  // solved for its own temperature, T = (U + dt·(cp·hin + Q) − P·ΔV) / (M·cv + dt·cp·m_out), positive whenever gas is
+  // left. A trial temperature too high for the gas that leaves gave no state, and the implicit method stopped as if the
+  // vessel had emptied with 28 % of its mass left (item 5 of the review of ba4ac5e). Null without gas left, or isothermal
+  function afterSelf(Vs, gp, s, f, dt, Qh = 0, Vn = s.V, at = s) {
+    const Mn = s.M + dt * f.mnet;
+    if (!(Mn > 0) || !(Vn > 0) || Vs.thermal === 'isothermal') return null;
+    const Tn = (s.U + dt * gp.cp * f.hin + dt * (Qh || 0) - (Vn !== s.V ? at.P * (Vn - s.V) : 0)) / (Mn * gp.cv + dt * gp.cp * f.mout);
+    return Tn > 0 ? after(Vs, gp, s, f, dt, Qh, Vn, Object.assign({}, at, { T: Tn })) : null;
+  }
+
+  PumpIt.time = Object.assign(PumpIt.time || {}, { vessels: { MODELS, THERMAL, isFinite, newVessel, newHeatTable, thermalOf, check, checkHeat, prepare, start, heatAt, flows, after, afterSelf } });
 })(typeof window !== 'undefined' ? window : globalThis);

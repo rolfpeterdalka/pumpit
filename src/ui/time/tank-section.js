@@ -139,11 +139,17 @@
       const lv = ((app.effObj(key) || j).vessel) || v;
       const pairs = [['vessel.thermal', thermal.value]];
       const d = lv.time, tb0 = d && Array.isArray(d.tables) && d.tables[0];
-      const fresh = !tb0 || (Array.isArray(tb0.t) && tb0.t.length <= 1 && (tb0.v || []).every((x) => x === 0));
+      // a table still as the program wrote it (auto), or, in a file without the mark, a single point without heat at the
+      // volume of the vessel: a volume the user typed in it stays (it was replaced by the volume of the field, and the
+      // mass of the vessel doubled; item 2 of the review of ba4ac5e)
+      const si = (x, u) => { try { return U.toSI(x, u, 'volume'); } catch (e) { return NaN; } };
+      const atField = (tb) => !(tb.v2 || []).length || (lv.volume && Math.abs(si(tb.v2[0], tb.v2Unit || 'm³') - si(lv.volume.value, lv.volume.unit)) <= 1e-9 * Math.abs(si(lv.volume.value, lv.volume.unit)));
+      const fresh = !tb0 || tb0.auto === true || (tb0.auto === undefined && Array.isArray(tb0.t) && tb0.t.length <= 1 && (tb0.v || []).every((x) => x === 0) && atField(tb0));
       if (thermal.value === 'heatVolume' && lv.thermal !== 'heatVolume' && fresh) {
         const V = lv.volume && Number.isFinite(lv.volume.value) ? lv.volume : M.q(1, 'm³');
         const nd = VS.newHeatTable(V.value);
         nd.tables[0].v2Unit = V.unit;
+        nd.tables[0].auto = true;
         pairs.push(['vessel.time', nd]);
       }
       app.setVals(key, pairs);
@@ -159,7 +165,7 @@
         y: { label: tv('heat'), cat: 'power', unit: tb.vUnit || 'kW' },
         y2: { label: tv('volume'), cat: 'volume', unit: tb.v2Unit || 'm³' },
         xs: tb.t || [], ys: tb.v || [], ys2: tb.v2 || [], steps: v.time.interp === 'step',
-        onChange: (x) => app.setVal(key, 'vessel.time.tables', [{ t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: x.yUnit, v2: x.ys2, v2Unit: x.y2Unit }]),
+        onChange: (x) => app.setVal(key, 'vessel.time.tables', [{ t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: x.yUnit, v2: x.ys2, v2Unit: x.y2Unit, auto: false }]),
       }));
       box.appendChild(hint(F.esc(tv('heatHint'))));
       s.appendChild(box);

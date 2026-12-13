@@ -64,7 +64,9 @@
   // the drop give none there (the sign of the drop of the drawing left it 0 one way and unknown the other, so an event on
   // it fired in one drawing only; item 3 of the review of f1e1e59). null with a flow, or for other loss models
   function restCv(j, m) {
-    if (j.type !== 'valve' || j.lossModel !== 'opening' || Math.abs(m) > 1e-9) return null;
+    // (an exit valve too, and in the compressible mode: a gas valve or an exit valve at rest had no Cv, and a condition on
+    // its Cv never fired; item 15 of the review of ba4ac5e)
+    if ((j.type !== 'valve' && j.type !== 'exitvalve') || j.lossModel !== 'opening' || Math.abs(m) > 1e-9) return null;
     return j.closed ? 0 : openingCv(j);
   }
   function inlineValveResult(j, jr, rc) {
@@ -89,7 +91,14 @@
   // flow and pressure drop through the discharge link of a single-node junction (nozzle, exit valve)
   function dischargeResults(j, jr, rc) {
     const el = rc.links.find((l) => l.kind === 'ext' && l.jid === j.id);
-    if (el) { jr.m = rc.mOf(el); jr.Q = jr.m / rc.env.rho; jr.dP = rc.P0 - rc.Pn(el.b); jr.Pext = rc.Pn(el.b); }
+    if (el) { jr.m = rc.mOf(el); jr.Q = jr.m / rc.env.rho; jr.dP = rc.P0 - rc.Pn(el.b); jr.Pext = rc.Pn(el.b); outside(jr); }
+  }
+  // the outlet of a discharge is the outside pressure, at rest, as a condition on it reads it (T-39): the outlet columns
+  // and the extremes of the junction repeated the pressure of its node, 195 kPa above the pressure that fired a table
+  // (item 17 of the review of ba4ac5e)
+  function outside(jr) {
+    if (!Number.isFinite(jr.Pext)) return;
+    jr.Pout = jr.Pext; jr.P0out = jr.Pext;
   }
 
   // K of a valve referred to the flow area A [m²]: the K given, or the K that the liquid relations of Cv (water at
@@ -124,6 +133,7 @@
     jr.m = rc.mOf(el);
     jr.Pext = rc.res.P[el.b];
     jr.dP = rc.P0 - jr.Pext;
+    outside(jr);
     jr.Q = jr.rho > 0 ? jr.m / jr.rho : NaN;
     jr.QN = jr.m / rc.env.rhoN;
     const s = el.idx >= 0 ? rc.res.st[el.idx] : null;

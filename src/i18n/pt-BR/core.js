@@ -268,6 +268,8 @@ PumpIt.i18n.add('pt-BR', {
       vesselLow: 'O vaso de gás J{id} tinha caído para {p} kPa(a), {pct} % da pressão do início: ele pode não dar mais conta do que a rede tira dele.',
       vesselNoVolume: 'Em {t}, a tabela de calor e volume do vaso de gás J{id} leva o volume dele a zero: o gás não cabe em volume nenhum, e a simulação para aí.',
       notConverged: 'O estado estacionário em {t} não convergiu em {n} iterações, então a simulação para ali. Aumente o máximo de iterações na configuração da solução ou revise o modelo.',
+      reliefBelowInlet: 'Em {t} a pressão de alívio do tanque fechado J{id} pela tabela, {pMax}, não é maior que a pressão de admissão ({pMin}), então a simulação para ali. Revise a tabela (sua extrapolação) ou a pressão de admissão.',
+      pressureNotPositive: 'Em {t} a pressão de J{id} pela tabela, {P}, não é maior que o zero absoluto, então a simulação para ali. Revise a tabela (sua extrapolação).',
       vesselStart: 'J{id}: o primeiro passo não dá pressão nem temperatura no vaso, então o estado dele no início não é conhecido.',
       implicitFailed: 'Em {t}, o método implícito dos vasos de gás não convergiu em {n} iterações, e a simulação para aí.',
       warn: {

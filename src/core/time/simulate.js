@@ -131,22 +131,39 @@
     if (k > 0) {
       for (const jt of P.jts) {
         if (jt.what !== 'pMax' || !P.tankIndex.has(jt.jid)) continue;
-        const s = st.trig.get(jt.jid), tb = TM.inputs.tableOf(jt, s);
+        const s = inForce(st).get(jt.jid), tb = TM.inputs.tableOf(jt, s);
         if (tb) st.pMax[P.tankIndex.get(jt.jid)] = TM.tables.valueAt(tb, TM.inputs.tauOf(jt, s, t), jt.o).v;
+      }
+      // a relief pressure of a table (extrapolated) at or below the inlet pressure, or absolute zero, is no tank: the run
+      // stops before the gas or the network take it (the gas showed the inlet pressure while the network took the relief
+      // pressure of the table, 70 kPa apart; item 3 of the review of ba4ac5e)
+      for (let i = 0; i < P.tanks.length; i++) {
+        const T = P.tanks[i], lo = Number.isFinite(T.pMin) ? Math.max(T.pMin, 0) : 0;
+        if (T.closed && Number.isFinite(st.pMax[i]) && !(st.pMax[i] > lo)) {
+          return { ok: false, errors: [tr('core.time.reliefBelowInlet', { id: T.jid, t: fmtT(t), pMax: fmtP(st.pMax[i]), pMin: fmtP(lo) })] };
+        }
       }
     }
     const gas = gasOf(P, st, levels), press = gas.map((g) => (g ? g.P : NaN));
     const vessels = trial || P.vessels.map((Vs, i) => ({ P: st.vP[i], T: st.vT[i] }));
     const shut = new Set();
     for (let pass = 0; pass < 50; pass++) {
-      const model = TM.inputs.stepModel(P, { trig: st.trig, closed: st.closed, press, vessels }, k, t, levels, sink);
+      const model = TM.inputs.stepModel(P, { trig: inForce(st), closed: st.closed, press, vessels }, k, t, levels, sink);
+      // a gas pressure of a table (extrapolated) at or below absolute zero: the run stops there (−60 kPa(a) at a source
+      // was solved; item 8 of the review of ba4ac5e)
+      if (P.gas) {
+        for (const jt of P.jts) {
+          const v = st.used.get(jt.jid);
+          if (jt.q && jt.q.cat === 'pressure' && Number.isFinite(v) && !(v > 0)) return { ok: false, errors: [tr('core.time.pressureNotPositive', { id: jt.jid, t: fmtT(t), P: fmtP(v) })] };
+        }
+      }
       const json = JSON.stringify(model);
       let sol;
       // a step whose inputs did not change takes the solution of the step before (§8.4); the flows of the step before
       // start the next one (a gas starts from its own first pressures)
       if (prev && prev.json === json) sol = prev.sol;
       else {
-        sol = PumpIt.solver.run(model, { guess: prev && !P.gas ? guessOf(prev.sol) : undefined, states: prev ? prev.sol.states : undefined, dropUnsupplied: true, logsDry: true });
+        sol = PumpIt.solver.run(model, { guess: prev && !P.gas ? guessOf(prev.sol) : undefined, states: prev ? carried(prev, model) : undefined, dropUnsupplied: true, logsDry: true });
         if (!sol.ok) return { ok: false, errors: sol.errors };
         // a solution that did not converge is no state of the network: the run stops at its time, and no later step
         // takes it as its own (review of b96997b, item 5)
@@ -182,6 +199,7 @@
     return g;
   }
   const fmtT = (x) => PumpIt.solver.util.fmtSI(x) + ' s';
+  const fmtP = (x) => PumpIt.solver.util.fmtSI(x / 1e3) + ' kPa(a)';
 
   // net volume flow into a tank in a solution (m³/s), and what enters and leaves through its pipes
   function tankFlows(T, sol) {
@@ -284,7 +302,8 @@
     if (flat >= 0) return { ok: false, errors: [t('core.time.vesselNoVolume', { id: P.vessels[flat].jid, t: fmtT(tk) })] };
     // the forward prediction from the flows of the step before
     let x = P.vessels.map((Vs, i) => {
-      const s = TM.vessels.after(Vs, P.gp, from[i], TM.vessels.flows(Vs, prev.sol), dt, TM.vessels.heatAt(Vs, tPrev).Q, end[i].V);
+      const f = TM.vessels.flows(Vs, prev.sol), Q = TM.vessels.heatAt(Vs, tPrev).Q;
+      const s = TM.vessels.after(Vs, P.gp, from[i], f, dt, Q, end[i].V) || TM.vessels.afterSelf(Vs, P.gp, from[i], f, dt, Q, end[i].V);
       return s ? { P: s.P, T: s.T } : { P: from[i].P, T: from[i].T };
     });
     // the solution with the vessels at the states xs, and the state each balance gives
@@ -297,8 +316,21 @@
     for (let it = 1; it <= P.maxIter; it++) {
       const r = tryAt(x);
       if (!r.out.ok) return r.out;
-      const gone = r.s.findIndex((s) => !s);
+      // no state: no gas left (the vessel empties), or a trial temperature the gas that leaves cannot have, which is
+      // tried again at the temperature of its own balance (item 5 of the review of ba4ac5e)
+      const gone = r.s.findIndex((s, i) => !s && !(from[i].M + dt * TM.vessels.flows(P.vessels[i], r.out.sol).mnet > 0));
       if (gone >= 0) return { ok: false, errors: [t('core.time.vesselEmpty', { id: P.vessels[gone].jid, t: fmtT(tk) })] };
+      if (r.s.some((s) => !s)) {
+        let none = false;
+        x = x.map((v, i) => {
+          if (r.s[i]) return v;
+          const y = TM.vessels.afterSelf(P.vessels[i], P.gp, from[i], TM.vessels.flows(P.vessels[i], r.out.sol), dt, end[i].Q, end[i].V, v);
+          if (!y) none = true;
+          return y ? { P: y.P, T: y.T } : v;
+        });
+        if (none) return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: it })] };
+        continue;
+      }
       const F = r.s.map((s, i) => [s.P - x[i].P, s.T - x[i].T]);
       if (F.every((f, i) => Math.abs(f[0]) <= P.relTol * r.s[i].P && Math.abs(f[1]) <= P.relTol * r.s[i].T)) {
         r.s.forEach((s, i) => setVessel(st, i, s));
@@ -522,6 +554,30 @@
   // tank whose section changes with the height is not a straight line in time (T-29). Every condition that crosses at
   // that earliest time, within 10⁻⁹ of the step, fires there together ({ t, fired: [{ jt, e }] }), or null
   const LEVELS = ['tankLevel', 'surfaceElev', 'tankVolume'];
+  // the device states of the step before for the model of this one: a junction whose special condition changed starts
+  // again from its initial state (a PDCV held open by its special condition stayed open once a table of its drop took
+  // over, and never controlled; item 14 of the review of ba4ac5e)
+  function carried(prev, model) {
+    const states = prev.sol.states;
+    if (!states || !prev.model) return states;
+    const was = new Map(prev.model.junctions.map((j) => [j.id, j.special || 'none']));
+    let out = states;
+    for (const j of model.junctions) {
+      if (!was.has(j.id) || was.get(j.id) === (j.special || 'none') || !(j.id in states)) continue;
+      if (out === states) out = Object.assign({}, states);
+      delete out[j.id];
+    }
+    return out;
+  }
+  // the triggers in force for the model of a step: an event seen at a step of the clock takes effect at the next one
+  // (T-07), so a step between two of the clock, at the exact time of a crossing, keeps it as it was (a clock event of
+  // another network took effect at the crossing at 3 s instead of 4 s; item 4 of the review of ba4ac5e)
+  function inForce(st) {
+    if (!st.held || !st.held.size) return st.trig;
+    const m = new Map(st.trig);
+    for (const [id, x] of st.held) m.set(id, x);
+    return m;
+  }
   function crossing(P, st, Vn, tk, tn, tanks) {
     const found = [];
     for (const jt of P.jts) {
@@ -598,6 +654,7 @@
     // the step solved now: k of the clock, or the exact time of an event between k and k + 1 (sub, at tSub)
     let sub = false, tSub = NaN;
     function advance() {
+      if (!sub) st.held = null;
       const tk = sub ? tSub : P.timeOf(k);
       const kk = sub ? k + 0.5 : k; // a step between two of the clock is never the first one
       const central = P.method === 'central' && k > 0, implicit = P.method === 'implicit' && k > 0;
@@ -641,8 +698,15 @@
       logChanges(P, R, tk, info, now, out.model);
       info = now;
       // the phases the step was solved with, then the events seen on it (§5.3)
-      const trig = [...st.trig].map(([id, s]) => [id, Object.assign({}, s)]);
+      const raw = [...st.trig].map(([id, s]) => [id, Object.assign({}, s)]);
+      const trig = [...inForce(st)].map(([id, s]) => [id, Object.assign({}, s)]);
+      const logN = R.events.length;
       if (!last) fireEvents(P, st, R, out, tk, tanks);
+      // the events seen at a step of the clock wait for the next one also through the steps between
+      if (!sub) {
+        st.held = new Map();
+        for (const [id, x] of raw) if (JSON.stringify(st.trig.get(id)) !== JSON.stringify(x)) st.held.set(id, x);
+      }
       // the end of the interval this step stands for: the next step of the clock, or with the exact time of events the
       // crossing of a level before it (forward method)
       let tn = last ? tk : P.timeOf(k + 1), cross = null;
@@ -653,8 +717,15 @@
         // the crossing at tk itself: its events fire there, and the step at tk is solved again with their tables before
         // the interval (nothing of this step is recorded yet)
         if (cross && tn <= tk) {
+          // only the events of the crossing apply at tk: the others seen at tk wait for the next step as ever, so they are
+          // seen again when tk is solved again (a clock event of another network took effect at tk and halved its
+          // volume; item 4 of the review of ba4ac5e)
+          st.trig = new Map(raw.map(([id, x]) => [id, Object.assign({}, x)]));
+          R.events.length = logN;
           for (const x of cross.fired) fire(P, st, R, x.jt, x.e, tk);
-          sub = true; tSub = tk;
+          // (the step of the clock stays one: solved again as itself, its sample not an exact one; the first step only
+          // as a step between, which is never the first one)
+          if (!sub && k === 0) { sub = true; tSub = tk; }
           return;
         }
       }
@@ -687,7 +758,7 @@
       if (cross) {
         // the events fire at their exact time, and the step there is solved with their tables: a step between two of the
         // clock, or the next step of the clock itself when the crossing falls on it (one sample there)
-        for (const x of cross.fired) fire(P, st, R, x.jt, x.e, tn);
+        for (const x of cross.fired) { if (st.held) st.held.delete(x.jt.jid); fire(P, st, R, x.jt, x.e, tn); }
         if (tn < P.timeOf(k + 1) - 1e-9 * (P.timeOf(k + 1) - tk)) { sub = true; tSub = tn; return; }
       }
       sub = false;

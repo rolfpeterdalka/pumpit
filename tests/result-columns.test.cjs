@@ -303,6 +303,29 @@ console.log('\nWorkbook with one sheet per table');
   ok('a name that looks like a formula or markup is written as text, never as a formula',
     odd.includes('<c r="A2" t="inlineStr" s="2"><is><t>=1+1 &lt;b&gt;&amp;</t></is></c>') && !odd.includes('<f>'));
 
+
+  console.log('\nReview of ba4ac5e: the boundaries of an exit valve');
+  {
+    // item 18: J1 (300 or 80 kPa(a) of stagnation) → 10 m of 100 mm → exit valve J2 to 100 kPa(a): the views of the
+    // interface list both junctions among the boundaries and their flows cancel, liquid and adiabatic gas, open and closed
+    const P7 = load(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/junctions/registry.js', 'src/ui/junctions/shared.js', 'src/ui/junctions/pressure.js', 'src/ui/junctions/exit-valve.js']);
+    const JT = P7.ui.junctionTypes, M7 = P7.model, q7 = M7.q;
+    const rows = []; let good = true;
+    for (const gas of [false, true]) for (const P1 of [300, 80]) for (const closed of [false, true]) {
+      const m = M7.newModel();
+      if (gas) Object.assign(m.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: Object.assign(M7.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q7(0.018, 'cP'), T: q7(300, 'K') }) });
+      else m.system.fluid = { kind: 'user', name: 'test liquid', rho: q7(1000, 'kg/m³'), mu: q7(1, 'mPa·s'), pv: q7(2.34, 'kPa(a)') };
+      m.junctions.push(Object.assign(M7.newJunction('pressure', 1, 0, 0), { P: q7(P1, 'kPa(a)'), ptype: 'stagnation', pipeK: {} }),
+        Object.assign(M7.newJunction('exitvalve', 2, 0, 0), { Pout: q7(100, 'kPa(a)'), lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: closed ? 0 : 50, pipeK: {} }));
+      const p = M7.newPipe(1, 1, 2); Object.assign(p, { length: q7(10, 'm'), friction: { model: 'explicitF', f: 0.02 } }); p.geometry.d = q7(100, 'mm'); m.pipes.push(p);
+      const res = P7.solver.run(M7.effective(m, 'base'));
+      const f = [1, 2].map((id) => { const v = JT.get(m.junctions[id - 1].type); return v.boundaryFlow ? v.boundaryFlow(res.junctions[id]) : null; });
+      const sum = f[0] + f[1];
+      good = good && res.ok && f.every((x) => x !== null && Number.isFinite(x)) && Math.abs(sum) < 1e-6 && (closed ? f[1] === 0 || Math.abs(f[1]) < 1e-12 : Math.abs(f[1]) > 0.01);
+      rows.push(`${gas ? 'gas' : 'liquid'} ${P1}${closed ? ' closed' : ''}: ${f.map((x) => x === null ? 'none' : x.toFixed(6)).join(' + ')}`);
+    }
+    ok('ba4ac5e-18 an exit valve is a boundary of the network: its flow with the sign of the network, the boundaries summing to zero', good, rows.join('; '));
+  }
   console.log(`\n${pass} checks passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

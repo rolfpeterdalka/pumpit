@@ -2289,5 +2289,62 @@ console.log('\nReview of f1e1e59: control valves, checks, devices and pumps in t
     `${Math.max(...ms(at50, 1).map(Math.abs))} kg/s at most with the event at 0.5 s, speed ${s[idx(at30, 0.4)].toFixed(3)} % at 0.4 s`);
 }
 
+
+console.log('\nReview of ba4ac5e');
+{
+  // item 21: J1 reservoir (0 m) → 50 m → pump J2 stopped and closed → 50 m → J3 at 50 m; a table of the surface pressure
+  // of J3 (0, 100, 100 kPa(g) at 0, 0.1 and 0.5 s) started by the head of J2 above 45 m: the rotor of a stopped pump
+  // gives none, so it never starts (the 50 m the closed pump holds started it at 0 s); a running pump above the limit
+  // still starts it
+  const line = (state, thr) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+    J(m, 'pump', 2, { elevation: q(0, 'm'), mode: 'curve', curve: { x: [0, 108, 180], y: [40, 25.6, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, state, noReverse: false, speed: 100, nPumps: 1 });
+    J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(state === 'on' ? 10 : 50, 'm'), surfP: q(0, 'kPa(g)'),
+      surge: { use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [{ q: 'pumpHead', obj: 'j:2', op: '>', value: q(thr, 'm') }], tables: [{ t: [0, 0.1, 0.5], v: [0, 100, 100], tUnit: 's', vUnit: 'kPa(g)' }], repeat: false, interp: 'linear' } });
+    pipe(m, 1, 1, 2, 50, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 50, 0.1, 0.02, 1000);
+    control(m, 0.005, 0.5);
+    return simulate(m);
+  };
+  const fired = (r) => r.log.filter((e) => e.key === 'surge.log.tableStarted' && e.obj === 'j:3');
+  const a = line('offClosed', 45), b = line('offClosed', 55), c = line('on', 20);
+  const Pd = (r) => seriesOf(r, 2, 0, 'P');
+  const flat = (r) => Math.max(...Pd(r)) - Math.min(...Pd(r)) < 1;
+  check('ba4ac5e-21 a stopped closed pump reads no head: no table starts and its discharge stays at rest; a running pump above the limit starts it',
+    fired(a).length === 0 && fired(b).length === 0 && flat(a) && flat(b) && fired(c).length === 1 && fired(c)[0].t === 0,
+    `${fired(a).length} ${fired(b).length} ${fired(c).map((e) => e.t)}`);
+}
+{
+  // item 19: a pump controlling 10 L/s between reservoirs at 0 and 10 m, the surface of the second raised by 250 kPa in
+  // 0.2 s: a check valve kept from its curve mode (hidden in the control mode, as the steady state ignores it) does not
+  // act, so the run is that of the pump without it (it closed at 0.66 s, 186.7 kPa more at its peak)
+  const line = (noReverse) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+    J(m, 'pump', 2, { elevation: q(0, 'm'), mode: 'controlFlow', setQ: q(10, 'L/s'), curve: { x: [0, 108, 180], y: [40, 25.6, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, state: 'on', noReverse, speed: 100, nPumps: 1 });
+    J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(0, 'kPa(g)'),
+      surge: { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.2, 2], v: [0, 250, 250], tUnit: 's', vUnit: 'kPa(g)' }], repeat: false, interp: 'linear' } });
+    pipe(m, 1, 1, 2, 50, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 50, 0.1, 0.02, 1000);
+    control(m, 0.005, 2);
+    return simulate(m);
+  };
+  const a = line(false), b = line(true);
+  const same = (f) => seriesOf(a, 2, 0, f).every((x, i) => x === seriesOf(b, 2, 0, f)[i]);
+  check('ba4ac5e-19 a controlled pump ignores a check valve of its curve mode, as its steady state does', same('P') && same('mU') && seriesOf(a, 2, 0, 'mU').some((x) => x < 0),
+    `${Math.max(...seriesOf(a, 2, 0, 'P'))} ${Math.max(...seriesOf(b, 2, 0, 'P'))}`);
+}
+{
+  // item 20: the four-quadrant data of a controlled pump with a reference of the user need its rated speed, and the
+  // checklist says so for them (it asked for the speed of a trip or a start)
+  const m = base();
+  J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(150, 'kPa(a)') });
+  J(m, 'pump', 2, { elevation: q(0, 'm'), mode: 'controlFlow', setQ: q(0.15, 'm³/s'), curve: { x: [0, 0.1, 0.2], y: [70, 60, 30], xUnit: 'm³/s', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1,
+    fourQuad: { use: true, ref: 'user', theta: [], wh: [], wb: [], Q: q(0.165, 'm³/s'), H: q(43, 'm'), N: q(1750, 'rpm'), P: q(90, 'kW') } });
+  J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+  pipe(m, 1, 1, 2, 10, 0.3, 0.015, 1000); pipe(m, 2, 2, 3, 500, 0.3, 0.015, 1000);
+  control(m, 0.01, 1);
+  const text = JSON.stringify([...M.validate(M.effective(m, 'base')).undef]);
+  check('ba4ac5e-20 the rated speed of a four-quadrant reference is asked for as such', /four-quadrant reference/.test(text) && !/trip or start/.test(text), text);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

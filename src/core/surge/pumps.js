@@ -171,7 +171,9 @@
       const q = (x, cat) => v.pos(x) && U.has(cat, x.unit);
       if (!(q(fq.Q, 'volFlow') && q(fq.H, 'head') && q(fq.N, 'rotation') && q(fq.P, 'power'))) miss.push('pump.fourUser');
     }
-    if (fq.ref !== 'steady' && !(v.pos(j.rpm) && U.has('rotation', j.rpm.unit))) miss.push('pump.rpm');
+    // (a message of its own: the one of a trip or a start sent the user to a field a controlled pump does not show;
+    // item 20 of the review of ba4ac5e)
+    if (fq.ref !== 'steady' && !(v.pos(j.rpm) && U.has('rotation', j.rpm.unit))) miss.push('pump.rpmFour');
   }
 
   // the checklist of a pump in the water hammer (§11.6, item 7): a table or a trip needs a running pump on its curve, a
@@ -290,6 +292,12 @@
     // steady state has none either; a condition on it was true at 0 % before: review of b26d626, item 14)
     const sizing = j.state === 'on' && j.mode === 'fixedFlow';
     const speedPct = () => (turning() ? b.st.s * 100 : sizing ? NaN : 0);
+    const rotorHead = () => {
+      const st = b.st;
+      if (sizing) return j.fixedFlow && j.fixedFlow.value > 0 ? (st.P2 - st.P1) / (rho * g) : 0;
+      if (!turning() || !(st.s > 0)) return 0;
+      return (st.check === 'shut' ? gain(0, st.s) : st.P2 - st.P1) / (rho * g);
+    };
 
     // the four-quadrant data: the reference point and the scales of the table at the steady state
     function fourOf(jj) {
@@ -361,7 +369,11 @@
           b.nx = Object.assign({}, st, { m: x.m, P1: x.P1, P2: x.P2, V1: x.V1, V2: x.V2 });
           return;
         }
-        const noRev = four ? !!j.noReverse : !!j.noReverse || tripMode || startMode;
+        // its own check valve only where the steady state has it, on its curve: a control mode hides the option, and a
+        // check kept from the curve closed the pump of a controlled flow (186.7 kPa more at its peak; item 19 of the
+        // review of ba4ac5e)
+        const own = !!j.noReverse && j.mode === 'curve';
+        const noRev = four ? own : own || tripMode || startMode;
         // a solution at the speed s with the check of the pump: it closes when the flow would go back (with noRev), and
         // opens once its head at no flow overcomes the difference across it
         const solveAt = (s, check) => {
@@ -441,7 +453,10 @@
         const Vi = vel(pin), Vo = vel(pout);
         return {
           junction: { P0in: st.P1, P0out: st.P2, Pin: st.P1 - rho * Vi * Vi / 2, Pout: st.P2 - rho * Vo * Vo / 2, m: st.m, Q: st.m / rho },
-          pump: { speed: speedPct(), Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g) },
+          // Hrotor: the head of its impeller, which a condition on the head of the pump reads (T-40): none stopped or at a
+          // fixed flow of zero, its shutoff head held by its check, otherwise the difference across it (the 50 m a closed
+          // stopped pump holds started a table; item 21 of the review of ba4ac5e)
+          pump: { speed: speedPct(), Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g), Hrotor: rotorHead() },
         };
       },
     };

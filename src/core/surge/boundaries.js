@@ -479,10 +479,12 @@
         const r = net.env.rho;
         const jr = { P0in: P0, P0out: P0, Pin: P0 - r * vin * vin / 2, Pout: P0 - r * vout * vout / 2, m: Math.abs(b.st.net), net: -b.st.net };
         if (nd.kind === 'fixedStatic') jr.Pin = jr.Pout = nd.value;
+        // the outlet of a discharge is its outside pressure, as in the steady state (T-41)
+        if (shape.ext.length && Number.isFinite(shape.ext[0].Pext)) jr.Pout = jr.P0out = shape.ext[0].Pext;
         const out = { junction: jr };
         if (def.time && def.time.results === 'valves' && shape.ext.length) {
           const x = shape.ext[0], m = b.st.ext[0] || 0;
-          out.valve = { Cv: PumpIt.junctionTypes.shared.flowCv(m, P0 - x.Pext, r), open: jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
+          out.valve = { Cv: PumpIt.junctionTypes.shared.restCv(jc, m) ?? PumpIt.junctionTypes.shared.flowCv(m, P0 - x.Pext, r), open: jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
         }
         return out;
       },
