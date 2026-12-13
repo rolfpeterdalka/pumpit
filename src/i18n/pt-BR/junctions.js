@@ -168,6 +168,7 @@ PumpIt.i18n.add('pt-BR', {
         setQ: 'Vazão de controle',
         setP: 'Pressão estática de controle',
         nPumps: 'Bombas iguais em paralelo',
+        nPumpsGas: 'A curva de eficiência é lida na vazão de sucção de uma máquina: a vazão do nó dividida por este número.',
         noReverse: 'Retenção (sem fluxo reverso)',
         noReverseHint: 'A bomba fecha quando a vazão voltaria, e reabre quando a altura dela sem vazão vence a pressão contra ela. Só na curva.',
         affinityHint: 'A rotação necessária é calculada pelas leis de afinidade, H(Q; s) = s²·H(Q/s).',

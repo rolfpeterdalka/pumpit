@@ -281,8 +281,11 @@
     };
     let sTable = NaN; // the speed of a table in the step (relative)
     let tripMode = false, startMode = false, speedMode = false; // the junction has a trip, a start or a table of speed in its data
-    // turning: running in the steady state, started, or driven by a table of speed from rest
-    const turning = () => running || b.st.started || (startable && speedMode);
+    // turning: running in the steady state, started, or driven by a table of speed from rest once the table gave its
+    // first value (a table that an event starts later left the pump stopped and closed open to the flow both ways from
+    // the start of the run; item 24 of the review of f1e1e59)
+    const driven = () => startable && speedMode && Number.isFinite(sTable);
+    const turning = () => running || b.st.started || driven();
     // the speed shown and read by the conditions: none for a pump sizing a flow, which runs at no speed of its own (the
     // steady state has none either; a condition on it was true at 0 % before: review of b26d626, item 14)
     const sizing = j.state === 'on' && j.mode === 'fixedFlow';
@@ -351,7 +354,7 @@
       info: () => (four ? { fourQuad: { ref: four.ref, QR: four.QR, HR: four.HR, TR: four.TR, NR: four.NR, cH: four.cH, cB: four.cB } } : null),
       solve(S) {
         const st = b.st;
-        if (fixedLaw && !st.started && !(startable && speedMode && four)) {
+        if (fixedLaw && !st.started && !(driven() && four)) {
           const x = ctx.elementStep(e, fixedLaw, S, st);
           if (!x.ok) net.rootFailed(j.id, S);
           ctx.elementWrite(e, x);

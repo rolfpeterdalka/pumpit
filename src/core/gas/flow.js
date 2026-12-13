@@ -377,16 +377,36 @@
     else { out.dPb = -A * dGdUp; out.dPa = -A * dGdDn; }
     return out;
   }
-  // flow in the band of tiny drives: linear between −m(δ) and +m(δ)
+  // flow in the band of tiny drives: linear between −m(δ) and +m(δ), on the side whose drive is the larger (the rest
+  // pressure each end gives the other end). With gravity in the adiabatic model each direction has the column of the
+  // gas it carries, so there may be a band where neither end drives a flow: no flow there. The line of the forward band
+  // was taken whatever the drive, so a vertical pipe of 500 m between 500 and 472.3 kPa(a) drew −17.27 kg/s at rest and
+  // −35.95 kg/s drawn the other way (item 29 of the review of f1e1e59)
   function zeroFlow(cx, d, na, nb, cache, wantDer) {
-    const Pm = max(na.P, nb.P), tiny = 1e-9 * Pm;
-    const restB = restPressure(cx, na, d.dz);
-    const drive = restB - nb.P; // > 0: towards b
-    // flux for a drive of +tiny from a to b
-    const r = solveFlux(cx, d, 1, na, restB - tiny, nb.pk, 0);
-    const A = d.A[0] * d.N;
-    const slope = A * r.G / tiny; // dm/d(drive)
-    return { m: slope * drive, choked: false, dir: 0, G: abs(drive) / tiny * r.G, s: r.s, dPa: wantDer ? slope * restB / na.P : 0, dPb: wantDer ? -slope : 0 };
+    const tiny = 1e-9 * max(na.P, nb.P);
+    const restB = restPressure(cx, na, d.dz), restA = restPressure(cx, nb, -d.dz);
+    const fwd = restB - nb.P, rev = restA - na.P; // > 0: a drive towards b, towards a
+    const forward = fwd >= rev, drive = forward ? fwd : rev;
+    let r, slope;
+    if (forward) {
+      r = solveFlux(cx, d, 1, na, restB - tiny, nb.pk, 0);
+      slope = d.A[0] * d.N * r.G / tiny; // dm/d(drive)
+    } else {
+      const up = d.restIn ? Object.assign({}, nb, { pk: 'stagnation' }) : nb;
+      r = solveFlux(cx, d, -1, up, restA - tiny, na.pk, 0);
+      slope = d.A[1] * d.N * r.G / tiny;
+    }
+    // no end drives a flow: none, with the slopes of the band fading with the distance to it (a Jacobian that is not
+    // singular at a free node)
+    if (drive < -tiny) {
+      const w = wantDer ? slope * tiny / -drive : 0;
+      return { m: 0, choked: false, dir: 0, G: 0, s: r.s, dPa: forward ? w * restB / na.P : w, dPb: forward ? -w : -w * restA / nb.P };
+    }
+    const sg = forward ? 1 : -1;
+    return {
+      m: sg * slope * drive, choked: false, dir: 0, G: abs(drive) / tiny * r.G, s: r.s,
+      dPa: wantDer ? (forward ? slope * restB / na.P : slope) : 0, dPb: wantDer ? (forward ? -slope : -slope * restA / nb.P) : 0,
+    };
   }
 
   // a pipe whose flow m (a → b positive) is an unknown: the state at b, marched from a whatever the direction. Against
@@ -420,6 +440,17 @@
   // pipe, P·fac(M)^e with M of the flow of the nozzle there, found by substitution. A static node fed the nozzle as if
   // at rest, which passed 26 % less at Mach 0.011 (review of b26d626, item 32; G-45)
   function nozzleFed(cx, up, Pext, CdA, Text, Afeed) {
+    // a band of tiny drives, linear through zero (the flow of a nozzle grows with the square root of its drop, so its
+    // slope has no end at rest, and a nozzle at the end of a line with no supply did not converge: item 28 of the review
+    // of f1e1e59)
+    const dP = up.P - Pext, band = 1e-9 * max(up.P, Pext);
+    if (abs(dP) < band) {
+      const Pe = Pext + band, edge = nozzleFedOut(cx, Object.assign({}, up, { P: Pe }), Pext, CdA, Text, Afeed);
+      return { m: edge.m * dP / (Pe - Pext), choked: false };
+    }
+    return nozzleFedOut(cx, up, Pext, CdA, Text, Afeed);
+  }
+  function nozzleFedOut(cx, up, Pext, CdA, Text, Afeed) {
     if (!(Afeed > 0) || up.pk !== 'static' || !(up.P >= Pext)) return nozzleFlow(cx, up, Pext, CdA, Text);
     const T0 = tempOf(cx, up);
     // the stagnation pressure of the end of the pipe for a flow m (its Mach number at the static pressure P; in the
@@ -432,11 +463,22 @@
     };
     const at = (m) => nozzleFlow(cx, Object.assign({}, up, { P: P0of(m) }), Pext, CdA, Text);
     // the flow is the root of nozzle(P0(m)) = m, between none and the flow at which the end of the pipe would be sonic
-    // (beyond, no root: the nozzle takes the node as at rest, as a nozzle with no pipe of its own)
     const Mtop = 0.99 * (cx.iso ? 1 / sqrt(cx.k) : 1), Ttop = cx.iso ? T0 : T0 / fac(cx, Mtop);
     let lo = 0, hi = Afeed * Mtop * up.P * sqrt(cx.k / (cx.ZR * Ttop));
-    const top = at(hi);
-    if (!(isFin(top.m) && top.m < hi)) return nozzleFlow(cx, up, Pext, CdA, Text);
+    // the first root from no flow up: the flow doubled from 2⁻⁶⁰ of the top until the nozzle passes no more than it. The
+    // top alone missed the root of low velocity where the nozzle passes more again near the sonic end (a hole of 97 mm on
+    // 100 mm took the node at rest, 23 % less flow than 96 mm; item 7 of the review of f1e1e59)
+    // Without a root below the top (holes nearly as large as the pipe, whose nozzle passes more than the pipe brings at
+    // any velocity) the end of the pipe chokes: the flow of the top. The nozzle at the node as at rest, taken there
+    // before, gave a solution of its own: 0.18 kg/s for 0.24 at 99.8 mm on 100 mm
+    let found = false;
+    for (let i = 60; i >= 0; i--) {
+      const m = hi * Math.pow(2, -i), y = at(m);
+      if (!isFin(y.m)) return nozzleFlow(cx, up, Pext, CdA, Text);
+      if (y.m <= m) { hi = m; found = true; break; }
+      lo = m;
+    }
+    if (!found) return { m: hi, choked: true };
     for (let it = 0; it < 200 && hi - lo > 1e-15 * hi; it++) { const mid = (lo + hi) / 2; if (at(mid).m > mid) lo = mid; else hi = mid; }
     return at((lo + hi) / 2);
   }

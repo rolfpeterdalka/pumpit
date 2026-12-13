@@ -58,8 +58,13 @@
     let at;
     if (n === 1 || !atOrBefore(t[0], tau)) at = { i: 0 };
     else if (!atOrBefore(tau, t[n - 1]) && o.repeat && t[n - 1] > t[0]) {
+      // (a remainder within the rounding of a whole period is the start of the next one: 350 ms read as 0.35000000000000003 s
+      // left 1.05 s at the end of a period, and half the pulses of a table in ms were lost; item 26 of the review of
+      // f1e1e59)
       const P = t[n - 1] - t[0];
-      at = inside(t, t[0] + (((tau - t[0]) % P) + P) % P, o);
+      let r = (((tau - t[0]) % P) + P) % P;
+      if (sameTime(t[0] + r, t[0] + P)) r = 0;
+      at = inside(t, t[0] + r, o);
     } else if (!atOrBefore(tau, t[n - 1])) at = { past: tau - t[n - 1] };
     else at = inside(t, tau, o);
     const first = column(T, T.c, T.space, T.min, at, o, T.max);

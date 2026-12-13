@@ -148,7 +148,9 @@
     if (jc.dynamic === 'decel') {
       // the window of the deceleration in steps, and the table of the reverse velocity at closure
       const tau = has(jc.decelWindow, 'time') && jc.decelWindow.value > 0 ? si(jc.decelWindow, 'time') : 0.1;
-      const Nw = Math.max(2, Math.floor(tau / net.dt + 0.5) + 1);
+      // (the intervals rounded half up with the tolerance of a change of unit: 0.009 s and 9 ms gave 1 and 2; item 23 of the
+      // review of f1e1e59)
+      const Nw = Math.max(2, PumpIt.surge.sectioning.halfUp(tau / net.dt) + 1);
       const d = jc.decel, ads = d.x.map((x) => U.toSI(x, d.xUnit, 'accel')), vrs = d.y.map((y) => U.toSI(y, d.yUnit, 'velocity'));
       const VRof = line(ads, vrs);
       const b = common({
@@ -221,8 +223,11 @@
     // correction of the steady state, which would make it linear as the disc nears its seat and the flow vanishes), over
     // the square of its fraction of the Cv; closed at the seat
     const Pout = net.prep.pp.get(pr.out.id), Aout = Pout.A * Pout.N;
-    const kIn = jc.K / (2 * rho * Ain * Ain), kOut = jc.K / (2 * rho * Aout * Aout);
-    const phiQ = jc.lossModel === 'K' ? (m) => (m >= 0 ? kIn : kOut) * m * Math.abs(m) : phiOpen;
+    // (a Cv or a Kv as the K it gives at the area of each side, the same quadratic law: their law of the steady state, with
+    // the laminar correction, nearly doubled the reverse flow of a K and its Cv; item 6 of the review of f1e1e59)
+    const KS = PumpIt.junctionTypes.shared;
+    const kIn = KS.valveK(jc, jc.K, Ain) / (2 * rho * Ain * Ain), kOut = KS.valveK(jc, jc.K, Aout) / (2 * rho * Aout * Aout);
+    const phiQ = (m) => (m >= 0 ? kIn : kOut) * m * Math.abs(m);
     const FULL = { mode: 'loss', phi: phiQ };
     const lawAt = (y) => { const c = frac(y); return c > 0 ? (c === 1 ? FULL : { mode: 'loss', phi: (m) => phiQ(m) / (c * c) }) : CLOSED; };
     const y0 = closed0 ? 0 : yMax;

@@ -92,7 +92,11 @@
       // the weight of the column: ρ·g·dz summed along the profile of the march, where there is one (the mean of the
       // densities of the ends, a straight line, put a column of 54 kPa 58 Pa off, which went to the friction: −31.74 Pa
       // for a dissipation of +26.39 Pa; review of b26d626, item 17)
-      const rhoMean = (ea.rho + eb.rho) / 2, dzL = P.L > 0 ? (P.zDown - P.zUp) / P.L : 0;
+      // (the rise of the calculation, between the elevations its ends take: a vessel holds its pressure at its reference,
+      // not at its connection, so a connection 10 m below put 569 Pa of gravity against −469 Pa of friction; item 31 of the
+      // review of f1e1e59)
+      const zA = Number.isFinite(P.zaEff) ? P.zaEff : P.zUp, zB = Number.isFinite(P.zbEff) ? P.zbEff : P.zDown;
+      const rhoMean = (ea.rho + eb.rho) / 2, dzL = P.L > 0 ? (zB - zA) / P.L : 0;
       if (r.profile && r.profile.length > 1 && dzL) {
         let w = 0;
         for (let i = 1; i < r.profile.length; i++) {
@@ -100,7 +104,7 @@
           w += (P0x / (cx.ZR * T0x) + P1x / (cx.ZR * T1x)) / 2 * env.g * dzL * (x1 - x0);
         }
         r.dPgrav = w;
-      } else r.dPgrav = rhoMean * env.g * (P.zDown - P.zUp);
+      } else r.dPgrav = rhoMean * env.g * (zB - zA);
       const Kd = l.d ? (m >= 0 ? l.d.K[0] : l.d.K[1]) * Fw.kFactor(l.d.lam[0], Re) : 0;
       const fl2 = Number.isFinite(f) ? f * P.L / P.Dh : 0;
       const loss = sg * (r.P0in - r.P0out) - sg * r.dPgrav;
@@ -160,7 +164,11 @@
           if (nd.pk === 'static') { const T = cx.iso ? cx.T : T0j / f; return { P: Pn, P0: Pn * Math.pow(f, cx.e), T, T0: T * f }; }
           return { P0: Pn, P: Pn / Math.pow(f, cx.e), T0: cx.iso ? cx.T * f : T0j, T: cx.iso ? cx.T : T0j / f };
         };
-        const si = side(Min), so = side(Mout);
+        // a discharge (an exit valve, a nozzle) has its pipes on its inside, whichever way the gas goes: both pressures of
+        // that side from the state of the end of its pipe. Gas coming in from outside left the end out of Min, so its
+        // inlet pressure was that of the node at rest, which a condition read 57 kPa off (item 19 of the review of f1e1e59)
+        const discharge = links.some((l) => l.kind === 'ext' && l.jid === j.id);
+        const si = side(discharge ? Math.max(Min, Mout) : Min), so = discharge ? si : side(Mout);
         const Tnode = Number.isFinite(recv) ? T0j : Fw.tempOf(cx, nodeOf(nd.ix));
         // the receiving boundary: the density of the gas that arrives, at the state of the end of its pipes
         const rho = Number.isFinite(recv) ? Fw.rhoOf(cx, si.P, si.T) : Fw.rhoOf(cx, Pn, Tnode);

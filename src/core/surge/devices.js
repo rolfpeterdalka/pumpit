@@ -400,6 +400,10 @@
           const r = BD().root((P) => Q(P) - xOf(P) * cap(P - Pext), Number.isFinite(st.P) ? st.P : Pa, net.pScale);
           if (!r.ok) net.rootFailed(j.id, S);
           const P = r.x, x = xOf(P), mr = x * cap(P - Pext);
+          // open with nothing to discharge (the node below the outside pressure): the node of its pipes, with its vapour
+          // cavities, at the opening it holds (a pilot opened at 1 % let the node fall to −100 kPa(a) with no discharge;
+          // item 21 of the review of f1e1e59)
+          if (!(mr > 0)) { gen.solve(S); return { P: gen.nx.P, x, mr: 0 }; }
           const into = writePorts(ports, P, sc);
           gen.nx = { P, V: 0, out: 0, ext: gen.st.ext.slice(), net: into };
           return { P, x, mr };
@@ -516,6 +520,10 @@
         else if (p - p0 > switchDP || -mair > switchFlow) stage = 'small';
         b.nx = { P: p, Va, ma, mair, q: into, stage, state: stateOf(Va, mair) };
         if (Va > big) net.warnOnce('warning', 'surge.warn.bigAir', { id: j.id, t: S.t }, 'j:' + j.id);
+        // the air of the valve holds the node below the vapour pressure: the model does not add the vapour to the air, so
+        // the pressure there is too low, which the vapour cavities of the run do not catch at that node (item 22 of the
+        // review of f1e1e59)
+        if (Number.isFinite(env.pv) && p < env.pv) net.warnOnce('warning', 'surge.warn.airBelowVapour', { id: j.id, t: S.t }, 'j:' + j.id);
       },
       commit() { gen.commit(); b.st = b.nx; },
       stateName: () => b.st.state,

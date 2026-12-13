@@ -17,7 +17,10 @@
   // pressure itself, typed as a gauge pressure, against the standard atmosphere (U.PATM): its own field converts
   // against that fixed reference, never against itself. eff, res: of another scenario (its effective model and results).
   const isPatm = (objKey, path) => objKey === 'sys' && path === 'patm';
-  const steadyOk = () => { const r = app.steadyResults ? app.steadyResults() : app.currentResults(); return r && r.ok ? r : null; };
+  // a result the densities of a conversion may come from: solved and converged (one that did not converge has the
+  // density of its last iteration, and a demand converted there kept 54 % of its mass; item 39 of the review of f1e1e59)
+  const usable = (r) => (r && r.ok && r.converged !== false ? r : null);
+  const steadyOk = () => usable(app.steadyResults ? app.steadyResults() : app.currentResults());
   function context(objKey, path, eff = app.eff(), res = steadyOk()) {
     const sys = eff.system, ctx = {};
     if (isPatm(objKey, path)) ctx.patm = U.PATM;
@@ -25,7 +28,7 @@
     if (M.isCompressible(eff)) {
       try { ctx.rhoN = PumpIt.fluids.normalDensity(PumpIt.fluids.evaluateGas(sys).MW); } catch (e) { /* incomplete gas */ }
       const jr = res && objKey.startsWith('j:') ? res.junctions[objKey.slice(2)] : null;
-      if (jr && jr.rho > 0) ctx.rho = jr.rho;
+      if (jr && jr.rho > 0 && !jr.isolated) ctx.rho = jr.rho;
     } else {
       try { ctx.rho = PumpIt.fluids.evaluate(sys).rho; } catch (e) { /* incomplete fluid */ }
     }
@@ -107,7 +110,7 @@
     const si = (id, q) => {
       try {
         const eff = M.effective(m, id), r = app.results && app.results[id];
-        const v = U.toSI(q.value, q.unit, cat, context(objKey, path, eff, r && r.ok ? r : null).ctx);
+        const v = U.toSI(q.value, q.unit, cat, context(objKey, path, eff, usable(r)).ctx);
         return Number.isFinite(v) ? v : NaN;
       } catch (e) { return NaN; }
     };

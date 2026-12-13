@@ -65,13 +65,17 @@
         cdCheck(j, net);
         const nd = net.addNode({ z, jid: j.id });
         const ext = net.addNode({ kind: 'fixed', value: net.si(j.Pext, 'pressure'), pk: 'static', z, jid: j.id, role: 'ext' });
-        // fed by a single pipe, the area of that pipe: a node of static pressure (isothermal) feeds the nozzle with the
-        // stagnation pressure of the end of the pipe (decision G-45)
-        const con = PumpIt.model.pipesAt(net.eff, j.id), P1 = con.length === 1 ? net.pp.get(con[0].id) : null;
+        // fed by a single open pipe, the area of that pipe: a node of static pressure (isothermal) feeds the nozzle with the
+        // stagnation pressure of the end of the pipe (decision G-45). A closed pipe feeds nothing (it took the area away
+        // from the one open: item 8 of the review of f1e1e59)
+        const con = PumpIt.model.pipesAt(net.eff, j.id).map((p) => net.pp.get(p.id)).filter((P) => P && !P.closed);
+        const P1 = con.length === 1 ? con[0] : null;
         const lk = net.addLink({ kind: 'ext', jid: j.id, a: nd.ix, b: ext.ix, mode: 'loss', rel: 'nozzle', CdA: effectiveArea(j, net.si), Text: net.env.fluid.T, Afeed: P1 ? P1.A * P1.N : NaN });
-        // holes as large as the pipe or larger, from a node of static pressure: no contraction, the end of the pipe is at
-        // the outside pressure, the gas that comes in from rest outside (as an exit valve without a loss, G-47)
-        if (nd.pk === 'static' && lk.Afeed > 0 && lk.CdA >= lk.Afeed) JS.gasExitTie(lk, net, lk.Afeed);
+        // holes as large as the pipe or larger (within the rounding of the units: 2.8 cm is a hair below 28 mm), in either
+        // model: no contraction, the end of the pipe is at the outside pressure, the gas that comes in from rest outside (as
+        // an exit valve without a loss, G-47). Only the isothermal model took it, so an adiabatic nozzle choked an inflow
+        // and took holes larger than the pipe at their own area (items 7 and 9 of the review of f1e1e59)
+        if (lk.Afeed > 0 && lk.CdA >= lk.Afeed * (1 - 1e-9)) JS.gasExitTie(lk, net, lk.Afeed);
         if (j.closed) { lk.mode = 'closed'; lk.fixedClosed = true; }
         return nd;
       },

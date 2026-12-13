@@ -72,9 +72,14 @@
         if (j.mode === 'ratio') s.appendChild(f.num(key, 'ratio', tx('form.ratio')));
         s.appendChild(f.num(key, 'etaGas', tx('form.etaGas'), { suffix: '%', info: tx('form.gasHint') }));
       }
-      if (j.mode === 'ratio') return;
+      // a compressor at a fixed ratio or flow reads its efficiency curve at the suction flow of one machine: the number of
+      // machines in parallel shown there too (it was hidden, and a model kept 3 that the form no longer showed; item 33 of
+      // the review of f1e1e59)
+      const machines = () => { if (gas) s.appendChild(f.num(key, 'nPumps', tx('form.nPumps'), { int: true, info: tx('form.nPumpsGas') })); };
+      if (j.mode === 'ratio') { machines(); return; }
       if (j.mode === 'fixedFlow') {
         s.appendChild(f.qty(key, 'fixedFlow', tx('form.fixedFlow'), 'flow', { info: gas ? null : tx('form.fixedHint') }));
+        machines();
         return;
       }
       if (j.mode === 'curve') s.appendChild(f.num(key, 'speed', tx('form.speed'), { suffix: tx('form.speedSuffix') }));

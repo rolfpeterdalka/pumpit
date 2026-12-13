@@ -102,6 +102,7 @@
     let any = false;
     for (const l of list || []) {
       if (!l.marched) continue;
+      l.marchSave = { mode: l.mode, value: l.value, con: l.con, conScale: l.conScale, column: l.column };
       Object.assign(l, { mode: 'loss', marched: false, con: undefined, conScale: undefined, column: undefined });
       any = true;
     }
@@ -264,7 +265,27 @@
       const isoEff = Object.assign({}, eff, { system: Object.assign({}, eff.system, { gasMode: 'isothermal' }) });
       const iso = solveModelGas(isoEff, { raw: true, isoStart: true });
       if (iso.ok && iso.res.converged) {
-        opts = Object.assign({}, opts, { guess: { P: new Map(iso.res.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, iso.res.P[nd.ix]])), m: new Map() } });
+        const r = iso.res, cx = prep.cx, Fw = PumpIt.gas.flow;
+        const guessOf = (Pof) => ({ P: new Map(r.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, Pof(nd)])), m: new Map() });
+        // without a solution from the static pressures, the static pressure of each isothermal node taken to the
+        // stagnation one of the adiabatic node, through the largest Mach number of the ends of its pipes there: a junction
+        // between two pipes near Mach 0.5 started at its static pressure, 66 kPa low, where both pipes choked towards it
+        // and the system was singular (item 32 of the review of f1e1e59)
+        const first = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => r.P[nd.ix]) }));
+        const solvedOk = (x) => x.ok && (opts.raw ? x.res.converged : x.converged !== false);
+        if (solvedOk(first)) return first;
+        const machAt = (ix) => {
+          let Mx = 0;
+          for (const l of r.L) {
+            if (l.a !== ix && l.b !== ix) continue;
+            const x = r.st[l.idx];
+            if (!x || !x.s || !x.dir) continue;
+            Mx = Math.max(Mx, ((x.dir > 0) === (l.a === ix) ? x.s.M1 : x.s.M2) || 0);
+          }
+          return Math.min(Mx, 0.99);
+        };
+        const second = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
+        return solvedOk(second) ? second : first;
       }
     }
     const sc = scales(prep);
@@ -277,6 +298,52 @@
     let res = null, cycling = false, pass = 0, totalIt = 0, guess = null, back = null, warm = false, solved = null;
     const tried = new Map();
     const allHist = [];
+    const reinstated = new Set(), rewarmed = new Set();
+    const warmOf = (r) => ({ P: new Map(r.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, r.P[nd.ix]])), m: new Map(r.L.map((l) => [l, r.m[l.idx]])), T0: r.T0 });
+    // the solution of the states trial from the solution r, the pipes taken off their march marched again, when it
+    // converges and its review keeps them; otherwise none, and the network as it was
+    function trialSolve(trial, r) {
+      const off = prep.links.filter((l) => l.marchSave);
+      for (const l of off) Object.assign(l, l.marchSave, { marched: true });
+      S.configure(prep, trial);
+      let out = null;
+      if (!S.analyze(prep, opts).length) {
+        // a valve that controls a pressure starts with that pressure at the node it holds, and the flows of r scaled down
+        // step by step (a valve that controls passes less than it did open; the Newton method needs a start near it)
+        for (const k of [1, 0.85, 0.7, 0.55]) {
+          const g = warmOf(r);
+          for (const l of prep.links) {
+            if (!l.device || trial[keyOf(l)] !== 'control' || !(l.value > 0)) continue;
+            const ix = l.mode === 'pDown' ? l.b : l.mode === 'pUp' ? l.a : -1;
+            if (ix >= 0 && g.P.has(ix)) g.P.set(ix, l.value);
+          }
+          for (const [l, m] of g.m) g.m.set(l, m * k);
+          const x = solvePressures(prep, startFlows(prep, g, sc), sc, { maxIter: eff.solution.maxIter });
+          if (x.ok && x.converged && JSON.stringify(S.review(prep, x, trial)) === JSON.stringify(trial)) { out = x; break; }
+        }
+      }
+      if (!out) for (const l of off) Object.assign(l, { mode: 'loss', marched: false, con: undefined, conScale: undefined, column: undefined });
+      else for (const l of off) delete l.marchSave;
+      return out;
+    }
+    function reinstate(stNow, resNow) {
+      const warmGuess = { P: new Map(resNow.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, resNow.P[nd.ix]])), m: new Map(resNow.L.map((l) => [l, resNow.m[l.idx]])), T0: resNow.T0 };
+      let found = null;
+      for (const lk of prep.links) {
+        if (!lk.device || !lk.device.fail || lk.isolated) continue;
+        const k = keyOf(lk);
+        if (!tried.has(String(k)) || stNow[k] === 'control' || reinstated.has(String(k))) continue;
+        reinstated.add(String(k));
+        const trial = Object.assign({}, stNow, { [k]: 'control' });
+        if (seen.has(JSON.stringify(trial))) continue;
+        S.configure(prep, trial);
+        if (S.analyze(prep, opts).length) continue;
+        const r = solvePressures(prep, startFlows(prep, warmGuess, sc), sc, { maxIter: eff.solution.maxIter });
+        if (r.ok && r.converged && S.review(prep, r, trial)[k] === 'control') { found = trial; break; }
+      }
+      S.configure(prep, stNow); S.analyze(prep, opts);
+      return found;
+    }
     for (pass = 0; pass < 50; pass++) {
       S.configure(prep, st);
       const errs = S.analyze(prep, opts);
@@ -305,7 +372,22 @@
       allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
       if (!res.converged) break;
       let next = S.review(prep, res, st);
-      if (JSON.stringify(next) === JSON.stringify(st)) break;
+      if (JSON.stringify(next) === JSON.stringify(st)) {
+        // a solution with the valves the failure of the network took out of control: each of them back in control on its
+        // own, kept where it then solves and controls. They all left at once, so an FCV whose parallel branch could not
+        // control closed with it (item 16 of the review of f1e1e59)
+        const alt = reinstate(st, res);
+        if (!alt) break;
+        next = alt;
+      }
+      if (back && seen.has(JSON.stringify(next)) && !rewarmed.has(JSON.stringify(next))) {
+        // the states the review asks for had no solution from the first pressures: once more from this solution, with the
+        // pipes taken off their march by a choke on the way marched again. A PRV that controls 4.6 kg/s came back closed
+        // (item 17 of the review of f1e1e59)
+        rewarmed.add(JSON.stringify(next));
+        const r = trialSolve(next, res);
+        if (r) { st = next; seen.delete(JSON.stringify(next)); warm = true; guess = warmOf(r); continue; }
+      }
       if (back && seen.has(JSON.stringify(next))) {
         // a valve that left its control sent back to it, where the network had no solution: its next state
         const only = new Set(Object.keys(next).filter((k) => next[k] === 'control' && st[k] !== 'control' && tried.has(k)));

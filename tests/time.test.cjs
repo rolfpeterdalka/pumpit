@@ -2033,5 +2033,93 @@ console.log('\nOwn review of 8d6f206: the first step of a tank found at the star
   }
 }
 
+
+console.log('\nReview of f1e1e59');
+{
+  // item 34: J1 (0 m) → pump J2 (40 m shutoff, its own check valve) → J3 at 50 or 46 m; a table of 120 % speed started by
+  // the head of J2 above 45 m: the head the condition reads is the shutoff of the pump, 40 m, so it never starts (the
+  // difference of its ports, 50 m, started it before); 39 m does start it; a stopped pump (free passage) reads none
+  const line = (z3, thr, state = 'on') => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+    junction(m, 'pump', 2, { elevation: q(0, 'm'), mode: 'curve', curve: { x: [0, 108, 180], y: [40, 25.6, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, state, noReverse: true, speed: 100, nPumps: 1 });
+    junction(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(z3, 'm'), surfP: q(0, 'kPa(g)') });
+    pipe(m, 1, 1, 2, 50, 0.1, 0.02);
+    pipe(m, 2, 2, 3, 50, 0.1, 0.02);
+    m.junctions[1].time = timeData('speed', 'single', [{ q: 'pumpHead', obj: 'j:2', op: '>', value: q(thr, 'm') }], [table([0, 1], [state === 'on' ? 120 : 0, 120], 's', '%')], { interp: 'step' });
+    control(m, 4, 1);
+    return m;
+  };
+  const started = (r) => r.events.some((e) => e.obj === 'j:2' && /start|table/i.test(e.key));
+  const vol = (r) => [...r.series.pipes[1].Q].reduce((a, x) => a + Math.abs(x), 0);
+  const a = simulate(line(50, 45)), b = simulate(line(46, 45)), c = simulate(line(50, 39)), d = simulate(line(50, 45, 'offOpen'));
+  check('f1e1e59-34 the head of a pump held by its own check valve is its shutoff, and a stopped pump has none: a table on a head above 45 m does not start',
+    !started(a) && !started(b) && !started(d) && vol(a) === 0 && vol(b) === 0 && started(c) && vol(c) > 0,
+    `${a.events.map((e) => e.key).join(',')} | ${c.events.map((e) => e.key).join(',')}`);
+}
+{
+  // item 25: a tank of 1 m² (20 m) at 9 m that a flow J2 empties at 1 m³/s through 10 m of 1 m (f 0.02), forward, exact
+  // time of events; its level below 7 m starts a table of 0 m³/s: it fires once at 2 s and 7 m³ remain, steps of 1, 2,
+  // 2.5 and 5 s (a step of 2 s fired at 4 s and left 3 m³ before); filling from 1 m with above 3 m too
+  const tankLine = (z0, dir, op, thr, step) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(z0, 'm'), surfP: q(0, 'kPa(g)'), tank: { model: 'open', bottom: q(0, 'm'), height: q(20, 'm'), shape: 'constant', area: q(1, 'm²') } });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'm³/s'), dir });
+    pipe(m, 1, 2, 1, 10, 1, 0.02);
+    m.junctions[1].time = timeData('Q', 'single', [{ q: 'tankLevel', obj: 'j:1', op, value: q(thr, 'm') }], [table([0, 10], [0, 0], 's', 'm³/s')], { interp: 'step' });
+    control(m, 10, step, 's', { method: 'forward', exactEvents: true });
+    return simulate(m);
+  };
+  const rows = []; let good = true;
+  for (const [z0, dir, op, thr, end] of [[9, 'out', '<', 7, 7], [1, 'in', '>', 3, 3]]) for (const step of [1, 2, 2.5, 5]) {
+    const r = tankLine(z0, dir, op, thr, step), fired = r.events.filter((e) => e.key === 'core.time.log.table.started');
+    const Vf = r.totals.tanks[1].Vf;
+    good = good && fired.length === 1 && Math.abs(fired[0].t - 2) < 1e-9 && Math.abs(Vf - end) < 1e-9;
+    rows.push(`${dir} ${step} s: at ${fired.map((e) => e.t).join(',')} s, ${Vf.toFixed(6)} m³`);
+  }
+  check('f1e1e59-25 a strict level condition reached exactly at a step of the clock fires there, for every step', good, rows.join('; '));
+}
+{
+  // item 26: a repeated table of steps of J2 into the tank of item 25 (at 1 m), times 0, 0, 0.05 and 0.35 s with
+  // 0, 1, 0, 0 m³/s, to 3.5 s in steps of 0.05 s: 0.4 m³ in, the same in ms (0.2 m³ before) and in minutes
+  const run = (k, unit) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1, 'm'), surfP: q(0, 'kPa(g)'), tank: { model: 'open', bottom: q(0, 'm'), height: q(20, 'm'), shape: 'constant', area: q(1, 'm²') } });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(0, 'm³/s'), dir: 'in' });
+    pipe(m, 1, 2, 1, 10, 1, 0.02);
+    m.junctions[1].time = timeData('Q', 'time', [], [table([0, 0, 0.05, 0.35].map((x) => x * k), [0, 1, 0, 0], unit, 'm³/s')], { interp: 'step', repeat: true });
+    control(m, 3.5, 0.05, 's', { method: 'forward' });
+    return simulate(m);
+  };
+  const s = run(1, 's'), ms = run(1000, 'ms'), mn = run(1 / 60, 'min');
+  const same = (a, b) => a.series.pipes[1].Q.every((x, i) => Math.abs(x - b.series.pipes[1].Q[i]) < 1e-12);
+  check('f1e1e59-26 a repeated table in ms or in minutes gives the series and the volume it gives in s',
+    Math.abs(s.totals.flows[2].V - 0.4) < 1e-8 && same(s, ms) && same(s, mn) && Math.abs(ms.totals.flows[2].V - 0.4) < 1e-8,
+    `${s.totals.flows[2].V} s, ${ms.totals.flows[2].V} ms, ${mn.totals.flows[2].V} min`);
+}
+{
+  // item 27: a closed tank of 10 m (1 m²) at 9 m, gas at 100 kPa(a), n 1, inlet valve 50 and relief 200 kPa(a); J2 fills
+  // it at 1 m³/s for 1 s and J3 then draws 1 m³/s: at 2 s the gas is at 50 kPa(a) for every step (the steps of 1 and 0.5
+  // s found the 100 kPa(a) of the gas the relief had let out before)
+  const run = (step) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(9, 'm'), surfP: q(100, 'kPa(a)'), tank: tank(0, 10, 1, { model: 'closed', gas: { n: 1, pMax: q(200, 'kPa(a)'), pMin: q(50, 'kPa(a)') } }) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'm³/s'), dir: 'in' });
+    junction(m, 'flow', 3, { elevation: q(0, 'm'), Q: q(0, 'm³/s'), dir: 'out' });
+    pipe(m, 1, 2, 1, 10, 1, 0.02); pipe(m, 2, 1, 3, 10, 1, 0.02);
+    m.junctions[1].time = timeData('Q', 'time', [], [table([0, 1, 3], [1, 0, 0], 's', 'm³/s')], { interp: 'step' });
+    m.junctions[2].time = timeData('Q', 'time', [], [table([0, 1, 3], [0, 1, 1], 's', 'm³/s')], { interp: 'step' });
+    control(m, 3, step, 's', { method: 'forward' });
+    return simulate(m);
+  };
+  const rows = []; let good = true;
+  for (const step of [1, 0.5, 0.25, 0.125]) {
+    const r = run(step), i = [...r.times].findIndex((t) => Math.abs(t - 2) < 1e-9);
+    const Pg = r.series.tanks[1].Pg[i];
+    good = good && Math.abs(Pg - 50e3) < 10;
+    rows.push(`${step} s: ${(Pg / 1e3).toFixed(3)} kPa(a)`);
+  }
+  check('f1e1e59-27 a closed tank emptied again after its relief takes its inlet pressure: the gas let out is not found again', good, rows.join('; '));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

@@ -73,6 +73,7 @@ PumpIt.i18n.add('es', {
       reliefSteady: 'Válvula de alivio J{id}: la presión del régimen permanente ya pasa de su presión de tarado, así que abre al empezar la corrida.',
       airSteady: 'Válvula de aire J{id}: la presión del régimen permanente ya está por debajo de su presión de apertura, así que admite aire al empezar la corrida.',
       bigAir: 'Ventosa J{id}: su aire es mayor que el volumen de una sección vecina a partir de {t} s; el modelo de aire retenido en un punto pierde precisión.',
+      airBelowVapour: 'Ventosa J{id}: desde {t} s su aire queda por debajo de la presión de vapor del líquido. El cálculo no suma el vapor al aire, así que las presiones en ese nodo quedan demasiado bajas ahí; una admisión de aire mayor las mantiene.',
       infiniteCavity: 'El tubo infinito de la unión J{id} queda por debajo de la presión de vapor en {t} s; su extremo no cavita.',
     },
     log: {

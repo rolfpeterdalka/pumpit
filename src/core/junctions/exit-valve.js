@@ -106,7 +106,27 @@
           const Ke = PumpIt.gas.flow.elementK(rc.cx, el.d, out ? 1 : -1, out ? a : Object.assign({}, b, { pk: 'stagnation' }), Math.abs(jr.m) / el.d.A[0], out ? b.P : a.P, out ? b.pk : a.pk);
           if (Number.isFinite(Ke)) vr.K = Ke;
         }
+        // an exit without a loss, open and not choked: K 0 and no Cv from its own relation, whatever residue of the
+        // pressures of the solution (0.008 Pa gave a Cv of 2e6, which a condition read; item 11 of the review of f1e1e59)
+        if (el && el.need && !jr.choked) vr.K = 0;
         vr.Cv = pr ? JS.gasEquivalentCv(vr.K, pr.A * pr.N) : NaN;
+        // the stagnation pressures of its two sides, on the same basis: the end of the pipe, and outside the jet out at the
+        // outside pressure with the velocity of the area of the pipe, or the gas at rest that comes in; the drop between
+        // them along the drawing out of the pipe. The drop was that of the node to the static outside pressure, so an exit
+        // without a loss showed its jet as a loss (41 kPa out adiabatic, −46 kPa in isothermal; item 10 of the review of
+        // f1e1e59). A choked jet keeps the drop to the outside pressure
+        if (pr && Number.isFinite(P0E)) {
+          const Fw = PumpIt.gas.flow, A = pr.A * pr.N;
+          let P0o = NaN;
+          if (jr.m < 0) P0o = jr.Pext;
+          else if (!jr.choked) {
+            const T0 = el ? rc.nodeOf(el.a).T0 : NaN;
+            const sj = Fw.inlet(rc.cx, { P: jr.Pext, pk: 'static', T0 }, Math.abs(jr.m) / A);
+            if (sj) P0o = Fw.outEq(rc.cx, { P2: sj.P1, M2: sj.M1 }, 'stagnation');
+          }
+          vr.P0in = P0E;
+          if (Number.isFinite(P0o)) { vr.P0out = P0o; vr.dP = P0E - P0o; }
+        }
         if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
         if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
         if (jr.m < 0) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);

@@ -2842,5 +2842,109 @@ console.log('\nReview of d7189cc, items 2 and 3: the water hammer beside the jun
   ok('… the junction of a pipe keeps its own elevation', near(at(3, ix(0.5), true), (run.junctions[3].series.Ps || run.junctions[3].series.P)[ix(0.5)] / (run.env.rho * run.env.g), 1e-9));
 }
 
+
+// review of f1e1e59, items 35 to 38: the time data of a reservoir J1 → P1 (10 m, 100 mm, f 0.02) → J3 at 200 kPa(a)
+console.log('\nReview of f1e1e59: time data across scenarios and their trigger');
+{
+  const c7 = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P7 = c7.PumpIt, UI = P7.ui, M = P7.model;
+  const sections = [];
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (t, x, o, fn) => fn() };
+  UI.canvas = { dropDraft() {} };
+  UI.scene3d = { carryView() {} };
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  const div = () => new Node('div');
+  UI.forms = { section: div, hint: div, chk: div, sel: div, unitOptions: () => '', wrap: (k, p, l, ctl) => { const d = div(); d.appendChild(ctl); return d; } };
+  UI.pointTable = { build: div };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c7, { filename: f });
+  run('src/ui/app/state.js');
+  const app = P7.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/time/data-section.js');
+  run('src/ui/inspector/value-convert.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, okResults: () => null, timeOn: () => true });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  const q = M.q;
+  const build = (surfP, liquidElev) => {
+    const m = M.newModel();
+    m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.34, 'kPa(a)') };
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(8, 's'), step: q(1, 's') });
+    m.junctions.push(Object.assign(M.newJunction('reservoir', 1, 0, 0), { elevation: q(0, 'm'), liquidElev: q(liquidElev, 'm'), surfP: q(surfP, 'kPa(a)') }));
+    m.junctions.push(Object.assign(M.newJunction('pressure', 3, 0, 0), { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'stagnation' }));
+    const p = M.newPipe(1, 1, 3); p.length = q(10, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p);
+    return m;
+  };
+  const series = (sid) => { const eff = M.effective(app.model, sid); const v = M.validate(eff); if (!v.ok) return 'invalid'; return [...P7.time.run(eff).series.pipes[1].Q].map((x) => x.toFixed(9)).join(); };
+  const tableOf = (what, basis, v, t = [0, 1, 3]) => ({ use: true, what, basis, start: 'time', when: [], tables: [{ t, v, tUnit: 's', vUnit: basis === 'relative' ? '%' : (what === 'level' ? 'm' : 'kPa(a)') }], repeat: false, interp: 'step' });
+  const scenarios = () => {
+    const b = M.addScenario(app.model, 'base', 'B').id, g = M.addScenario(app.model, b, 'G').id;
+    return { b, g };
+  };
+
+  // item 35: the base goes from the level to the surface pressure; B, with a table of its own, keeps its level
+  app.model = build(300, 2); app.undoStack = []; app.redoStack = [];
+  app.model.junctions[0].time = tableOf('level', 'relative', [100, 100, 100]);
+  let { b, g } = scenarios();
+  M.setField(app.model, b, 'j:1', 'time.tables', tableOf('level', 'relative', [100, 50, 50]).tables);
+  const b0 = series(b), g0 = series(g);
+  app.model.scenarios.current = 'base';
+  UI.timeData.changeQuantity('j:1', 'time', P7.junctionTypes.get('reservoir').time.quantities(app.eff().junctions[0]), 'surfP', (j, qt, unit) => P7.units.fromSI(qt.steady(j, (x, c) => P7.units.toSI(x.value, x.unit, c)), unit, qt.cat),
+    (n, lo, nq) => { n.what = nq.what; n.tables = UI.timeData.freshTables(lo, nq, n, (j, qt, unit) => P7.units.fromSI(qt.steady(j, (x, c) => P7.units.toSI(x.value, x.unit, c)), unit, qt.cat), () => 'kPa(a)'); });
+  const reopened = JSON.parse(JSON.stringify(app.model));
+  const whatOf = (sid, m = app.model) => M.getObj(M.effective(m, sid), 'j:1').time.what;
+  ok('f1e1e59-35 the base on the surface pressure: B and the scenario below it keep their own level table and their run', b0 !== 'invalid' && whatOf('base') === 'surfP' && whatOf(b) === 'level' && whatOf(g) === 'level'
+    && series(b) === b0 && series(g) === g0 && whatOf(b, reopened) === 'level', `${whatOf(b)} ${series(b) === b0}`);
+  app.undo();
+  ok('… one undo puts everything back', whatOf('base') === 'level' && !M.isOverridden(app.model, b, 'j:1', 'time.what'));
+
+  // item 36: the base goes from relative to absolute; B keeps its 40 % of the steady value
+  app.model = build(300, 2); app.undoStack = [];
+  app.model.junctions[0].time = tableOf('surfP', 'relative', [100, 60, 60]);
+  ({ b, g } = scenarios());
+  M.setField(app.model, b, 'j:1', 'time.tables', tableOf('surfP', 'relative', [100, 40, 40]).tables);
+  const b1 = series(b), base1 = series('base');
+  app.model.scenarios.current = 'base';
+  const qt = P7.junctionTypes.get('reservoir').time.quantities(app.eff().junctions[0]).find((x) => x.what === 'surfP');
+  UI.timeData.writeData('j:1', 'time', (n, lo) => { n.tables = UI.timeData.rebase(lo, qt, n.tables, 'absolute'); n.basis = 'absolute'; });
+  const basisOf = (sid) => M.getObj(M.effective(app.model, sid), 'j:1').time.basis;
+  ok('f1e1e59-36 the base to absolute values: its run as before, and B keeps its relative table and its run', b1 !== 'invalid' && b1 !== base1 && basisOf('base') === 'absolute' && series('base') === base1 && basisOf(b) === 'relative' && series(b) === b1 && series(g) === b1,
+    `${basisOf(b)} ${series(b) === b1}`);
+
+  // item 37: a table by the clock from 5 s; a trial of an event and back to the clock, no edit: from 5 s again
+  app.model = build(300, 2); app.undoStack = [];
+  app.model.junctions[0].time = tableOf('surfP', 'relative', [100, 60, 60], [5, 6, 8]);
+  app.model.scenarios.current = 'base';
+  const s0 = series('base');
+  const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));
+  const pick = (id, v) => { const host = div(); sections.forEach((fn) => fn(host, 1)); const sel = find(host, id); sel.value = v; (sel.listeners.change || []).forEach((fn) => fn()); };
+  pick('td-1-start', 'single');
+  const shifted = app.eff().junctions[0].time.tables[0].t.join();
+  pick('td-1-start', 'time');
+  const t = app.eff().junctions[0].time.tables[0].t.join();
+  ok('f1e1e59-37 an event tried and the clock again: the times 5, 6 and 8 s and the run of before', s0 !== 'invalid' && shifted === '0,1,3' && t === '5,6,8' && series('base') === s0, `${shifted} → ${t}`);
+
+  // item 38: an adiabatic gas supplied at 300 K then 600 K; the temperature column off and on again: 300, 600, 600 K (the steady temperature in each before)
+  app.model = build(500, 0); app.undoStack = [];
+  Object.assign(app.model.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: Object.assign(M.newGasFluid(), { gas: 'air', Z: 1, T: q(300, 'K') }) });
+  app.model.junctions[0].time = Object.assign(tableOf('surfP', 'absolute', [500, 500, 500]), { tables: [{ t: [0, 1, 3], v: [500, 500, 500], tUnit: 's', vUnit: 'kPa(a)', v2: [300, 600, 600], v2Unit: 'K' }] });
+  app.model.scenarios.current = 'base';
+  const s2 = series("base");
+  const tick = () => { const host = div(); sections.forEach((fn) => fn(host, 1)); const c = find(host, 'td-1-second'); c.checked = !c.checked; (c.listeners.change || []).forEach((fn) => fn()); };
+  tick();
+  const off = app.eff().junctions[0].time.tables[0];
+  const offRun = series("base");
+  const saved = JSON.parse(JSON.stringify(app.model));
+  app.model = saved;
+  tick();
+  const on = app.eff().junctions[0].time.tables[0];
+  ok('f1e1e59-38 the temperature column off (the steady temperature applies) and on again, saved between: 300, 600 and 600 K and the run of before',
+    s2 !== 'invalid' && !P7.time.tables.hasSecond(off) && offRun !== s2 && on.v2.join() === "300,600,600" && on.v2Unit === 'K' && series('base') === s2 && on.v2Off === undefined, `${off.v2} ${on.v2}`);
+
+  // item 39: the density of a conversion only from a converged result of a node that is not isolated
+  const res = (converged, isolated = false) => { app.steadyResults = () => ({ ok: true, converged, junctions: { 1: { rho: 5.18, isolated } } }); return UI.valueConvert.context('j:1', 'surfP').ctx.rho; };
+  ok('f1e1e59-39 a result that did not converge gives no density to convert with (5.18 kg/m³ of its last iteration before), nor an isolated node',
+    res(false) === undefined && res(true, true) === undefined && res(true) === 5.18, `${res(false)} ${res(true)}`);
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

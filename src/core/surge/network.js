@@ -18,6 +18,7 @@
 
   const REFINE = 1e-10;
   const ZERO_FLOW = 1e-6; // a pipe below this fraction of the largest steady flow has no steady loss to take R from
+  const REST_V = 1e-9; // m/s: a steady velocity below this is at rest, whatever the largest flow
 
   // Colebrook in its original form, as PumpIt.hyd.colebrook (src/core/hydraulics/friction.js) gives it, by Newton's method
   // from x0 = 1/√f near the root (a few steps where the fixed point of the steady solver takes tens): → 1/√f
@@ -202,7 +203,10 @@
     for (const x of active) {
       const s = byId.get(x.p.id), P = x.P, A = P.A * P.N, m0 = x.r.m;
       let R, Rk; // of the whole pipe, and of its fittings alone
-      if (Math.abs(m0) > ZERO_FLOW * mRef && Math.abs(m0) > 0) {
+      // (at rest also below a velocity of 1e-9 m/s: a network all at rest took the rounding of its steady state, 6e-41 kg/s,
+      // as its largest flow, and a K with the laminar correction then gave R = 4e40; item 4 of the review of f1e1e59)
+      const moving = Math.abs(m0) > ZERO_FLOW * mRef && Math.abs(m0) > REST_V * env.rho * A;
+      if (moving) {
         R = (x.r.dPfric + x.r.dPfit) / (m0 * Math.abs(m0));
         Rk = x.r.dPfit / (m0 * Math.abs(m0));
       } else {
@@ -232,7 +236,7 @@
       // a steady flow)
       if (brunone) {
         const kGiven = SG().wavespeed.dataOf(x.p).k;
-        const Re = Math.abs(m0) > ZERO_FLOW * mRef && Math.abs(m0) > 0 ? Math.abs(m0) * P.Dh / (env.mu * A) : 0;
+        const Re = moving ? Math.abs(m0) * P.Dh / (env.mu * A) : 0;
         SG().moc.brunone(pipe, typeof kGiven === 'number' && kGiven >= 0 ? kGiven : brunoneK(Re));
         pipe.Re = Re;
       }

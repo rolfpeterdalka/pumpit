@@ -167,6 +167,7 @@ PumpIt.i18n.add('en', {
         setQ: 'Control flow',
         setP: 'Control static pressure',
         nPumps: 'Identical pumps in parallel',
+        nPumpsGas: 'The efficiency curve is read at the suction flow of one machine: the flow of the junction over this number.',
         noReverse: 'Check valve (no reverse flow)',
         noReverseHint: 'The pump closes when the flow would go back, and opens again when its head at no flow overcomes the pressure against it. Only on its curve.',
         affinityHint: 'The required speed comes from the affinity laws, H(Q; s) = s²·H(Q/s).',

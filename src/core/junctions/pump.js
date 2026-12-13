@@ -122,9 +122,13 @@
     const dP = jr.P0out - jr.P0in;
     const dH = dP / (rho * g);
     const r = { m, Q, dP, dH, speed: j.speed, state: j.state, mode: j.mode, NPSHA: (jr.P0in - pv) / (rho * g) };
-    if (j.state !== 'on') { r.speed = 0; r.NPSHA = NaN; return r; }
+    // Hrotor: the head its impeller gives, which a condition on the head of the pump reads: none stopped, the head of the
+    // curve without flow at its speed held by its own check valve. The difference between its ports, which the line holds
+    // against a closed check valve or a stopped pump, started a table of its speed (item 34 of the review of f1e1e59)
+    if (j.state !== 'on') { r.speed = 0; r.NPSHA = NaN; r.Hrotor = 0; return r; }
     // a pump held by its check valve: running, against it, without flow
     if (el.device) r.checkClosed = st && st[j.id] === 'shut';
+    r.Hrotor = r.checkClosed && el.Hof ? el.Hof(0) : dH;
     if (j.mode === 'fixedFlow') {
       // sizing: reports the required head; without a curve there is no speed, efficiency or NPSHR
       r.speed = NaN; r.eta = NaN; r.etaAssumed = true;
@@ -228,7 +232,8 @@
       if ((j.mode === 'controlDischarge' || j.mode === 'controlSuction') && !fin(j.setP)) need('setP');
       if (j.mode === 'controlDischarge' || j.mode === 'controlSuction') gasP(j.setP, 'junctions.pump.check.setP');
       if (j.mode !== 'fixedFlow' && !(j.speed > 0)) need('speed');
-      if (j.mode !== 'fixedFlow' && !(Number.isInteger(j.nPumps) && j.nPumps >= 1)) need('nPumps');
+      // (a compressor at a fixed flow reads its efficiency curve at the flow of one of its machines, so it needs their number)
+      if ((j.mode !== 'fixedFlow' || gas) && !(Number.isInteger(j.nPumps) && j.nPumps >= 1)) need('nPumps');
       // the points of the NPSH required (optional, read by a pump of a liquid on its curve): as many flows as heads, each
       // a number of zero or more
       if (!gas && j.mode !== 'fixedFlow' && j.npshr && Array.isArray(j.npshr.x) && j.npshr.x.length && !npshrPointsOk(j.npshr)) need('npshrPoints');

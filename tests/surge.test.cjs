@@ -2088,5 +2088,206 @@ console.log('\nOwn review of e4658aa: a cavity that collapses into a liquid belo
     `${sj.m[n - 1].toFixed(3)} kg/s at 30 s, law within ${worst.toExponential(1)} m over ${back} steps, pressures ${kPa(Pmin).toFixed(1)} to ${kPa(Pmax).toFixed(1)} kPa(a)`);
 }
 
+console.log('\nReview of f1e1e59: control valves, checks, devices and pumps in the water hammer');
+{
+  // item 1: J1 1000 kPa(a) → PDCV J2 → J3 700 kPa(a), 100 m pipes of 100 mm; the PDCV starts fully open by its special
+  // condition and an event at 0.01 s gives it a table of 0, 150 and 200 kPa: it controls from then on, as the same
+  // valve that starts with no special condition (it stayed open at 850 and 850 kPa(a) before)
+  const pdcv = (special, start) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'control', 2, { ctype: 'PDCV', setDP: q(0, 'kPa'), kOpen: 0, char: 'none', alwaysControl: false, surgeControl: 'ideal', special,
+      surge: { use: true, what: 'set', basis: 'absolute', start, when: start === 'time' ? [] : [{ q: 'time', op: '>=', value: q(0.01, 's') }], tables: [{ t: [0, 0.02, 0.05], v: [0, 150, 200], tUnit: 's', vUnit: 'kPa' }], repeat: false, interp: 'step' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 1, { cavitation: 'none' });
+    return m;
+  };
+  const dp = (r, t) => (jAt(r, 2, 'P1', t) - jAt(r, 2, 'P2', t)) / 1e3;
+  const ref = simulate(pdcv('none', 'time')), open = simulate(pdcv('open', 'time'));
+  const n = ref.times.length - 1;
+  check('f1e1e59-1 a PDCV fully open by its special condition takes its table: 150 kPa at 0.04 s, 200 kPa at 0.10 s, as one with no special condition',
+    near(dp(open, 0.04), 150, 1e-6) && near(dp(open, 0.1), 200, 1e-6) && near(open.junctions[2].series.m[n], ref.junctions[2].series.m[n], 1e-9),
+    `${dp(open, 0.04).toFixed(3)} and ${dp(open, 0.1).toFixed(3)} kPa, ${open.junctions[2].series.m[n].toFixed(6)} against ${ref.junctions[2].series.m[n].toFixed(6)} kg/s at 1 s`);
+}
+{
+  // item 2: the same line with an ideal FCV of 0.5 L/s, failing closed, whose set point goes to 5 L/s at 0.02 s and back to
+  // 0.5 L/s at 0.05 s: it closes at the pulse and controls 0.4991 kg/s again from 0.05 s (it stayed closed to the end)
+  const fcv = (peak, special = 'none') => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'control', 2, { ctype: 'FCV', setQ: q(0.5, 'L/s'), kOpen: 0, char: 'none', alwaysControl: false, failAction: 'closed', surgeControl: 'ideal', special,
+      surge: { use: true, what: 'set', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.02, 0.05], v: [0.5, peak, 0.5], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 1, { cavitation: 'none' });
+    return m;
+  };
+  const big = simulate(fcv(5)), small = simulate(fcv(1));
+  const mAt = (r, t) => jAt(r, 2, 'm', t);
+  check('f1e1e59-2 an ideal FCV closed by its failure at a pulse of its set point controls again once the set point comes back',
+    near(mAt(big, 0.03), 0, 1e-12) && near(mAt(big, 0.05), 0.4991, 1e-4) && near(mAt(big, 1), 0.4991, 1e-4) && near(mAt(small, 0.05), 0.4991, 1e-4),
+    `${mAt(big, 0.03)} kg/s at 0.03 s, ${mAt(big, 0.05).toFixed(6)} at 0.05 s, ${mAt(big, 1).toFixed(6)} at 1 s`);
+}
+{
+  // item 23: the window of a check valve by its deceleration typed as 9 ms or 0.009 s (1.5 intervals of 0.006 s: 2 by the
+  // half up rule) gives the same run; 0.009 s took one interval before
+  const run = (w) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(1000.2, 'kPa(a)'), ptype: 'stagnation', surge: { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.03], v: [1000.2, 650], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' } });
+    J(m, 'check', 2, { lossModel: 'K', K: 2, vClose: q(0, 'm/s'), dPopen: q(0, 'kPa'), dynamic: 'decel', decelWindow: w, decel: { x: [0, 100], y: [0, 0.3], xUnit: 'm/s²', yUnit: 'm/s' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 30, 0.3, 0.02, 1000);
+    pipe(m, 2, 2, 3, 60, 0.3, 0.02, 1000);
+    control(m, 0.006, 0.3, { cavitation: 'none' });
+    return simulate(m);
+  };
+  const ms = run(q(9, 'ms')), s = run(q(0.009, 's'));
+  const sameRun = ['P1', 'P2', 'm'].every((f) => ms.junctions[2].series[f].every((x, i) => near(x, s.junctions[2].series[f][i], 1e-9 * Math.max(1, Math.abs(x)))));
+  check('f1e1e59-23 a deceleration window of 9 ms and of 0.009 s give the same run', sameRun,
+    `lowest flow ${Math.min(...ms.junctions[2].series.m).toFixed(5)} and ${Math.min(...s.junctions[2].series.m).toFixed(5)} kg/s`);
+}
+{
+  // item 3: J1 1000 kPa(a) and J3 900 kPa(a) on a valve by opening (linear, Cv 100) at 0 %; an event on J1 when the Cv of J2
+  // is below 1 raises J1 to 1200 kPa(a). Closed, its Cv is 0 in both drawings (unknown when drawn against the drop)
+  const run = (rev, what, thr, open = 0, P3 = 900) => {
+    const m = base();
+    const j1 = J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'valve', 2, { lossModel: 'opening', open, char: 'linear', CvMax: 100, R: 50 });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(P3, 'kPa(a)') });
+    if (rev) { pipe(m, 1, 2, 1, 100, 0.1, 0.02, 1000); pipe(m, 2, 3, 2, 100, 0.1, 0.02, 1000); }
+    else { pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000); }
+    j1.surge = { use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [{ q: what, obj: 'j:2', op: thr[0], value: q(thr[1], what === 'cv' ? '' : '%') }], tables: [{ t: [0, 1], v: [1200, 1200], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    control(m, 0.01, 0.4, { cavitation: 'none', artificial: { criterion: 0.5, minFlow: q(0, 'm³/h'), stop: false } });
+    return simulate(m);
+  };
+  const fired = (r) => r.log.some((e) => e.kind === 'event');
+  const r0P = (r, rev) => { const st = r.pipes[1].stations; return Pat(r, 1, rev ? st[st.length - 1] : 0, 0.01); };
+  const a = run(false, 'cv', ['<', 1]), b = run(true, 'cv', ['<', 1]);
+  check('f1e1e59-3 the Cv of a closed valve by opening is 0 in both drawings: the event fires at 0 s either way',
+    fired(a) && fired(b) && near(r0P(a), 1200e3, 1) && near(r0P(b, true), 1200e3, 1), `${(r0P(a) / 1e3).toFixed(3)} and ${(r0P(b, true) / 1e3).toFixed(3)} kPa(a) at J1 at 0.01 s`);
+  const at80 = run(false, 'cv', ['>', 50], 80, 1000), at20 = run(false, 'cv', ['>', 50], 20, 1000);
+  check('… at rest, its Cv is that of its characteristic: Cv > 50 fires at 80 % and not at 20 %', fired(at80) && !fired(at20));
+}
+{
+  // item 4: two reservoirs at 1000 kPa(a) at rest on a valve wide open (linear, Cv 100), J1 raised to 1100 kPa(a) at
+  // 0.01 s. A K = 1 in each pipe gave the pipes R = 4e40 from the rounding of the steady state (no flow after the step);
+  // at rest R is (f·L/D + K)/(2ρA²) = 170.527, as with a demand elsewhere that makes the largest flow real
+  const run = (K, demand) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)'), surge: { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.01], v: [1000, 1100], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' } });
+    J(m, 'valve', 2, { lossModel: 'opening', open: 100, char: 'linear', CvMax: 100, R: 50 });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    const p1 = pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000), p2 = pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    if (K) for (const p of [p1, p2]) p.fittings = [{ model: 'K', value: K, qty: 1 }];
+    if (demand) { J(m, 'flow', 4, { Q: q(1, 'L/s'), dir: 'out' }); pipe(m, 3, 3, 4, 100, 0.1, 0.02, 1000); }
+    control(m, 0.01, 0.4, { cavitation: 'none', artificial: { criterion: 0.5, minFlow: q(0.001, 'L/s'), stop: true } });
+    return simulate(m);
+  };
+  const k1 = run(1, false), k1d = run(1, true), k0 = run(0, false);
+  const mEnd = (r) => r.junctions[2].series.m[r.times.length - 1];
+  check('f1e1e59-4 a K in pipes at rest keeps the resistance of rest: the valve passes the flow it passes with a demand elsewhere',
+    near(mEnd(k1), mEnd(k1d), 1e-6) && near(mEnd(k1), 1.563606, 1e-4) && near(mEnd(k0), 1.563828, 1e-4),
+    `${mEnd(k1).toFixed(6)} kg/s, ${mEnd(k1d).toFixed(6)} with the demand, ${mEnd(k0).toFixed(6)} without the K`);
+}
+{
+  // item 5: the FCV of item 2 (Cv 10, linear) at most 100 %/s, its set point 0.5 → 0.01 L/s at 0.02 s, against a valve by
+  // opening that follows the openings the FCV took, step by step: the same flows (0.0494 against 0.0081 kg/s at 0.12 s)
+  const line = (j2) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, j2.type, 2, j2);
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.2, { cavitation: 'none' });
+    return m;
+  };
+  const fcv = simulate(line({ type: 'control', ctype: 'FCV', setQ: q(0.5, 'L/s'), kOpen: 0, char: 'linear', CvMax: 10, R: 50, alwaysControl: false, failAction: 'closed', surgeControl: 'ideal', surgeRate: 100,
+    surge: { use: true, what: 'set', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.02, 0.05], v: [0.5, 0.01, 0.01], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' } }));
+  const x = [...fcv.junctions[2].series.x], ts = [...fcv.times];
+  const valve = simulate(line({ type: 'valve', lossModel: 'opening', open: x[0], char: 'linear', CvMax: 10, R: 50,
+    surge: { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: ts, v: x, tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } }));
+  const k = idx(fcv, 0.12);
+  check('f1e1e59-5 an FCV held by its largest speed passes what a valve at the same opening passes',
+    near(fcv.junctions[2].series.m[k], valve.junctions[2].series.m[k], 1e-6) && x[k] < x[0],
+    `${fcv.junctions[2].series.m[k].toFixed(6)} against ${valve.junctions[2].series.m[k].toFixed(6)} kg/s at 0.12 s, opening ${x[k].toFixed(4)} %`);
+}
+{
+  // item 6: the swing disc of T26 with a liquid of 100 mPa·s: its valve by K = 2 and by the Cv (and Kv) of that K at
+  // 300 mm close at the same step with the same reverse flow (a Cv took the laminar correction of the steady state:
+  // 4.456 against 2.237 kg/s)
+  const viscous = (props) => { const m = tCheck('swing', Object.assign({ swing: swingT26() }, props)); m.system.fluid.mu = q(100, 'mPa·s'); return simulate(m); };
+  const rK = viscous({ lossModel: 'K', K: 2 }), rCv = viscous({ lossModel: 'Cv', Cv: 2943.386263758669 }), rKv = viscous({ lossModel: 'Kv', Kv: 2544.690049 });
+  const cK = closing(rK), cCv = closing(rCv), cKv = closing(rKv);
+  const back = (r) => -Math.min(...r.junctions[2].series.m);
+  check('f1e1e59-6 a dynamic check valve by K, by its Cv and by its Kv: the same closure and reverse flow',
+    cK.t === cCv.t && cK.t === cKv.t && near(back(rK), back(rCv), 1e-3) && near(back(rK), back(rKv), 1e-3) && near(cK.down, cCv.down, 0.01),
+    `closes at ${cK.t}, ${cCv.t}, ${cKv.t} s; reverse ${back(rK).toFixed(6)}, ${back(rCv).toFixed(6)}, ${back(rKv).toFixed(6)} kg/s`);
+}
+{
+  // item 21: a relief valve at the end of a 100 m pipe from J1 at 500 kPa(a), which falls to 200 kPa(a) at 0.1 s; its
+  // pilot opens it to 1 % between 0.2 s and 0.3 s, below its outside pressure of 400 kPa(a): it discharges nothing, so the
+  // node and its vapour cavity evolve as with the valve closed (−100 kPa(a) at 0.2 s before)
+  const run = (pulse) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)'), surge: { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1], v: [500, 200], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' } });
+    J(m, 'reliefValve', 2, { Pset: q(600, 'kPa(a)'), Pfull: q(700, 'kPa(a)'), Pext: q(400, 'kPa(a)'), lossModel: 'CdA', CdA: q(2, 'cm²'), pipeK: {},
+      surge: { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.2, 0.3], v: [0, pulse, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    control(m, 0.05, 0.5, { cavitation: 'dvcm', cavBasis: 'stagnation' });
+    return simulate(m);
+  };
+  const shut = run(0), pulse = run(1);
+  const P = (r) => [...r.junctions[2].series.P];
+  const worst = Math.max(...P(shut).map((x, i) => Math.abs(x - P(pulse)[i])));
+  check('f1e1e59-21 a relief valve opened by its pilot with nothing to discharge: the node as with the valve closed, no pressure below the vapour pressure',
+    worst < 1 && Math.max(...pulse.junctions[2].series.mr) === 0 && Math.min(...P(pulse)) > 2000, `largest difference ${worst.toExponential(2)} Pa, lowest ${f3(kPa(Math.min(...P(pulse))))} kPa(a)`);
+}
+{
+  // item 22: the line of item 21 with a liquid of Pv 47.4 kPa(a) and an air valve that only lets air in through 1 mm²:
+  // its air falls to 20.6 kPa(a), below the vapour pressure, which a warning now says with the cavities on too
+  const run = (cav, CdAin) => {
+    const m = base();
+    m.system.fluid = { kind: 'user', name: 'hot water', rho: q(971.8, 'kg/m³'), mu: q(0.355, 'mPa·s'), pv: q(47.4, 'kPa(a)') };
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)'), surge: { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1], v: [500, 200], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' } });
+    J(m, 'airValve', 2, { avType: 'in', CdAin: q(CdAin, 'mm²'), Tair: q(293.15, 'K'), Popen: q(101.325, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    control(m, 0.1, 0.5, { cavitation: cav });
+    return simulate(m);
+  };
+  const warned = (r) => r.warnings.some((w) => w.key === 'surge.warn.airBelowVapour');
+  const d1 = run('dvcm', 1), g1 = run('dgcm', 1), d4 = run('dvcm', 4);
+  const low = (r) => Math.min(...r.junctions[2].series.P);
+  check('f1e1e59-22 an air valve whose air falls below the vapour pressure warns, with vapour or gas cavities; not when it stays above',
+    warned(d1) && warned(g1) && !warned(d4) && low(d4) > 47.4e3, `lowest ${f3(kPa(low(d1)))} and ${f3(kPa(low(d4)))} kPa(a)`);
+}
+{
+  // item 24: T8 with its pump stopped and closed (four quadrants), its suction reservoir at 490 kPa(a) stepped to 520 and
+  // 450 kPa(a) at 0.10 s and 0.15 s; a table of speed started by an event at 0.30 s (or at 0.50 s, past the run) leaves
+  // the pump closed until then, as with no table (1.77 and −3.53 kg/s passed it before)
+  const run = (at) => {
+    const m = t8();
+    const p = m.junctions.find((x) => x.id === 2);
+    Object.assign(p, { state: 'offClosed', fourQuad: fourQ('user', { Q: q(0.165, 'm³/s'), H: q(43, 'm'), N: q(1750, 'rpm'), P: q(90, 'kW') }) });
+    p.surge = at ? { use: true, what: 'speed', basis: 'absolute', start: 'single', when: [{ q: 'time', op: '>=', value: q(at, 's') }], tables: [{ t: [0, 0.1], v: [0, 10], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'linear' } : { use: false };
+    const j1 = m.junctions.find((x) => x.id === 1);
+    j1.surfP = q(490, 'kPa(a)');
+    j1.surge = { use: true, what: 'surfP', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.1, 0.15], v: [490, 520, 450], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    m.junctions.find((x) => x.id === 3).surfP = q(500, 'kPa(a)');
+    Object.assign(m.solution.surge, { duration: q(0.4, 's'), dt: q(0.01, 's'), cavitation: 'none' });
+    return simulate(m);
+  };
+  const none = run(0), at30 = run(0.3), at50 = run(0.5);
+  const ms = (r, t1) => [...r.junctions[2].series.m].filter((x, i) => r.times[i] < t1 - 1e-9);
+  const zero = (a) => a.every((x) => x === 0);
+  const s = at30.junctions[2].series.s;
+  check('f1e1e59-24 a stopped, closed pump with a table of speed that an event starts later passes no flow until then',
+    zero(ms(none, 1)) && zero(ms(at30, 0.3)) && zero(ms(at50, 1)) && near(s[idx(at30, 0.4)], 10, 1e-6),
+    `${Math.max(...ms(at50, 1).map(Math.abs))} kg/s at most with the event at 0.5 s, speed ${s[idx(at30, 0.4)].toFixed(3)} % at 0.4 s`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

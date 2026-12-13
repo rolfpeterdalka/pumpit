@@ -60,10 +60,17 @@
   const flowCv = (m, dP, rho) => equivalentCv(m, m < 0 ? -dP : dP, rho);
 
   // valve result row of an in-line (two-port) valve
+  // the Cv of a valve by its opening at rest: that of its characteristic at its opening (0 closed), since the flow and
+  // the drop give none there (the sign of the drop of the drawing left it 0 one way and unknown the other, so an event on
+  // it fired in one drawing only; item 3 of the review of f1e1e59). null with a flow, or for other loss models
+  function restCv(j, m) {
+    if (j.type !== 'valve' || j.lossModel !== 'opening' || Math.abs(m) > 1e-9) return null;
+    return j.closed ? 0 : openingCv(j);
+  }
   function inlineValveResult(j, jr, rc) {
     const { rho } = rc.env;
     const vr = { type: j.type, m: rc.m, Q: rc.m / rho, dP: rc.dP, Pin: jr.Pin, P0in: rc.P0in, K: jr.K, state: PumpIt.i18n.t('junctions.states.open') };
-    vr.Cv = flowCv(rc.m, rc.dP, rho);
+    vr.Cv = restCv(j, rc.m) ?? flowCv(rc.m, rc.dP, rho);
     return vr;
   }
 
@@ -209,7 +216,7 @@
 
   PumpIt.junctionTypes.shared = {
     LOSS_FIELDS, keepsOnRetype, valveTime, gasTemperature, K_SPACE, CHARS, cvAtOpening, openingOfCv, openingCv, shutByOpening, checkCharacteristic,
-    valveLoss, checkValveLoss, equivalentCv, flowCv, inlineValveResult, dischargeResults, pipeEndK,
+    valveLoss, checkValveLoss, equivalentCv, flowCv, restCv, inlineValveResult, dischargeResults, pipeEndK,
     gasValveK, valveK: gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

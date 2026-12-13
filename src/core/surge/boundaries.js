@@ -630,9 +630,15 @@
       if (Number.isFinite(Cv)) return s.openingOf(jc, Cv);
       return Math.abs(m) > 0 ? 1 : NaN;
     };
+    // the law at an opening: a fixed valve of the Cv of its characteristic, built as a valve by its Cv is (a K at the area
+    // of the pipe the flow comes from, with the laminar correction of the K values): the plain Cv relation gave six times
+    // the flow of the same opening in a valve (item 5 of the review of f1e1e59)
     const lawAtOpening = (x) => {
       const Cv = s.cvAt(jc, x);
-      return Cv > 0 ? { mode: 'loss', phi: PumpIt.junctionTypes.shared.valveLoss({ lossModel: 'Cv', Cv }, null, rho) } : { mode: 'closed' };
+      if (!(Cv > 0)) return { mode: 'closed' };
+      const JS = PumpIt.junctionTypes.shared, kTerm = net.prep.kTerm, Pi = lk.Pin, Po = lk.Pout;
+      const Ai = Pi.A * Pi.N, Ao = Po.A * Po.N, Kf = JS.valveK({ lossModel: 'Cv', Cv }, 0, Ai), Kr = JS.valveK({ lossModel: 'Cv', Cv }, 0, Ao);
+      return { mode: 'loss', phi: (m) => (m >= 0 ? kTerm(Kf, Pi, m / (rho * Ai)) : kTerm(Kr, Po, m / (rho * Ao))) };
     };
     // the law of the element in a state of its device (the device sets the mode of the link)
     const lawOf = (stt) => {
@@ -654,12 +660,23 @@
       input(jt, v) {
         if (v === b.lastInput) return;
         b.lastInput = v;
+        const special = jc.special && jc.special !== 'none';
         jt.q.apply(jc, v);
         lk = elementShape(net, jc, def, pr.in.id, pr.out.id);
+        // a set point that lifts a special condition: the valve controls from its first value, as it starts with no
+        // special condition (the open state kept from the steady state held a PDCV open for the whole table; item 1 of the
+        // review of f1e1e59)
+        if (special && !(jc.special && jc.special !== 'none')) b.restart = true;
       },
       solve(S) {
         const st = b.st;
+        // the state carried from the step before, as the time simulation resumes it: a flow control valve closed by a
+        // failure tries its control again at every step, and keeps it once the network lets it (it stayed closed for the
+        // rest of the run; item 2 of the review of f1e1e59)
         let stt = st.state;
+        if (device && b.restart) stt = device.initial(lk);
+        else if (device && device.resume) stt = device.resume(lk, stt);
+        b.restart = false;
         const seen = new Set([stt]);
         let x = null;
         for (let pass = 0; pass < 6; pass++) {
@@ -710,7 +727,7 @@
         const out = { junction: jr };
         if (def.time && def.time.results === 'valves') {
           const JS = PumpIt.junctionTypes.shared;
-          out.valve = { Cv: JS.flowCv(st.m, st.P1 - st.P2, r), open: track ? 100 * st.x : jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
+          out.valve = { Cv: JS.restCv(jc, st.m) ?? JS.flowCv(st.m, st.P1 - st.P2, r), open: track ? 100 * st.x : jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
         }
         return out;
       },

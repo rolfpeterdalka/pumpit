@@ -173,7 +173,10 @@
   //   → { P, C, valve: 'relief' | 'vent' | '', full }
   function gasAt(T, V, C, pMax = T.pMax) {
     const Vg = T.Vmax - V;
-    if (Vg <= 1e-9 * T.Vmax) return { P: pMax, C, valve: 'relief', full: true };
+    // full, the relief has let the gas out down to the volume left: its constant that of the relief pressure there (the
+    // constant kept, a tank emptied again after its relief found the gas it had let out, 100 kPa(a) for the 50 of its
+    // inlet valve; item 27 of the review of f1e1e59). Without a relief the constant stays, for the stop that follows
+    if (Vg <= 1e-9 * T.Vmax) return { P: pMax, C: Number.isFinite(pMax) ? pMax * Math.pow(Math.max(Vg, 0), T.n) : C, valve: 'relief', full: true };
     const P = C / Math.pow(Vg, T.n);
     if (P > pMax) return { P: pMax, C: pMax * Math.pow(Vg, T.n), valve: 'relief', full: false };
     if (P < T.pMin) return { P: T.pMin, C: T.pMin * Math.pow(Vg, T.n), valve: 'vent', full: false };

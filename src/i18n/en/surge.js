@@ -73,6 +73,7 @@ PumpIt.i18n.add('en', {
       reliefSteady: 'Relief valve J{id}: the pressure of the steady state is already above its set pressure, so it opens as the run starts.',
       airSteady: 'Air valve J{id}: the pressure of the steady state is already below its opening pressure, so it lets air in as the run starts.',
       bigAir: 'Air valve J{id}: its air is larger than the volume of a section next to it from {t} s on; the model of air held at a point loses accuracy.',
+      airBelowVapour: 'Air valve J{id}: from {t} s its air is below the vapour pressure of the liquid. The calculation does not add the vapour to the air, so the pressures at that node are too low there; a larger inlet of air keeps them up.',
       infiniteCavity: 'The infinite pipe of junction J{id} goes below the vapour pressure at {t} s; its end does not cavitate.',
     },
     log: {

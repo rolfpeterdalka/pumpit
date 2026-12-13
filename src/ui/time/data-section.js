@@ -113,10 +113,27 @@
     const next = M.clone(d);
     fn(next, o);
     // (a field that goes, as the tables of the trip of a pump, leaves data of another kind: written whole)
-    if (Object.keys(d).some((f) => next[f] === undefined)) { app.setVal(key, path, next); return; }
-    const pairs = [];
-    for (const f of Object.keys(next)) if (!M.deepEqual(d[f], next[f])) pairs.push([path + '.' + f, next[f]]);
-    if (pairs.length) app.setVals(key, pairs);
+    const whole = Object.keys(d).some((f) => next[f] === undefined);
+    const pairs = whole ? [[path, next]] : [];
+    if (!whole) for (const f of Object.keys(next)) if (!M.deepEqual(d[f], next[f])) pairs.push([path + '.' + f, next[f]]);
+    if (!pairs.length) return;
+    // A scenario below with tables of its own keeps the quantity and the basis its numbers were typed in: the quantity
+    // or the basis changed above made its level of 1 m a surface pressure of 50 % (the flow reversed), and its 40 % of
+    // the steady opening an opening of 40 % (items 35 and 36 of the review of f1e1e59)
+    const m = app.model, sid = m.scenarios.current, fields = ['what', 'basis'].filter((x) => !M.deepEqual(d[x], next[x]));
+    const tablesKey = key + '|' + path + '.tables';
+    const ownTables = (id) => Object.keys((m.scenarios.list.find((x) => x.id === id) || {}).overrides || {}).some((k) => k === tablesKey || k.startsWith(tablesKey + '.'));
+    const desc = fields.length ? M.descendants(m, sid).filter(ownTables) : [];
+    const seen = (id) => { const lo = M.getObj(M.effective(m, id), key); return lo && lo[path] && typeof lo[path] === 'object' ? lo[path] : null; };
+    const before = desc.map(seen);
+    app.setVals(key, pairs);
+    let kept = false;
+    desc.forEach((id, n) => {
+      const was = before[n], now = seen(id);
+      if (!was || !now) return;
+      for (const x of fields) if (!M.deepEqual(was[x], now[x])) { M.setField(m, id, key, path + '.' + x, M.clone(was[x])); kept = true; }
+    });
+    if (kept) app.changed();
   }
   // whether the tables of data d still hold the steady value of their quantity qt (as new data start), so that another
   // quantity loses nothing the user typed; steady(j, qt, unit): the steady value in a unit
@@ -205,7 +222,11 @@
       n.when = n.when || [];
       while (n.when.length < E().EVENTS[v]) n.when.push(newCondition());
       while (n.tables.length < E().TABLES[v]) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
-      if (v !== 'time') for (const tb of n.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((x) => x - t0); }
+      // a table moved to start at zero after an event keeps where it started, and by the clock again it is back there
+      // (item 37 of the review of f1e1e59: a trial of an event moved a closure at 6 s to 1 s); an edit of the table
+      // drops it
+      if (v !== 'time') for (const tb of n.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((x) => x - t0); tb.origin = t0 + (tb.origin || 0); }
+      if (v === 'time') for (const tb of n.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((x) => x + t0); delete tb.origin; }
     })), { info: tx('startHint') }));
     // after an event, a table starts at its first point or where it takes the value in use (item 5 of D.10)
     if (d.start !== 'time') s.appendChild(field(tx('resume'), select('resume', PumpIt.time.inputs.RESUMES.map((x) => [x, tx('resumes.' + x)]), d.resume || 'start', (v) => write((n) => { n.resume = v; })), { info: tx('resumeHint') }));
@@ -220,8 +241,18 @@
       c.checked = second;
       c.addEventListener('change', () => write((n, lo) => {
         for (const tb of n.tables || []) {
-          if (c.checked) { const T0 = steady2In(lo, qt, n.basis); tb.v2 = tb.t.map(() => (Number.isFinite(T0) ? T0 : 0)); tb.v2Unit = n.basis === 'relative' ? '%' : tempUnit(); }
-          else { delete tb.v2; delete tb.v2Unit; }
+          // off, the temperatures are kept aside (the calculation reads none) and on again they come back while the
+          // times and the basis are those they were typed for (item 38 of the review of f1e1e59: they were all the
+          // steady temperature again, and the flow at the outlet more than doubled)
+          const back = Array.isArray(tb.v2Off) && tb.v2Off.length === tb.t.length && (tb.v2UnitOff === '%') === (n.basis === 'relative');
+          if (c.checked) {
+            if (back) { tb.v2 = tb.v2Off; tb.v2Unit = tb.v2UnitOff; }
+            else { const T0 = steady2In(lo, qt, n.basis); tb.v2 = tb.t.map(() => (Number.isFinite(T0) ? T0 : 0)); tb.v2Unit = n.basis === 'relative' ? '%' : tempUnit(); }
+            delete tb.v2Off; delete tb.v2UnitOff;
+          } else {
+            if (PumpIt.time.tables.hasSecond(tb)) { tb.v2Off = tb.v2; tb.v2UnitOff = tb.v2Unit; }
+            delete tb.v2; delete tb.v2Unit;
+          }
         }
       }));
       s.appendChild(UI.forms.wrap(key, 'time', tx('secondT'), c, { check: true, info: tx('secondTHint') }));
@@ -244,8 +275,11 @@
         y2: second ? { label: tx('whats.T'), cat: rel ? '%' : 'temperature', unit: tb.v2Unit } : undefined,
         xs: tb.t, ys: tb.v, ys2: second ? tb.v2 : undefined, steps: d.interp === 'step',
         onChange: (x) => write((n) => {
+          const was = n.tables[i];
           n.tables[i] = { t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit };
           if (second) Object.assign(n.tables[i], { v2: x.ys2, v2Unit: rel ? '%' : x.y2Unit });
+          // temperatures kept aside stay with the times they were typed for
+          if (!second && was && Array.isArray(was.v2Off) && M.deepEqual(was.t, x.xs) && was.tUnit === x.xUnit) Object.assign(n.tables[i], { v2Off: was.v2Off, v2UnitOff: was.v2UnitOff });
         }),
       }));
       s.appendChild(box);

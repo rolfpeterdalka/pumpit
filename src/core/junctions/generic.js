@@ -85,14 +85,16 @@
         const cx = net.cx;
         lk.curve = cv;
         // its flow is an unknown of its own, with the loss of the curve at the volume flow from the node the gas comes
-        // from as its row: na.P − nb.P = sign(ṁ)·ΔP(|ṁ|/ρ_up). The flow found from the drop jumped across a flat stretch
-        // of the curve (two points of the same loss), and a demand within it did not converge (review of b26d626, item 31)
+        // from as its row: P0a − P0b = sign(ṁ)·ΔP(|ṁ|/ρ_up). The flow found from the drop jumped across a flat stretch
+        // of the curve (two points of the same loss), and a demand within it did not converge (review of b26d626, item 31).
+        // The loss is one of stagnation pressure in both models: the static nodes of the isothermal one took it as the
+        // static drop, so a curve from 200 to 100 mm gained 75 Pa (item 14 of the review of f1e1e59; G-50)
         const Fw = PumpIt.gas.flow;
         lk.mode = 'fixedFlow'; lk.joins = true; lk.localVolume = true; lk.conScale = 'P';
         lk.value = cv.xmax * net.env.rhoN / 2; // a scale and a first value only
         lk.con = (m, na, nb) => {
           const up = m >= 0 ? na : nb, rho = Fw.rhoOf(cx, up.P, Fw.tempOf(cx, up));
-          return na.P - nb.P - (m >= 0 ? 1 : -1) * H.evalCurve(cv, Math.abs(m) / rho);
+          return net.P0a(na, m) - net.P0b(nb, m) - (m >= 0 ? 1 : -1) * H.evalCurve(cv, Math.abs(m) / rho);
         };
       },
       // an operating point beyond the last point of the curve, where the extrapolated loss falls: the flow found from the

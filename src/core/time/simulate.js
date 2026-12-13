@@ -542,7 +542,9 @@
       const t = tk + (Vth - st.V[i]) / Q;
       // at the step of the clock itself too: its tables then hold from it on (review of b26d626, item 19: the step there
       // was solved with the tables before, and a whole step of flow went in beyond the level)
-      if (t > tk && t <= tn + 1e-9 * (tn - tk)) found.push({ t: Math.min(t, tn), jt, e });
+      // (and at tk itself, a level that stands at the threshold of a strict comparison and moves through it: it was left
+      // to the next step of the clock, and a tank took 4 m³ beyond its level; item 25 of the review of f1e1e59)
+      if (t >= tk - 1e-9 * (tn - tk) && t <= tn + 1e-9 * (tn - tk)) found.push({ t: Math.min(Math.max(t, tk), tn), jt, e });
     }
     if (!found.length) return null;
     const t = Math.min(...found.map((x) => x.t)), tol = 1e-9 * (tn - tk);
@@ -648,6 +650,13 @@
         const Vn = P.tanks.map((T, i) => limit(T, st.V[i] + (tn - tk) * tanks[i].Qnet).V);
         cross = crossing(P, st, Vn, tk, tn, tanks);
         if (cross) tn = cross.t;
+        // the crossing at tk itself: its events fire there, and the step at tk is solved again with their tables before
+        // the interval (nothing of this step is recorded yet)
+        if (cross && tn <= tk) {
+          for (const x of cross.fired) fire(P, st, R, x.jt, x.e, tk);
+          sub = true; tSub = tk;
+          return;
+        }
       }
       // the interval this step stands for: [t_k, t_k+1] with the forward method, [t_k−1, t_k] with the central and the
       // implicit ones (whose first step stands for no interval)

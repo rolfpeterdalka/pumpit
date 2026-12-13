@@ -85,13 +85,15 @@
       else { lk.controlMode = 'dP'; lk.value = si(j.setDP, 'dp'); }
       lk.phi = lk.phiOpen;
       lk.Ain = net.Pin.A * net.Pin.N;
+      // the laminar correction of its K at the flow m, the factor K_effective/K (1 without one)
+      if (net.kTerm && net.rho > 0) lk.lamAt = (m) => { const V = m / (net.rho * lk.Ain), base = net.rho * V * Math.abs(V) / 2; return base ? net.kTerm(1, Pin, V) / base : 1; };
       lk.device = device;
     },
 
     elementResults(j, jr, rc) {
       const vr = JS.inlineValveResult(j, jr, rc);
       // the loss of the fully open valve at the flow, against the drop it holds
-      stateAndWarnings(j, vr, rc, () => [rc.el.phiOpen(rc.m), rc.dP]);
+      stateAndWarnings(j, vr, rc, () => [rc.el.phiOpen(rc.m), rc.dP], vr.Cv * Math.sqrt(rc.el.lamAt ? rc.el.lamAt(rc.m) : 1));
       rc.valves[j.id] = vr;
     },
 
@@ -163,8 +165,11 @@
           }
           lk.value = lk.ctrl.value;
         } else {
+          // the drop of stagnation pressure in both models, as the results give it: the static nodes of the isothermal
+          // one held the static drop, 8.3 Pa of loss for a setting of 50 Pa from 200 to 100 mm (item 18 of the review of
+          // f1e1e59; G-50)
           const v = si(j.setDP, 'dp');
-          lk.ctrl = { mode: 'dP', conScale: 'P', con: (m, na, nb) => na.P - nb.P - v };
+          lk.ctrl = { mode: 'dP', conScale: 'P', con: (m, na, nb) => net.P0a(na, m) - net.P0b(nb, m) - v };
         }
         lk.controlMode = lk.ctrl.mode;
         lk.device = gasDevice;
@@ -174,10 +179,15 @@
         // the K and the area of the pipe the flow comes from (the outlet one in reverse flow, as the K is referred)
         vr.Cv = JS.gasEquivalentCv(jr.K, rc.el.d ? rc.el.d.A[rc.m < 0 ? 1 : 0] : NaN);
         // the drop the fully open valve needs for the flow, against the drop it holds (between its nodes, as its row)
+        // the Cv of its characteristic: the K found takes the laminar correction, which a valve applies to the K of its Cv
+        const el = rc.el, iu = rc.m < 0 ? 1 : 0, Fw = PumpIt.gas.flow;
+        const Re = el.d ? Math.abs(rc.m) / (el.d.A[iu] * el.d.N) * el.d.D[iu] / rc.cx.mu : NaN;
+        const fac = el.d && Number.isFinite(Re) ? Fw.kFactor(el.d.lam[iu], Re) : 1;
         stateAndWarnings(j, vr, rc, () => {
           const na = gnode(rc.el, rc.res, rc.el.a), nb = gnode(rc.el, rc.res, rc.el.b);
-          return [openDrop(rc.cx, rc.el, na, nb, rc.m), na.P - nb.P];
-        });
+          // (a PDCV holds a drop of stagnation pressure, G-50: both drops on that basis)
+          return [openDrop(rc.cx, rc.el, na, nb, rc.m, true), rc.dP];
+        }, vr.Cv * Math.sqrt(fac));
         rc.valves[j.id] = vr;
       },
     },
@@ -185,12 +195,15 @@
 
   // state shown for the valve and the warnings of a valve that adds pressure or does not control. openLoss() gives the
   // drop the fully open valve needs for the flow and the drop the valve holds
-  function stateAndWarnings(j, vr, rc, openLoss) {
+  // cvNom: the Cv of its characteristic at the flow, the Cv found without the laminar correction of the K values (the
+  // opening of the Cv found, with the correction in it, was 21.9 % where the valve needs 53 %, and an event on the opening
+  // cut the flow; item 12 of the review of f1e1e59)
+  function stateAndWarnings(j, vr, rc, openLoss, cvNom = vr.Cv) {
     const s = rc.st[j.id];
     vr.state = t('junctions.states.' + (s === 'control' ? 'controlling' : s === 'open' ? 'fullyOpen' : 'closed'));
     vr.ctype = j.ctype;
     // the opening, from the characteristic: closed 0 %, fully open 100 %, controlling the inverse of its Cv
-    if (j.char && j.char !== 'none' && j.CvMax > 0) vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : 100 * JS.openingOfCv(j.char, j.CvMax, j.R, vr.Cv);
+    if (j.char && j.char !== 'none' && j.CvMax > 0) vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : 100 * JS.openingOfCv(j.char, j.CvMax, j.R, Number.isFinite(cvNom) ? cvNom : vr.Cv);
     // it gives the liquid energy when the drop along the flow is negative, Q·ΔP < 0; without flow it gives none (review
     // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps)
     if (s === 'control' && rc.m * rc.dP < 0) {
@@ -214,11 +227,17 @@
   const gnode = (lk, sol, ix) => JS.gasNode(lk.pk, sol, ix);
   const machAt = JS.gasMachAt, basisP = JS.gasBasisP;
   // pressure drop the fully open valve needs for the mass flow m (Infinity when it cannot pass it)
-  function openDrop(cx, lk, na, nb, m) {
-    if (!(m > 0) || lk.open.mode !== 'loss') return 0;
+  // (stag: the drop of stagnation pressure, from the inlet node at the Mach number of the flow in its pipe)
+  function openDrop(cx, lk, na, nb, m, stag = false) {
+    // (any mode of the open valve: a K of 0 or below 1 between two sections has its flow as an unknown, and gave no drop,
+    // so an FCV whose open valve gives back pressure failed; item 13 of the review of f1e1e59)
+    if (!(m > 0) || !lk.d) return 0;
     const Fw = PumpIt.gas.flow;
-    const s = Fw.ductOut(cx, lk.d, 1, na, m / (lk.d.A[0] * lk.d.N));
-    return s.ok ? na.P - Fw.outEq(cx, s, nb.pk) : Infinity;
+    const G = m / (lk.d.A[0] * lk.d.N), s = Fw.ductOut(cx, lk.d, 1, na, G);
+    if (!s.ok) return Infinity;
+    if (!stag) return na.P - Fw.outEq(cx, s, nb.pk);
+    const P0a = na.pk === 'stagnation' ? na.P : Fw.p0Of(cx, na.P, Fw.machOf(cx, G, na.P, Fw.tempOf(cx, na)));
+    return P0a - Fw.outEq(cx, s, 'stagnation');
   }
   const gasDevice = {
     initial: device.initial,

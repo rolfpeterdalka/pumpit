@@ -167,6 +167,7 @@ PumpIt.i18n.add('es', {
         setQ: 'Caudal de control',
         setP: 'Presión estática de control',
         nPumps: 'Bombas iguales en paralelo',
+        nPumpsGas: 'La curva de eficiencia se lee con el caudal de succión de una máquina: el caudal del nodo dividido por este número.',
         noReverse: 'Retención (sin flujo inverso)',
         noReverseHint: 'La bomba se cierra cuando el caudal volvería, y se abre de nuevo cuando su altura sin caudal vence la presión en su contra. Solo en su curva.',
         affinityHint: 'La velocidad necesaria se calcula con las leyes de afinidad, H(Q; s) = s²·H(Q/s).',

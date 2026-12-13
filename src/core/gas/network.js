@@ -80,8 +80,28 @@
         L: 0, N: 1, A: [Pin.A * Pin.N, Pout.A * Pout.N], D: [Pin.Dh, Pout.Dh], K: [Kf, Kr],
         lam: [lamOf(Pin), lamOf(Pout)], fm: 'none', eD: 0, fx: 0, dz: 0, reLam: env.reLam, reTurb: env.reTurb,
       };
-      if (!(Kf > 0) && !(Kr > 0) && nodes[lk.a].pk === nodes[lk.b].pk) tie(lk); // no loss at all: one pressure
+      const A0 = lk.d.A[0], A1 = lk.d.A[1], change = Math.abs(A1 - A0) > 1e-12 * A0;
+      if (!change) { if (!(Kf > 0) && !(Kr > 0) && nodes[lk.a].pk === nodes[lk.b].pk) tie(lk); return; } // no loss at all: one pressure
+      // between two sections and two nodes of static pressure, with a K below 1 the way the section grows: the static
+      // pressure may rise along the flow (the area gives back more than the K loses below 1 − (A small/A large)²), so the
+      // drop between the nodes does not give the direction of the flow, which is an unknown of its own; the static state
+      // the element gives at the node the flow leaves by is its row. Its flow followed the static drop, so a valve of K
+      // 0.9 from 100 to 200 mm had no solution, and a K of 0 tied the static pressures (items 13 and 15 of the review of
+      // f1e1e59; G-50)
+      const Kgrow = A1 > A0 ? Kf : Kr;
+      if (nodes[lk.a].pk === 'static' && nodes[lk.b].pk === 'static' && !(Kgrow >= 1)) elementCon(lk);
     }
+    function elementCon(lk) {
+      const d = lk.d, Fw = PumpIt.gas.flow;
+      lk.mode = 'dP'; lk.value = 0; lk.conScale = 'P';
+      lk.con = (m, na, nb) => {
+        if (m >= 0) { const s = Fw.ductOut(cx, d, 1, na, m / (d.A[0] * d.N)); return s.ok ? Fw.outEq(cx, s, nb.pk) - nb.P : NaN; }
+        const s = Fw.ductOut(cx, d, -1, nb, -m / (d.A[1] * d.N));
+        return s.ok ? na.P - Fw.outEq(cx, s, na.pk) : NaN;
+      };
+    }
+    // the stagnation pressure of a node for the flow m through the area A (a node of static pressure, isothermal model)
+    const stagOf = (nd, m, A) => (nd.pk === 'stagnation' || !(A > 0) ? nd.P : PumpIt.gas.flow.p0Of(cx, nd.P, PumpIt.gas.flow.machOf(cx, Math.abs(m) / A, nd.P, PumpIt.gas.flow.tempOf(cx, nd))));
     // a link without any loss between two nodes of one kind of pressure: the pressures are equal, the flow an unknown
     function tie(lk) {
       lk.mode = 'dP'; lk.value = 0;
@@ -135,7 +155,11 @@
       // choke (review of a952425)
       if (!P.closed && !(P.L > 0)) { if (d.fm === 'none' && !(d.K[0] > 0) && !(d.K[1] > 0) && na.pk === nb.pk) tie(lk); }
       else if (!P.closed) {
-        const Fmin = (fr.fm === 'none' ? 0 : fr.fm === 'explicit' ? fr.fx * P.L / P.Dh : Infinity) + Math.min(d.K[0], d.K[1]);
+        // the least friction of a roughness: that of its fully rough flow (Colebrook falls towards it with the Reynolds
+        // number), none when smooth. It was taken as infinite, so 1 m of 100 mm took its flow from the drop between a
+        // static node and a stagnation one, 0.13 kg/s at rest for 0.15 (item 20 of the review of f1e1e59)
+        const fRough = fr.eD > 0 ? 1 / (-2 * Math.log10(fr.eD / 3.7)) ** 2 : 0;
+        const Fmin = (fr.fm === 'none' ? 0 : fr.fm === 'explicit' ? fr.fx * P.L / P.Dh : fRough * P.L / P.Dh) + Math.min(d.K[0], d.K[1]);
         const crit = 4 * g * Math.abs(d.dz) / (cx.ZR * cx.T) + (na.pk !== nb.pk && (na.kind === 'free' || nb.kind === 'free') ? 1 : 0);
         if (Fmin <= crit) {
           lk.mode = 'dP'; lk.value = 0; lk.conScale = 'P'; lk.marched = true;
@@ -161,8 +185,11 @@
       if (k.leftOut) warnings.push({ level: 'caution', text: t('core.solver.endKLeftOut', { id: j.id, pipe: pid }), obj: 'j:' + j.id });
       return k;
     }
-    // reservoir: a pipe that connects above the reference level keeps its own elevation (as in the incompressible mode)
-    function effZ(nd, zEnd) { return nd.isRes && zEnd > nd.z ? zEnd : nd.z; }
+    // a vessel of gas holds its pressure at its reference, whatever the elevation of its connection: the column of gas
+    // between them, above or below, is part of the rise of the pipe. A connection above the reference took its own
+    // elevation, the rule of a liquid that falls from a pipe above its surface, so 10 m up drew 0.14 kg/s from a vessel at
+    // the pressure of the other end (item 30 of the review of f1e1e59)
+    function effZ(nd) { return nd.z; }
 
     // ---- elements of two-port junctions
     for (const j of eff.junctions) {
@@ -174,6 +201,8 @@
       const net = Object.assign(Object.create(builder), {
         Pin, Pout, Ain: Pin.A * Pin.N, Aout: Pout.A * Pout.N,
         kElement: (Kf, Kr) => kElement(lk, Kf, Kr, Pin, Pout),
+        // the stagnation pressures of its inlet and outlet nodes for the flow m (G-50)
+        P0a: (na, m) => stagOf(na, m, Pin.A * Pin.N), P0b: (nb, m) => stagOf(nb, m, Pout.A * Pout.N),
       });
       types.get(j.type).gas.element(j, lk, net);
       links.push(lk);
