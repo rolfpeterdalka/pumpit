@@ -73,7 +73,10 @@
     const conv = (x, vUnit) => {
       const y = v === 'relative' ? (U.toSI(x, vUnit, cat, ctx) / steady) * 100 : U.fromSI((x / 100) * steady, unit, cat, ctx);
       if (!Number.isFinite(y)) throw new Error('not finite');
-      return +y.toPrecision(12);
+      // 15 digits: the binary noise goes (150 %, not 150.00000000000003), the number stays the one typed (12 digits made
+      // 300 kPa(a) 299 999.9999996 Pa after a trip to relative and back, short of a limit of 300 kPa(a); item 70 of the
+      // review of ba4ac5e). The cells show fewer
+      return +y.toPrecision(15);
     };
     // The temperature of a second column: % of the absolute steady temperature, or a temperature. A column the panel
     // does not show follows too, hidden in the isothermal mode or switched off (item 71 of the review of ba4ac5e: 300 °C
@@ -86,7 +89,7 @@
       const xs = tb[col];
       if (!Array.isArray(xs) || xs.length !== tb.t.length || (tb[uKey] === '%') === (v === 'relative')) return;
       if (!(T0K > 0)) throw new Error('no steady temperature');
-      tb[col] = v === 'relative' ? xs.map((x) => +((K(x, tb[uKey]) / T0K) * 100).toPrecision(12)) : xs.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(12));
+      tb[col] = v === 'relative' ? xs.map((x) => +((K(x, tb[uKey]) / T0K) * 100).toPrecision(15)) : xs.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(15));
       tb[uKey] = v === 'relative' ? '%' : Tu;
     };
     try {
@@ -317,10 +320,21 @@
           if (!second && was) {
             let tOld = was.t || [];
             try { if (was.tUnit !== x.xUnit) tOld = tOld.map((tt) => U.fromSI(U.toSI(tt, was.tUnit, 'time'), x.xUnit, 'time')); } catch (e) { tOld = []; }
+            // A row added or removed: each row keeps its own value by its time and, among the rows of one time (a jump),
+            // by its order there; a new time takes the value of the row before it. (By the time alone both rows of a
+            // jump at 2 s took the value after it, and the heating came a second early; item 75 of the review of
+            // ba4ac5e.)
+            const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
             const rowsOf = (col) => {
               if (!Array.isArray(col) || col.length !== tOld.length) return null;
               if (x.xs.length === col.length) return col.slice();
-              return x.xs.map((tt) => { let k = 0; for (let r = 0; r < tOld.length; r++) if (tOld[r] <= tt + 1e-9 * Math.max(1, Math.abs(tt))) k = r; return col[k]; });
+              const taken = tOld.map(() => false);
+              return x.xs.map((tt) => {
+                for (let r = 0; r < tOld.length; r++) if (!taken[r] && near(tOld[r], tt)) { taken[r] = true; return col[r]; }
+                let k = 0;
+                for (let r = 0; r < tOld.length; r++) if (tOld[r] <= tt + 1e-9 * Math.max(1, Math.abs(tt))) k = r;
+                return col[k];
+              });
             };
             const v2 = rowsOf(was.v2), off = rowsOf(was.v2Off);
             if (v2) Object.assign(n.tables[i], { v2, v2Unit: was.v2Unit });

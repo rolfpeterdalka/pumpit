@@ -209,9 +209,16 @@
     }
     // a value equal to that of the condition but for the rounding of a conversion of units is that value: 2.18 bar(a)
     // is 218000.00000000003 Pa, and a pressure of 218 kPa(a) did not reach it (item 9 of the review of ba4ac5e)
-    const a = read(pc.q, pc, S), x = pc.second ? a - read(pc.q, pc.second, S) : a;
-    return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= 1e-12 * Math.max(Math.abs(x), Math.abs(pc.v)) ? pc.v : x;
+    // A difference carries the rounding of both readings: 2.18 bar(a) less 218 kPa(a) is 2.9·10⁻¹¹ Pa, not zero, and a
+    // difference > 0 cut a flow between two equal reservoirs (item 36 of the review of ba4ac5e); its scale is that of
+    // the readings
+    const a = read(pc.q, pc, S), b = pc.second ? read(pc.q, pc.second, S) : 0, x = pc.second ? a - b : a;
+    const scale = Math.max(Math.abs(x), Math.abs(pc.v), pc.second ? Math.max(Math.abs(a), Math.abs(b)) : 0);
+    return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= 1e-12 * scale ? pc.v : x;
   }
+  // a number of a condition equal to its value but for the rounding is that value (valueOf, and the crossings of a level
+  // between two steps: src/core/time/simulate.js)
+  const snap = (x, v) => (Number.isFinite(x) && Number.isFinite(v) && Math.abs(x - v) <= 1e-12 * Math.max(Math.abs(x), Math.abs(v)) ? v : x);
 
   // the truth of a condition in the step: true, false, or null when its quantity has no value (an isolated pipe). A
   // combined event follows its operator in three values: and is false when one of its events is, true when all are;
@@ -320,7 +327,7 @@
   PumpIt.time = Object.assign(PumpIt.time || {}, {
     events: {
       QUANTITIES, OPS, NUMERIC_OPS, STATE_OPS, STARTS, EVENTS, TABLES, JOINS, canDiffer, hasSecond, inRegime, valueCat, needsEnd, fits, objectOf, check,
-      prepare, valueOf, truth, holds, compare, checkNamed, namedOk, prepareNamed, initial, armed, after,
+      prepare, valueOf, snap, truth, holds, compare, checkNamed, namedOk, prepareNamed, initial, armed, after,
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

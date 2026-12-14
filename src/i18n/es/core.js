@@ -267,6 +267,7 @@ PumpIt.i18n.add('es', {
       vesselLow: 'El recipiente de gas J{id} había bajado a {p} kPa(a), {pct} % de su presión al inicio: puede que ya no alcance para lo que la red toma de él.',
       vesselNoVolume: 'En {t}, la tabla de calor y volumen del recipiente de gas J{id} lleva su volumen a cero: el gas no cabe en ningún volumen, y la simulación se detiene allí.',
       notConverged: 'El estado estacionario en {t} no convergió en {n} iteraciones, así que la simulación se detiene allí. Aumente el máximo de iteraciones en la configuración de la solución o revise el modelo.',
+      eventLoop: 'En {t} los eventos de {ids} encienden y apagan sus tablas sin que el tiempo avance: cada tabla hace verdadera de inmediato la condición de la otra (por ejemplo, niveles de encendido y apagado iguales). Deje una banda entre los límites de sus condiciones.',
       reliefBelowInlet: 'En {t} la presión de alivio del tanque cerrado J{id} según su tabla, {pMax}, no es mayor que la presión de admisión ({pMin}), así que la simulación se detiene allí. Revise la tabla (su extrapolación) o la presión de admisión.',
       pressureNotPositive: 'En {t} la presión de J{id} según su tabla, {P}, no es mayor que el cero absoluto, así que la simulación se detiene allí. Revise la tabla (su extrapolación).',
       vesselStart: 'J{id}: el primer paso no da presión ni temperatura en el recipiente, así que su estado al inicio no se conoce.',

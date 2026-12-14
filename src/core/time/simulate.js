@@ -523,6 +523,10 @@
   function fireEvents(P, st, R, out, tk, tanks) {
     const byTank = new Map(tanks.map((x) => [x.jid, x]));
     for (const jt of P.jts) {
+      // a junction whose event of this step of the clock waits for the next one (st.held): its next condition is not
+      // watched before its table is in force (the second condition of a sequence read the flow before the first table,
+      // and its table took the place of the first one; item 38 of the review of ba4ac5e)
+      if (st.held && st.held.has(jt.jid)) continue;
       const s = st.trig.get(jt.jid);
       const e = TM.events.armed(jt, s);
       if (e < 0) continue;
@@ -578,18 +582,27 @@
     for (const [id, x] of st.held) m.set(id, x);
     return m;
   }
+  // a named event of a single comparison, under any number of negations, as that comparison (a negated one with the
+  // opposite operator; review of b26d626, item 18, and item 64 of the review of ba4ac5e: "not below 0.32 m" was seen at
+  // the next step of the clock only, and 80 L went in beyond the level), or null
+  const NOT_OP = { '<': '>=', '<=': '>', '>': '<=', '>=': '<' };
+  function single(n, neg = false) {
+    if (n.cond) return !neg ? n.cond : NOT_OP[n.cond.op] ? Object.assign({}, n.cond, { op: NOT_OP[n.cond.op] }) : null;
+    return n.op === 'not' && Array.isArray(n.of) && n.of.length === 1 ? single(n.of[0], !neg) : null;
+  }
   function crossing(P, st, Vn, tk, tn, tanks) {
     const found = [];
     for (const jt of P.jts) {
+      if (st.held && st.held.has(jt.jid)) continue; // (its table waits for the next step of the clock: fireEvents)
       const e = TM.events.armed(jt, st.trig.get(jt.jid));
-      // a named event of a single comparison is that comparison (review of b26d626, item 18: a named level condition
-      // fired at the next step of the clock, and the tank took 9 m³ beyond it)
       const c0 = e < 0 ? null : jt.conds[e];
-      const pc = c0 && c0.node ? (c0.node.cond && !c0.node.op ? c0.node.cond : null) : c0;
+      const pc = c0 && c0.node ? single(c0.node) : c0;
       if (!pc || pc.node || pc.second || !LEVELS.includes(pc.q) || !P.tankIndex.has(pc.id)) continue;
       const i = P.tankIndex.get(pc.id), T = P.tanks[i];
       const val = (V) => (pc.q === 'tankVolume' ? V : (pc.q === 'surfaceElev' ? T.zb : 0) + TM.tanks.levelOf(T, V));
-      const a = val(st.V[i]), b = val(Vn[i]);
+      // the two ends compared as the events compare (valueOf): a level of 0.30000000000000004 m is not above 0.30 m, and
+      // 0.7999999999999999 m reaches 0.8 m (items 41 and 63 of the review of ba4ac5e)
+      const a = TM.events.snap(val(st.V[i]), pc.v), b = TM.events.snap(val(Vn[i]), pc.v);
       if (a === b || TM.events.compare(pc.op, a, pc.v) || !TM.events.compare(pc.op, b, pc.v)) continue;
       // the volume of the threshold (a level within the tank, since the condition holds at Vn and not at V_k)
       const Vth = pc.q === 'tankVolume' ? pc.v : TM.tanks.volumeOf(T, Math.min(T.H, Math.max(0, pc.v - (pc.q === 'surfaceElev' ? T.zb : 0))));
@@ -653,6 +666,10 @@
 
     // the step solved now: k of the clock, or the exact time of an event between k and k + 1 (sub, at tSub)
     let sub = false, tSub = NaN;
+    // the phases seen at the crossings solved again at one time: a phase seen twice there is a cycle that never moves the
+    // time on (two levels of on and off equal: each table makes the other condition true at once, and the run turned
+    // forever at 2 s; item 32 of the review of ba4ac5e)
+    let loopT = NaN, loopSeen = null;
     function advance() {
       if (!sub) st.held = null;
       const tk = sub ? tSub : P.timeOf(k);
@@ -723,6 +740,13 @@
           st.trig = new Map(raw.map(([id, x]) => [id, Object.assign({}, x)]));
           R.events.length = logN;
           for (const x of cross.fired) fire(P, st, R, x.jt, x.e, tk);
+          if (loopT !== tk) { loopT = tk; loopSeen = new Set(); }
+          const seen = JSON.stringify([...st.trig].map(([id, x]) => [id, x.phase]));
+          if (loopSeen.has(seen)) {
+            const ids = [...new Set(cross.fired.map((x) => x.jt.jid))].map((id) => 'J' + id).join(', ');
+            return finish({ k, t: tk, reason: 'error', errors: [tr('core.time.eventLoop', { ids, t: fmtT(tk) })] });
+          }
+          loopSeen.add(seen);
           // (the step of the clock stays one: solved again as itself, its sample not an exact one; the first step only
           // as a step between, which is never the first one)
           if (!sub && k === 0) { sub = true; tSub = tk; }

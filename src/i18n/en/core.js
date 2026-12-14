@@ -269,6 +269,7 @@ PumpIt.i18n.add('en', {
       vesselLow: 'The gas vessel J{id} had fallen to {p} kPa(a), {pct} % of its pressure at the start: it may no longer supply what the network draws from it.',
       vesselNoVolume: 'At {t} the table of heat and volume of the gas vessel J{id} takes its volume to zero: its gas cannot be held in no volume, and the simulation stops there.',
       notConverged: 'The steady state at {t} did not converge in {n} iterations, so the run stops there. Raise the maximum number of iterations in the solution settings, or review the model.',
+      eventLoop: 'At {t} the events of {ids} turn their tables on and off without the time moving on: each table makes the condition of the other true at once (two levels of on and off equal, for one). Leave a band between the thresholds of their conditions.',
       reliefBelowInlet: 'At {t} the relief pressure of the closed tank J{id} from its table, {pMax}, is not above its inlet pressure ({pMin}), so the run stops there. Review the table (its extrapolation) or the inlet pressure.',
       pressureNotPositive: 'At {t} the pressure of J{id} from its table, {P}, is not above absolute zero, so the run stops there. Review the table (its extrapolation).',
       vesselStart: 'J{id}: the first step gives no pressure or temperature at the vessel, so its state at the start is not known.',

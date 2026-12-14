@@ -2350,5 +2350,125 @@ const valve50 = (open = 50) => ({ type: 'valve', lossModel: 'opening', CvMax: 10
     started(r, 2).length === 1 && started(ri, 2).length === 0 && J.P0out[0] === 100e3 && Math.abs((J.P0in[0] - J.P0out[0]) / 1e3 - 195.432) < 1e-3 && Math.abs(at(r, 'pipes', 1, 'Q', 1) * 1e3 - 10.146163) < 1e-6,
     `${J.P0in[0]} ${J.P0out[0]} ${JSON.stringify(X)}`);
 }
+
+console.log('\nReview of ba4ac5e (continuation), block B: events and tables');
+{
+  const lev = (op, v, id = 1) => ({ q: 'tankLevel', obj: 'j:' + id, op, value: q(v, 'm') });
+  const zeroQ = (unit = 'L/s', tf = 10) => table([0, tf], [0, 0], 's', unit);
+  // item 32: on below 1 m and off above it, with and without a band between them
+  const onOff = (hi) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1.002, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 2, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(2, 'L/s'), dir: 'out',
+      time: timeData('Q', 'dualCyclic', [lev('<', 1), lev('>', hi)], [zeroQ(), table([0, 10], [2, 2], 's', 'L/s')], { interp: 'step' }) });
+    junction(m, 'flow', 3, { elevation: q(0, 'm'), Q: q(1, 'L/s'), dir: 'in' });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 3, 1, 10, 0.1, 0.02);
+    control(m, 10, 2, 's', { method: 'forward', exactEvents: true });
+    const job = TM.start(M.effective(m, 'base'));
+    let n = 0;
+    while (!job.done && n++ < 100) job.step(0);
+    return { done: job.done, n, r: job.result() };
+  };
+  const band = onOff(1.001), none = onOff(1);
+  check('ba4ac5e-32 equal levels of on and off stop at 2 s naming J2, the run with a band ends at 10 s',
+    band.done && !band.r.stopped && none.done && none.n < 100 && none.r.stopped && none.r.stopped.t === 2 && /J2/.test(none.r.stopped.errors.join()) && /At 2(\.0+)? s/.test(none.r.stopped.errors.join()),
+    `${band.n} ${none.n} ${none.r && none.r.stopped && none.r.stopped.errors.join()}`);
+
+  // item 33: a level that crosses its limit at the start itself; another network's table by the clock still starts at
+  // step 1
+  const startCut = (lim) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 2, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(2, 'L/s'), dir: 'out', time: timeData('Q', 'single', [lev('<', lim)], [zeroQ()], { interp: 'step' }) });
+    junction(m, 'flow', 3, { elevation: q(0, 'm'), Q: q(1, 'L/s'), dir: 'in' });
+    junction(m, 'pressure', 4, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    junction(m, 'flow', 5, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir: 'out', time: timeData('Q', 'time', [], [zeroQ()], { interp: 'step' }) });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 3, 1, 10, 0.1, 0.02); pipe(m, 3, 4, 5, 10, 0.1, 0.02);
+    control(m, 10, 2, 's', { method: 'forward', exactEvents: true });
+    return simulate(m);
+  };
+  const c998 = startCut(0.998), c1 = startCut(1);
+  const p3 = (r) => [at(r, 'pipes', 3, 'm', 0), at(r, 'pipes', 3, 'm', 2)].map((x) => +x.toFixed(6)).join();
+  check('ba4ac5e-33 a crossing at the start leaves the first sample of another network (10 kg/s, then 0 at 2 s, 20 L)',
+    p3(c998) === '10,0' && p3(c1) === '10,0' && Math.abs(c1.totals.flows[5].V - 0.02) < 1e-9 && Math.abs(c998.totals.flows[5].V - 0.02) < 1e-9 && at(c1, 'pipes', 1, 'm', 0) === 0,
+    `${p3(c998)} ${p3(c1)} ${c1.totals.flows[5].V} ${at(c1, 'pipes', 1, 'm', 0)}`);
+
+  // item 36: two reservoirs at 218 kPa(a), one given as 2.18 bar(a): their difference is no difference
+  const pair = (P1, P3, op) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: P1 });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out',
+      time: timeData('Q', 'single', [{ q: 'surfP', obj: 'j:1', obj2: 'j:3', op, value: q(0, 'kPa') }], [table([0, 4], [0, 0], 's', 'L/s')], { interp: 'step' }) });
+    junction(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: P3 });
+    junction(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 3, 4, 10, 0.1, 0.02);
+    control(m, 4, 1, 's', { method: 'forward' });
+    return simulate(m).totals.flows[2].V * 1000;
+  };
+  const bar = q(2.18, 'bar(a)'), kPa = q(218, 'kPa(a)');
+  const vs36 = [pair(bar, kPa, '>'), pair(kPa, bar, '>'), pair(bar, kPa, '<'), pair(kPa, bar, '<'), pair(q(218001, 'Pa(a)'), bar, '>')].map((x) => +x.toFixed(6));
+  check('ba4ac5e-36 a difference of 2.18 bar(a) and 218 kPa(a) is none, in both orders and with > and < (20 L); 1 Pa more fires (5 L)', vs36.join() === '20,20,20,20,5', vs36.join());
+
+  // item 38: a sequence of a clock event and a flow event on another network than the tank of a level cut
+  const sequence = (lim, op2) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(9, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(1, 'm³/s'), dir: 'out', time: timeData('Q', 'single', [lev('<=', lim)], [zeroQ('m³/s')], { interp: 'step' }) });
+    junction(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    junction(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(0.1, 'm³/s'), dir: 'out', time: timeData('Q', 'dualSequential',
+      [{ q: 'time', op: '>=', value: q(2, 's') }, { q: 'flowVol', obj: 'p:2', op: op2, value: q(0.05, 'm³/s') }],
+      [zeroQ('m³/s'), table([0, 10], [0.2, 0.2], 's', 'm³/s')], { interp: 'step' }) });
+    pipe(m, 1, 1, 2, 10, 1, 0.02); pipe(m, 2, 3, 4, 10, 1, 0.02);
+    control(m, 10, 2, 's', { method: 'forward', exactEvents: true });
+    const r = simulate(m);
+    return { V: +r.totals.flows[4].V.toFixed(9), n: started(r, 4).length };
+  };
+  const s38 = [5, 5.5, 6, 6.5, 7].map((l) => sequence(l, '>')), p38 = [5, 6, 7].map((l) => sequence(l, '<'));
+  check('ba4ac5e-38 the second event of a sequence waits for the table of the first: one start and 0.4 m³ whatever the level cut of the other network; 1.2 m³ when it holds',
+    s38.every((x) => x.V === 0.4 && x.n === 1) && p38.every((x) => x.V === 1.2 && x.n === 2), JSON.stringify(s38) + ' ' + JSON.stringify(p38));
+
+  // items 41 and 63: the crossing of a level compares as the events do
+  const fill = (step, op, lim, v0 = 0.7) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(v0, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir: 'in', time: timeData('Q', 'single', [lev(op, lim)], [zeroQ('L/s', 10)], { interp: 'step' }) });
+    pipe(m, 1, 2, 1, 10, 0.1, 0.02);
+    control(m, 30, step, 's', { method: 'forward', exactEvents: true });
+    const r = simulate(m);
+    return { lvl: +(r.totals.tanks[1].Vf).toFixed(9), at10: at(r, 'pipes', 1, 'm', 10), n: started(r, 2).length };
+  };
+  const f41 = [1, 2, 5, 10].map((s) => fill(s, '>=', 0.8));
+  check('ba4ac5e-41 a level reaching 0.80 m at a step of the clock cuts there: 0.80 m³ and no flow at 10 s with steps of 1, 2, 5 and 10 s',
+    f41.every((x) => x.lvl === 0.8 && x.at10 === 0 && x.n === 1), JSON.stringify(f41));
+  const strict = (exact, injectTo) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0.1, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 1, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(20, 'L/s'), dir: 'in', time: timeData('Q', 'time', [], [table([0, injectTo, 30], [20, 0, 0], 's', 'L/s')], { interp: 'step' }) });
+    junction(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    junction(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir: 'out', time: timeData('Q', 'single', [lev('>', 0.3)], [zeroQ('L/s', 30)], { interp: 'step' }) });
+    pipe(m, 1, 2, 1, 10, 0.1, 0.02); pipe(m, 2, 3, 4, 10, 0.1, 0.02);
+    control(m, 30, 10, 's', { method: 'forward', exactEvents: exact });
+    return +(simulate(m).totals.flows[4].V * 1000).toFixed(6);
+  };
+  const v63 = [strict(false, 10), strict(true, 10), strict(true, 20)];
+  check('ba4ac5e-63 a level that reaches 0.30 m without passing it does not fire "> 0.30 m": 300 L with and without exact events; passing it at 10 s fires there (100 L)',
+    v63.join() === '300,300,100', v63.join());
+
+  // item 64: "not below 0.32 m" fires at the crossing as "at least 0.32 m" does, filling and emptying
+  const named = (ev, fillIt) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(fillIt ? 0.25 : 0.4, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 1, 1) });
+    junction(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir: fillIt ? 'in' : 'out', time: timeData('Q', 'combined', [], [zeroQ('L/s', 30)], { interp: 'step', combined: ev }) });
+    pipe(m, 1, 2, 1, 10, 0.1, 0.02);
+    m.events = fillIt
+      ? [{ name: 'Low', cond: lev('<', 0.32) }, { name: 'Stop', op: 'not', of: ['Low'] }, { name: 'High', cond: lev('>=', 0.32) }]
+      : [{ name: 'Low', cond: lev('>', 0.33) }, { name: 'Stop', op: 'not', of: ['Low'] }, { name: 'High', cond: lev('<=', 0.33) }];
+    control(m, 30, 5, 's', { method: 'forward', exactEvents: true });
+    const r = simulate(m), ev2 = started(r, 2);
+    return `${ev2.length}@${ev2.map((e) => +e.t.toFixed(9)).join()}:${+(r.totals.tanks[1].Vf).toFixed(9)}`;
+  };
+  const n64 = [named('High', true), named('Stop', true), named('High', false), named('Stop', false)];
+  check('ba4ac5e-64 a negated level condition fires at its crossing (7 s, 0.32 m and 0.33 m), as the complementary one does', n64.join(' ') === '1@7:0.32 1@7:0.32 1@7:0.33 1@7:0.33', n64.join(' '));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

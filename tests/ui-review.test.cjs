@@ -3362,5 +3362,83 @@ console.log('\nReview of ba4ac5e: a scenario keeps what is its own');
       fr.eps.value === 0.8 && own81 === '' && typed === 0.01, `${JSON.stringify(fr)} [${own81}] ${typed}`);
   }
 }
+
+// Review of ba4ac5e (continuation), block B: a trip to relative and back, and a row added under a hidden column
+console.log('\nReview of ba4ac5e: numbers that come back');
+{
+  const cB = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  cB.requestAnimationFrame = () => 0;
+  const PB = cB.PumpIt, UI = PB.ui, M = PB.model, q = M.q;
+  const built = [], sections = [];
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (t, x, o, fn) => fn() };
+  UI.canvas = { dropDraft() {}, fitSchematic() {} };
+  UI.scene3d = { carryView() {}, ensureVisible() {} };
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  const div = () => new Node('div');
+  UI.forms = { section: div, hint: div, chk: div, sel: div, qty: div, num: div, readout: div, idOf: (k, p) => k + '-' + p, unitOptions: () => '', wrap: (k, p, l, ctl) => { const d = div(); d.appendChild(ctl); return d; } };
+  UI.pointTable = { build: (o) => { built.push(o); return div(); } };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), cB, { filename: f });
+  run('src/ui/app/state.js');
+  const app = PB.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/app/files.js');
+  run('src/ui/time/data-section.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, recalc() {}, closeTransient() {}, okResults: () => null, timeOn: () => true, surgeOn: () => false });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));
+  const pick = (host, id, v) => { const sel = find(host, id); sel.value = v; (sel.listeners.change || []).forEach((fn) => fn()); };
+  const render = (id) => { const host = div(); built.length = 0; sections.forEach((fn) => fn(host, id)); return host; };
+  const reopen = () => app.loadModel(JSON.parse(JSON.stringify(app.model)), { fit: false });
+  const J = (m, type, id, props) => { m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props)); };
+  const P = (m, id, a, b) => { const p = M.newPipe(id, a, b); p.length = q(10, 'm'); p.geometry.d = q(100, 'mm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); };
+  const line = (gas) => {
+    const m = M.newModel();
+    m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+    m.system.patm = q(101.325, 'kPa(a)');
+    if (gas) Object.assign(m.system, { regime: 'compressible', gasMode: gas, fluidGas: Object.assign(M.newGasFluid(), { gas: 'air', T: q(300, 'K'), Z: 1 }) });
+    J(m, 'pressure', 1, { P: q(gas ? 300 : 200, 'kPa(a)'), ptype: 'stagnation' }); J(m, 'valve', 2, { lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 }); J(m, 'pressure', 3, { P: q(gas ? 200 : 150, 'kPa(a)'), ptype: 'stagnation' });
+    P(m, 1, 1, 2); P(m, 2, 2, 3); m.nextId = { p: 3, j: 4 };
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's'), method: 'forward' });
+    app.model = m; app.undoStack = []; app.redoStack = [];
+    return m;
+  };
+  const series = () => { const r = PB.time.run(M.effective(app.model, 'base')); return r.ok && !r.stopped ? [...r.series.pipes[1].m] : []; };
+
+  // item 70: a closure on 300 kPa(a) of a table that went to relative and back
+  {
+    const m = line(false);
+    m.junctions[0].time = { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1, 3], v: [200, 300, 300], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    m.junctions[1].time = { use: true, what: 'open', basis: 'absolute', start: 'single', when: [{ q: 'pStag', obj: 'j:1', end: 'out', op: '>=', value: q(300, 'kPa(a)') }], tables: [{ t: [0, 3], v: [0, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' };
+    const before = series().map((x) => +x.toFixed(5)).join();
+    pick(render(1), 'td-1-basis', 'relative');
+    pick(render(1), 'td-1-basis', 'absolute');
+    reopen();
+    const after = series().map((x) => +x.toFixed(5)).join();
+    app.model.junctions[1].time.when[0].value = q(300001, 'Pa(a)');
+    const above = series().map((x) => +x.toFixed(5)).join();
+    ok('ba4ac5e-70 a table of 300 kPa(a) through relative and back still reaches a limit of 300 kPa(a) (closed at 2 s); 300 001 Pa(a) does not',
+      before === '8.29887,14.37407,0,0' && after === before && above === '8.29887,14.37407,14.37407,14.37407', `${before} | ${after} | ${above}`);
+  }
+  // item 75: a row added and removed in the isothermal mode, under the hidden temperatures of a jump at 2 s
+  {
+    const m = line('adiabatic');
+    m.junctions[0].gasT = q(100, '°C');
+    m.junctions[0].time = { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 2, 2, 3], v: [300, 300, 300, 300], tUnit: 's', vUnit: 'kPa(a)', v2: [100, 100, 700, 700], v2Unit: '°C' }], repeat: false, interp: 'linear' };
+    const f0 = series()[1];
+    app.setVal('sys', 'gasMode', 'isothermal');
+    render(1);
+    built.find((b) => b.id === 'td-1-t0').onChange({ xs: [0, 2, 2, 3, 4], ys: [300, 300, 300, 300, 300], ys2: undefined, xUnit: 's', yUnit: 'kPa(a)' });
+    app.setVal('sys', 'gasMode', 'adiabatic');
+    reopen();
+    const added = app.model.junctions[0].time.tables[0].v2.join(), fAdded = series()[1];
+    app.setVal('sys', 'gasMode', 'isothermal');
+    render(1);
+    built.find((b) => b.id === 'td-1-t0').onChange({ xs: [0, 2, 2, 3], ys: [300, 300, 300, 300], ys2: undefined, xUnit: 's', yUnit: 'kPa(a)' });
+    app.setVal('sys', 'gasMode', 'adiabatic');
+    const removed = app.model.junctions[0].time.tables[0].v2.join();
+    ok('ba4ac5e-75 a row added and removed under hidden temperatures keeps each row of the jump at 2 s its own (0.564801 kg/s at 1 s)',
+      added === '100,100,700,700,700' && removed === '100,100,700,700' && Math.abs(f0 - 0.564801) < 2e-6 && Math.abs(fAdded - f0) < 1e-9, `${added} | ${removed} | ${f0} ${fAdded}`);
+  }
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

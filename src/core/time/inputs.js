@@ -182,6 +182,10 @@
     const byId = new Map(m.junctions.map((j) => [j.id, j]));
     if (k > 0) {
       for (const jt of plan.jts) {
+        // the first step solved again at the crossing of an event at its own time (k = 0.5) applies the tables of the
+        // events only: a table by the clock starts at step 1 (T-06), and another network lost its first sample (item 33 of
+        // the review of ba4ac5e)
+        if (k < 1 && jt.start === 'time' && TB().sameTime(t, plan.t0)) continue;
         const s = view.trig.get(jt.jid);
         const tb = tableOf(jt, s);
         if (!tb) continue;
