@@ -8,6 +8,8 @@
 //   device.review(lk, sol, states, next, env)   → writes the next state into `next`
 //   device.anyway                               → optional: reviewed also after a solution that did not converge (check
 //                                                 valves, whose closing can be what lets it converge)
+//   device.trial(lk)                            → optional: the state it is tried in when it closes off a part whose
+//                                                 pressures are not known (solver.js), or null
 // The state of a device is kept under the id of its junction, or under lk.stateKey when the link has one (a pipe with an
 // end above the liquid of a reservoir: 'P' + its id, src/core/solver/network.js).
 (function (root) {
@@ -40,5 +42,18 @@
     return next;
   }
 
-  PumpIt.solver = Object.assign(PumpIt.solver || {}, { initialStates, configure, review });
+  // the devices, by key, to try in their trial state: those beside a part isolated or without a reference (whose
+  // pressures, unknown, leave their review with nothing to compare), or isolated themselves, in another state
+  function reopenable(prep, st) {
+    const out = [];
+    const cut = (ix) => prep.nodes[ix].isolated || prep.nodes[ix].noRef;
+    for (const lk of prep.links) {
+      if (!lk.device || !lk.device.trial || lk.fixedClosed) continue;
+      const k = keyOf(lk), s = lk.device.trial(lk);
+      if (s && s !== st[k] && (lk.isolated || cut(lk.a) || cut(lk.b))) out.push([k, s]);
+    }
+    return out;
+  }
+
+  PumpIt.solver = Object.assign(PumpIt.solver || {}, { initialStates, configure, review, reopenable });
 })(typeof window !== 'undefined' ? window : globalThis);

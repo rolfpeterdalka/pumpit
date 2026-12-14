@@ -263,6 +263,7 @@ PumpIt.i18n.add('en', {
       centralFailed: 'At {t} the central method did not converge in {n} iterations, and the simulation stops there.',
       closedFull: 'At {t} the closed tank J{id} is full of liquid and has no relief pressure, so the simulation stops there.',
       startUnknown: 'J{id}: the first step gives no pressure at the tank, so its level or its pressure at the start is not known.',
+      levelFull: 'J{id}: the level at the start comes out at {z} m, at the top of the closed tank: there is no room for its gas.',
       levelOut: 'J{id}: the level at the start comes out at {z} m, outside the tank.',
       pressureOut: 'J{id}: the pressure of the gas at the start comes out at or below vacuum.',
       vesselEmpty: 'At {t} the gas vessel J{id} would empty within one step: the time step is too long for it, and the simulation stops there.',

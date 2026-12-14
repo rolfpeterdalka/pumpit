@@ -239,6 +239,7 @@ PumpIt.i18n.add('en', {
       check: { setP: 'set pressure', setQ: 'set flow', setDP: 'set pressure drop', kOpen: 'fully open K' },
       warn: {
         addingPressure: 'Control valve J{id} is adding {dp} kgf/cm² to hold its set point (acts as a pump).',
+        belowRange: '{ctype} valve J{id} needs a Cv of {cv}, below the least of its characteristic ({min}, at the smallest opening): no opening gives it, so the opening is not given (the ideal valve still holds its set point).',
         notControlling: '{ctype} valve J{id} not controlling ({state}).',
         beyondOpen: 'PDCV J{id} passes more flow than it can fully open: at this flow the fully open valve loses {open} kgf/cm², above its set drop of {dp} kgf/cm² (the PDCV is ideal and always holds its drop).',
         beyondChoke: 'PDCV J{id} passes more flow than it can fully open: the fully open valve would be choked at this flow, whatever the drop (the PDCV is ideal and always holds its drop of {dp} kgf/cm²).',

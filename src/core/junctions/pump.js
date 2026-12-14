@@ -74,6 +74,7 @@
     return {
       anyway: true,
       initial: () => 'run',
+      trial: () => 'run',
       configure(l, s) { if (s === 'shut') l.mode = 'closed'; else { l.mode = mode; l.phi = phi; } },
       review(l, sol, st, next, env) {
         if (st[l.jid] === 'run') { if (sol.m[l.idx] < -1e-9 * l.mref) next[l.jid] = 'shut'; }

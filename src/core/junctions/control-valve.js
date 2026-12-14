@@ -11,6 +11,9 @@
 
   const device = {
     initial: (lk) => (lk.j.special === 'closed' ? 'closed' : lk.j.special === 'open' ? 'open' : 'control'),
+    // (fully open beside a part whose pressures are not known: solver.js; a special condition or a valve that always
+    // controls keeps its state)
+    trial: (lk) => ((lk.j.special && lk.j.special !== 'none') || lk.j.alwaysControl ? null : 'open'),
     // a state carried from the step before (time simulation): a special condition still fixes the state. A flow control
     // valve closed by a failure starts again from control, so that it controls once the network lets it, and closes
     // again where it still cannot (item 10 of the review of a952425): its closed state has no review of its own
@@ -85,8 +88,14 @@
       else { lk.controlMode = 'dP'; lk.value = si(j.setDP, 'dp'); }
       lk.phi = lk.phiOpen;
       lk.Ain = net.Pin.A * net.Pin.N;
-      // the laminar correction of its K at the flow m, the factor K_effective/K (1 without one)
-      if (net.kTerm && net.rho > 0) lk.lamAt = (m) => { const V = m / (net.rho * lk.Ain), base = net.rho * V * Math.abs(V) / 2; return base ? net.kTerm(1, Pin, V) / base : 1; };
+      // the laminar correction of its K at the flow m, the factor K_effective/K (1 without one), on the pipe the loss is
+      // referred to: the inlet pipe, the outlet one for a reverse flow (as kElem; the inlet pipe of 200 mm read a reverse
+      // flow from a pipe of 50 mm, and the opening was 41.8 % for 17.9 %; item 67 of the review of ba4ac5e)
+      const Aout = Pout.A * Pout.N;
+      if (net.kTerm && net.rho > 0) lk.lamAt = (m) => {
+        const P = m < 0 ? Pout : Pin, V = m / (net.rho * (m < 0 ? Aout : lk.Ain)), base = net.rho * V * Math.abs(V) / 2;
+        return base ? net.kTerm(1, P, V) / base : 1;
+      };
       lk.device = device;
     },
 
@@ -209,7 +218,12 @@
     if (j.char && j.char !== 'none' && j.CvMax > 0) {
       const cv = Number.isFinite(cvNom) ? cvNom : vr.Cv;
       const flows = Number.isFinite(rc.m) && rc.m !== 0;
-      vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : Number.isFinite(cv) || cv === Infinity ? 100 * JS.openingOfCv(j.char, j.CvMax, j.R, cv) : flows ? 100 : NaN;
+      // a Cv below the least of an equal percentage characteristic (Cvmax/R, at the smallest opening) has no opening: the
+      // ideal valve holds its set point, but the real one would be shut, and 0 % fired an event on the opening of a valve
+      // that passes its flow (item 37 of the review of ba4ac5e)
+      const below = s === 'control' && j.char === 'equalPct' && j.R > 1 && cv > 0 && Number.isFinite(cv) && cv < (j.CvMax / j.R) * (1 - 1e-9);
+      vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : below ? NaN : Number.isFinite(cv) || cv === Infinity ? 100 * JS.openingOfCv(j.char, j.CvMax, j.R, cv) : flows ? 100 : NaN;
+      if (below) rc.warn('warning', t('junctions.control.warn.belowRange', { ctype: j.ctype, id: j.id, cv: fmtSI(cv), min: fmtSI(j.CvMax / j.R) }), 'j:' + j.id);
     }
     // it gives the liquid energy when the drop along the flow is negative, Q·ΔP < 0; without flow it gives none (review
     // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps)

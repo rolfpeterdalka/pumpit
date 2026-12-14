@@ -262,6 +262,7 @@ PumpIt.i18n.add('pt-BR', {
       centralFailed: 'Em {t}, o método central não convergiu em {n} iterações, e a simulação para aí.',
       closedFull: 'Em {t}, o tanque fechado J{id} fica cheio de líquido e não tem pressão de alívio, e a simulação para aí.',
       startUnknown: 'J{id}: o primeiro passo não dá pressão no tanque, então o nível ou a pressão no início não são conhecidos.',
+      levelFull: 'J{id}: o nível no início resulta em {z} m, no topo do tanque fechado: não sobra espaço para o gás.',
       levelOut: 'J{id}: o nível no início dá {z} m, fora do tanque.',
       pressureOut: 'J{id}: a pressão do gás no início dá no vácuo ou abaixo dele.',
       vesselEmpty: 'Em {t}, o vaso de gás J{id} se esvaziaria dentro de um passo: o passo de tempo é longo demais para ele, e a simulação para aí.',

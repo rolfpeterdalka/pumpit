@@ -239,6 +239,7 @@ PumpIt.i18n.add('es', {
       check: { setP: 'presión de ajuste', setQ: 'caudal de ajuste', setDP: 'caída de presión de ajuste', kOpen: 'K totalmente abierta' },
       warn: {
         addingPressure: 'La válvula de control J{id} está añadiendo {dp} kgf/cm² para mantener el ajuste (actúa como bomba).',
+        belowRange: 'La válvula {ctype} J{id} necesita un Cv de {cv}, por debajo del mínimo de su característica ({min}, en la menor apertura): ninguna apertura lo da, y la apertura no se informa (la válvula ideal mantiene su ajuste).',
         notControlling: 'Válvula {ctype} J{id} sin control ({state}).',
         beyondOpen: 'La PDCV J{id} deja pasar más caudal del que puede totalmente abierta: con este caudal la válvula totalmente abierta pierde {open} kgf/cm², más que su caída de ajuste de {dp} kgf/cm² (la PDCV es ideal y siempre mantiene su caída).',
         beyondChoke: 'La PDCV J{id} deja pasar más caudal del que puede totalmente abierta: la válvula totalmente abierta quedaría bloqueada con este caudal, sea cual sea la caída (la PDCV es ideal y siempre mantiene su caída de {dp} kgf/cm²).',

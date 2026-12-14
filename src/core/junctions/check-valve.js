@@ -12,6 +12,7 @@
   const device = {
     anyway: true,
     initial: () => 'open',
+    trial: () => 'open',
     configure(lk, s) {
       if (s === 'closed') lk.mode = 'closed';
       else { lk.mode = 'loss'; lk.phi = lk.phiOpen; }
@@ -20,7 +21,14 @@
       if (st[lk.jid] === 'open') {
         const V = sol.m[lk.idx] / (env.rho * lk.Ain);
         if (V < lk.vClose - 1e-9) next[lk.jid] = 'closed';
-      } else if (sol.P[lk.a] - sol.P[lk.b] > lk.dPopen + 1e-3) next[lk.jid] = 'open';
+      } else {
+        // it opens at its set difference itself (T-25), within the rounding of the pressures: 300 kPa(a) against 200 kPa(a)
+        // stayed shut on a setting of 100 kPa, and 0.002 Pa more opened it (item 56 of the review of ba4ac5e); without a
+        // setting the margin of 1 mPa keeps it from chattering on a difference that is zero but for rounding
+        const dP = sol.P[lk.a] - sol.P[lk.b];
+        const reach = lk.dPopen > 0 ? dP >= lk.dPopen - 1e-9 * Math.max(Math.abs(sol.P[lk.a]), Math.abs(sol.P[lk.b])) : dP > 1e-3;
+        if (reach) next[lk.jid] = 'open';
+      }
     },
   };
 

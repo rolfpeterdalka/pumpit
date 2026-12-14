@@ -24,6 +24,7 @@
   // are those of the time simulation: a velocity of 1e-9 m/s, a grade line of 1e-9 m. A pipe dry at both ends never opens
   const dryDevice = {
     initial: () => 'open',
+    trial: (lk) => (lk.dry.a && lk.dry.b ? null : 'open'),
     configure(lk, s) { lk.mode = s === 'dry' ? 'closed' : 'loss'; },
     review(lk, sol, st, next, env) {
       const k = lk.stateKey, d = lk.dry;

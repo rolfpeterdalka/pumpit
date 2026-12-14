@@ -6,6 +6,16 @@
   const q = PumpIt.model.q;
   const JS = PumpIt.junctionTypes.shared;
 
+  // isolated: no flow nor pressure to give, but its position is known, its own command (shut, or the opening of its
+  // table): a condition on the opening of a shut exit valve read nothing, and the valve that was to open before it never
+  // got its order (item 69 of the review of ba4ac5e)
+  function isolatedResult(j, jr, rc) {
+    const shut = j.closed || JS.shutByOpening(j);
+    const vr = { type: j.type, m: NaN, Q: NaN, dP: NaN, Pin: NaN, P0in: NaN, Pout: jr.Pext, K: NaN, Cv: NaN, state: t(shut ? 'junctions.states.closed' : 'junctions.states.open') };
+    if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
+    rc.valves[j.id] = vr;
+  }
+
   PumpIt.junctionTypes.register({
     type: 'exitvalve', order: 90, group: 'valves',
     pipes: [1, 1], multi: true, ref: true,
@@ -39,7 +49,7 @@
 
     nodeResults(j, jr, rc) {
       JS.dischargeResults(j, jr, rc);
-      if (rc.nd.isolated) return;
+      if (rc.nd.isolated) { isolatedResult(j, jr, rc); return; }
       const { rho } = rc.env;
       const pc = rc.con[0], pr = pc && rc.pipeOf(pc.id);
       const vr = { type: j.type, m: jr.m, Q: jr.Q, dP: jr.dP, Pin: jr.Pin, P0in: rc.P0, Pout: jr.Pext, state: t('junctions.states.discharging') };
@@ -90,7 +100,7 @@
       // exit head of the jet counted as a loss: a K of 5 read 6.11 and an exit without a loss 1.00
       results(j, jr, rc) {
         JS.gasDischargeResults(j, jr, rc);
-        if (rc.nd.isolated) return;
+        if (rc.nd.isolated) { isolatedResult(j, jr, rc); return; }
         const pc = rc.con[0], pr = pc && rc.pipeOf(pc.id);
         const vr = { type: j.type, m: jr.m, Q: jr.Q, QN: jr.QN, dP: jr.dP, Pin: jr.Pin, P0in: jr.P0in, Pout: jr.Pext, state: t('junctions.states.discharging'), choked: jr.choked };
         const atOut = pc && pc.down === j.id, rhoE = pr ? (atOut ? pr.rhoOut : pr.rhoIn) : NaN, VE = pr ? (atOut ? pr.Vout : pr.Vin) : NaN;

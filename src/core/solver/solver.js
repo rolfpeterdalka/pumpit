@@ -71,58 +71,81 @@
       }
     }
 
-    let st = S.initialStates(prep, opts.states);
-    const seen = new Set();
-    let res = null, cycling = false, pass = 0, totalIt = 0, solved = st;
     const allHist = [];
-    for (pass = 0; pass < 50; pass++) {
-      S.configure(prep, st);
-      const errs = S.analyze(prep, opts);
-      // a part left without a reference once a pipe could not draw through a dry connection: the solution asked for
-      // is impossible, and those pipes say why
-      if (errs.length) return { ok: false, errors: errs.concat(dryTexts(prep, st)), warnings: prep.warnings };
-      seen.add(JSON.stringify(st));
-      // a static imposed pressure with the flow coming out of its pipe: P − ½ρV² = value has a second root, the flow
-      // driven the other way by the velocity head itself, where the friction and the K of the pipe are below 1 (and none
-      // at 1, a singular system). A first solution with that pressure taken as fixed starts the flows in the direction
-      // the pressures drive, and so takes the root of that direction, as the water hammer does (§5.4 of
-      // docs/water-hammer.md); without one, the guess of 1 m/s in the drawn direction could take either. A guess given
-      // (the flows of the step before, in the time simulation) does not replace it: a pressure and a valve changed at
-      // once kept the root of the step before, while the cursor and the steady model took the other (review of
-      // d581ce0, H1). The device states given are those of both solutions
-      if (pass === 0 && nodes.some((nd) => nd.kind === 'fixedStatic' && !nd.isolated)) {
-        const first = S.newton(prep, guess, sc, { staticAsFixed: true });
-        if (first.ok && first.converged) {
-          first.L.forEach((l, k) => guess.m.set(l, first.m[k]));
-          first.N.forEach((nd) => guess.P.set(nd, first.P[nd.ix]));
+    let totalIt = 0;
+    // the device states from st0 on, solved and reviewed until they settle
+    function settle(st0) {
+      let st = st0, res = null, cycling = false, pass = 0, solved = st;
+      const seen = new Set();
+      for (pass = 0; pass < 50; pass++) {
+        S.configure(prep, st);
+        const errs = S.analyze(prep, opts);
+        if (errs.length) return { errs, st };
+        seen.add(JSON.stringify(st));
+        // a static imposed pressure with the flow coming out of its pipe: P − ½ρV² = value has a second root, the flow
+        // driven the other way by the velocity head itself, where the friction and the K of the pipe are below 1 (and none
+        // at 1, a singular system). A first solution with that pressure taken as fixed starts the flows in the direction
+        // the pressures drive, and so takes the root of that direction, as the water hammer does (§5.4 of
+        // docs/water-hammer.md); without one, the guess of 1 m/s in the drawn direction could take either. A guess given
+        // (the flows of the step before, in the time simulation) does not replace it: a pressure and a valve changed at
+        // once kept the root of the step before, while the cursor and the steady model took the other (review of
+        // d581ce0, H1). The device states given are those of both solutions
+        if (pass === 0 && nodes.some((nd) => nd.kind === 'fixedStatic' && !nd.isolated)) {
+          const first = S.newton(prep, guess, sc, { staticAsFixed: true });
+          if (first.ok && first.converged) {
+            first.L.forEach((l, k) => guess.m.set(l, first.m[k]));
+            first.N.forEach((nd) => guess.P.set(nd, first.P[nd.ix]));
+          }
         }
-      }
-      res = S.newton(prep, guess, sc);
-      if (!res.ok) return { ok: false, errors: [res.error], warnings: prep.warnings, history: res.hist };
-      solved = st;
-      totalIt += res.it;
-      allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
-      if (!res.converged) {
-        // a check valve may be what keeps the solution from converging (a pump driven backwards on its curve): those
-        // devices are reviewed anyway, and a change of their state solves again
-        const next = S.review(prep, res, st, true);
-        if (JSON.stringify(next) === JSON.stringify(st) || seen.has(JSON.stringify(next))) break;
+        res = S.newton(prep, guess, sc);
+        if (!res.ok) return { error: res.error, hist: res.hist, st };
+        solved = st;
+        totalIt += res.it;
+        allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
+        if (!res.converged) {
+          // a check valve may be what keeps the solution from converging (a pump driven backwards on its curve): those
+          // devices are reviewed anyway, and a change of their state solves again
+          const next = S.review(prep, res, st, true);
+          if (JSON.stringify(next) === JSON.stringify(st) || seen.has(JSON.stringify(next))) break;
+          st = next;
+          continue;
+        }
+        const next = S.review(prep, res, st);
+        if (JSON.stringify(next) === JSON.stringify(st)) break;
+        if (seen.has(JSON.stringify(next))) { cycling = true; break; }
         st = next;
-        continue;
+        // reuse the solution as the next guess
+        res.L.forEach((l, k) => guess.m.set(l, res.m[k]));
+        res.N.forEach((nd) => guess.P.set(nd, res.P[nd.ix]));
       }
-      const next = S.review(prep, res, st);
-      if (JSON.stringify(next) === JSON.stringify(st)) break;
-      if (seen.has(JSON.stringify(next))) { cycling = true; break; }
-      st = next;
-      // reuse the solution as the next guess
-      res.L.forEach((l, k) => guess.m.set(l, res.m[k]));
-      res.N.forEach((nd) => guess.P.set(nd, res.P[nd.ix]));
+      // the passes all taken with the states still changing: the solution is that of the states it was solved with, which
+      // the devices show, with a warning (own review of e4658aa: the new states were shown, the old solution reported)
+      const exhausted = pass >= 50;
+      if (exhausted) st = solved;
+      return { res, st, cycling, exhausted, passes: Math.min(pass + 1, 50) };
     }
-    // the passes all taken with the states still changing: the solution is that of the states it was solved with, which
-    // the devices show, with a warning (own review of e4658aa: the new states were shown, the old solution reported)
-    const exhausted = pass >= 50;
-    if (exhausted) st = solved;
-    return S.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, logsDry: !!opts.logsDry });
+    let out = settle(S.initialStates(prep, opts.states));
+    // A device closed (or controlling) beside a part left without a reference or isolated cannot see what is on the
+    // other side, whose pressures are not known, so its review kept it so: a check valve past a withdrawal that stopped
+    // and came back, two pumps in series with their check valves shut, an empty tank fed again, a flow control valve
+    // that would pass less than its set flow before a withdrawal (items 53, 55, 57 and 66 of the review of ba4ac5e). Those
+    // devices are tried open, and the states then settle again: the trial stands when its states settle with less of the
+    // network isolated, a solution of its own reviews; otherwise the first one does
+    const trial = S.reopenable(prep, out.st);
+    if (trial.length && !out.error) {
+      const isolatedOf = () => prep.nodes.filter((n) => n.isolated || n.noRef).length;
+      const before = isolatedOf();
+      const st1 = Object.assign({}, out.st);
+      for (const [k, s] of trial) st1[k] = s;
+      const alt = settle(st1);
+      if (alt.res && alt.res.ok && alt.res.converged && !alt.cycling && !alt.exhausted && isolatedOf() < before) out = alt;
+      else { S.configure(prep, out.st); S.analyze(prep, opts); }
+    }
+    // a part left without a reference once a pipe could not draw through a dry connection: the solution asked for
+    // is impossible, and those pipes say why
+    if (out.errs) return { ok: false, errors: out.errs.concat(dryTexts(prep, out.st)), warnings: prep.warnings };
+    if (out.error) return { ok: false, errors: [out.error], warnings: prep.warnings, history: out.hist };
+    return S.postprocess(prep, out.res, out.st, { cycling: out.cycling, exhausted: out.exhausted, passes: out.passes, totalIt, hist: allHist, logsDry: !!opts.logsDry });
   }
 
   // the texts of the pipes closed by a reservoir connection above the liquid, one per dry end (network.js)

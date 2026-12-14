@@ -213,8 +213,12 @@
     // difference > 0 cut a flow between two equal reservoirs (item 36 of the review of ba4ac5e); its scale is that of
     // the readings
     const a = read(pc.q, pc, S), b = pc.second ? read(pc.q, pc.second, S) : 0, x = pc.second ? a - b : a;
+    // A flow is found by the solver, its continuity closed to its tolerance, not to the rounding: the pipe before a valve
+    // read 0.3999999974 kg/s where the one after it read 0.4, and a condition of at least 0.4 kg/s on the first never
+    // fired (item 65 of the review of ba4ac5e); a flow within 10⁻⁶ of the value is that value
     const scale = Math.max(Math.abs(x), Math.abs(pc.v), pc.second ? Math.max(Math.abs(a), Math.abs(b)) : 0);
-    return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= 1e-12 * scale ? pc.v : x;
+    const tol = pc.q === 'flowVol' || pc.q === 'flowMass' ? 1e-6 : 1e-12;
+    return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= tol * scale ? pc.v : x;
   }
   // a number of a condition equal to its value but for the rounding is that value (valueOf, and the crossings of a level
   // between two steps: src/core/time/simulate.js)

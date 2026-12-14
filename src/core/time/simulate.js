@@ -181,9 +181,12 @@
             const into = c.up ? -r.m : r.m;
             if (into < -1e-9 * sol.fluid.rho * r.A * r.N) { st.closed.add(c.pid); shut.add(c.pid); changed = true; }
           } else if (!shut.has(c.pid)) {
-            // closed: the grade lines at its two ends say which way the liquid would go
+            // closed: the grade lines at its two ends say which way the liquid would go. A far end isolated by the closing
+            // has no grade line: the connection is tried open, and closes again (for this step) where the liquid would
+            // leave the tank (an empty tank fed again by a source beyond it stayed shut, and the source counted as not
+            // supplied; item 57 of the review of ba4ac5e)
             const drive = c.up ? r.EGLout - r.EGLin : r.EGLin - r.EGLout;
-            if (drive > 1e-9) { st.closed.delete(c.pid); changed = true; }
+            if (drive > 1e-9 || !Number.isFinite(drive)) { st.closed.delete(c.pid); changed = true; }
           }
         }
       });
@@ -224,6 +227,36 @@
     return { V, over: 0, def: 0 };
   }
   const stateOfV = (T, V) => (V >= T.Vmax * (1 - 1e-12) ? 'full' : V <= T.Vmax * 1e-12 ? 'empty' : 'normal');
+  // The connections of a tank above its bottom that the falling surface uncovers while the liquid leaves through them:
+  // the interval stops there, and the rest of it is solved with the connection at the surface, dry (T-09). A step that
+  // went past it took the liquid below the connection (300 L where 40 L stood above it), and the central method turned
+  // between the connection open and shut (item 40 of the review of ba4ac5e). An empty tank keeps its deficit (T-11).
+  // outs(T, i): the connections of tank i through which the liquid leaves, in the solution sol
+  function leaving(T, sol) {
+    const out = [];
+    for (const c of T.conns) {
+      const r = sol.pipes[c.pid];
+      if (!r || !Number.isFinite(r.m) || !(c.z > T.zb + 1e-9)) continue;
+      if ((c.up ? -r.m : r.m) < -1e-9 * sol.fluid.rho * r.A * r.N) out.push(c);
+    }
+    return out;
+  }
+  // the first time, from the volumes V0 at t0 with the net flows of the solution sol (the forward method), at which a
+  // surface reaches such a connection before t1: { t, i, V } (the tank and its volume there), or null
+  function uncovering(P, V0, sol, t0, t1) {
+    let best = null;
+    P.tanks.forEach((T, i) => {
+      const Qnet = tankFlows(T, sol).Qnet;
+      if (!(Qnet < 0)) return;
+      const zs = T.zb + TM.tanks.levelOf(T, V0[i]);
+      for (const c of leaving(T, sol)) {
+        if (!(c.z < zs - 1e-9)) continue;
+        const Vc = TM.tanks.volumeOf(T, c.z - T.zb), t = t0 + (Vc - V0[i]) / Qnet;
+        if (t > t0 && t < t1 - 1e-9 * (t1 - t0) && (!best || t < best.t)) best = { t, i, V: Vc };
+      }
+    });
+    return best;
+  }
 
   // the state of the tanks at the end of an interval, found before any of it is taken: their volumes and the gas of the
   // closed ones, or the error that stops the run, a closed tank full of liquid without a relief (§6.5). A run that stops
@@ -389,6 +422,9 @@
         const Ps = T.closed ? T.P0 : P.si(P.eff.junctions.find((x) => x.id === T.jid).surfP, 'pressure');
         const zs = T.zref + (P0 - Ps) / (rho * g);
         if (!(zs >= T.zb - 1e-9 && zs <= T.zb + T.H + 1e-9)) return t('core.time.levelOut', { id: T.jid, z: PumpIt.solver.util.fmtSI(zs) });
+        // a closed tank needs room for its gas at the level found, as at a level typed (T-22): full, its gas had a constant
+        // of zero, and the pressure went from the relief to zero at each step (item 45 of the review of ba4ac5e)
+        if (T.closed && zs >= T.zb + T.H - 1e-9) return t('core.time.levelFull', { id: T.jid, z: PumpIt.solver.util.fmtSI(zs) });
         st.V[i] = Math.min(T.Vmax, Math.max(0, TM.tanks.volumeOf(T, Math.min(T.H, Math.max(0, zs - T.zb)))));
         if (T.closed) st.C[i] = T.P0 * Math.pow(T.Vmax - st.V[i], T.n);
         // the connections by depth hang from the surface found, not from the level typed before (review of d581ce0, H2)
@@ -432,24 +468,64 @@
 
   // the central method (§6.3): the step k is solved with the mean level of its interval, iterating on its final volume;
   // the gas of a closed tank takes the mean level too
-  function centralStep(P, st, k, t, prev, sink) {
-    const dt = t - P.timeOf(k - 1);
+  // t0: the start of its interval (the step before, or a connection uncovered within it); fixed: { i, V } the tank whose
+  // volume at the end is that of a connection uncovered at t (its mean level fixed), or null. A surface that falls past
+  // a connection through which the liquid leaves splits the interval there: { ok, split: { t, i, V } }
+  function centralStep(P, st, k, t, prev, sink, t0 = P.timeOf(k - 1), fixed = null) {
+    const dt = t - t0;
     const hPrev = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
-    let h = P.tanks.map((T, i) => TM.tanks.levelOf(T, limit(T, st.V[i] + dt * tankFlows(T, prev.sol).Qnet).V));
+    const zPrev = P.tanks.map((T, i) => T.zb + hPrev[i]);
+    let h = P.tanks.map((T, i) => (fixed && fixed.i === i ? TM.tanks.levelOf(T, fixed.V) : TM.tanks.levelOf(T, limit(T, st.V[i] + dt * tankFlows(T, prev.sol).Qnet).V)));
+    // the time the surface of tank i reaches the connection c, from its mean level with c at the surface at the end
+    const splitAt = (hbar, i, c) => {
+      const T = P.tanks[i], Vc = TM.tanks.volumeOf(T, c.z - T.zb);
+      const lv = hbar.slice();
+      lv[i] = (hPrev[i] + (c.z - T.zb)) / 2;
+      const o = solveStep(P, st, k, t, lv, prev, sink);
+      if (!o.ok) return null;
+      const Qnet = tankFlows(T, o.sol).Qnet, ts = t0 + (Vc - st.V[i]) / Qnet;
+      return Qnet < 0 && ts > t0 && ts < t - 1e-9 * dt ? { t: ts, i, V: Vc } : null;
+    };
+    // the first such split among the tanks whose connections (those the liquid left by at the start, prev, or at the
+    // end, sol) the surface passes: the mean level zbar, or the end level zEnd, at or below it
+    const split = (hbar, sol, zEnd) => {
+      let best = null;
+      P.tanks.forEach((T, i) => {
+        if (fixed && fixed.i === i) return;
+        const cs = leaving(T, prev.sol).concat(sol ? leaving(T, sol) : []).filter((c) => c.z < zPrev[i] - 1e-9);
+        const top = cs.filter((c) => (zEnd ? zEnd[i] < c.z - 1e-9 : T.zb + hbar[i] <= c.z + 1e-9)).sort((a, b) => b.z - a.z)[0];
+        const s = top ? splitAt(hbar, i, top) : null;
+        if (s && (!best || s.t < best.t)) best = s;
+      });
+      return best;
+    };
     for (let it = 1; it <= P.maxIter; it++) {
       const hbar = h.map((x, i) => (hPrev[i] + x) / 2);
+      if (!fixed) {
+        const s = split(hbar, null, null);
+        if (s) return { ok: true, split: s };
+      }
       const out = solveStep(P, st, k, t, hbar, prev, sink);
       if (!out.ok) return out;
       let conv = true;
       const lims = P.tanks.map((T, i) => {
-        const L = limit(T, st.V[i] + dt * tankFlows(T, out.sol).Qnet);
+        const Vend = st.V[i] + dt * tankFlows(T, out.sol).Qnet;
+        // (the volume of the connection uncovered: the surface there, below it a deficit as below the bottom, T-11)
+        const L = fixed && fixed.i === i ? (Vend < fixed.V ? { V: fixed.V, over: 0, def: fixed.V - Vend } : limit(T, Vend)) : limit(T, Vend);
         L.h = TM.tanks.levelOf(T, L.V);
         const d = Math.abs(L.h - h[i]);
-        if (!(d <= P.absTol || d <= P.relTol * Math.abs(L.h))) conv = false;
+        if (!(fixed && fixed.i === i) && !(d <= P.absTol || d <= P.relTol * Math.abs(L.h))) conv = false;
         return L;
       });
-      if (conv) { out.lims = lims; return out; }
-      h = h.map((x, i) => x + P.relax * (lims[i].h - x));
+      if (conv) {
+        if (!fixed) {
+          const s = split(hbar, out.sol, lims.map((L, i) => P.tanks[i].zb + L.h));
+          if (s) return { ok: true, split: s };
+        }
+        out.lims = lims;
+        return out;
+      }
+      h = h.map((x, i) => (fixed && fixed.i === i ? x : x + P.relax * (lims[i].h - x)));
     }
     return { ok: false, errors: [tr('core.time.centralFailed', { t: fmtT(t), n: P.maxIter })] };
   }
@@ -670,14 +746,19 @@
     // time on (two levels of on and off equal: each table makes the other condition true at once, and the run turned
     // forever at 2 s; item 32 of the review of ba4ac5e)
     let loopT = NaN, loopSeen = null;
+    // the time of the last step taken (the start of the interval of the central method) and the connection uncovered at
+    // the step between solved now (centralStep)
+    let tLast = P.t0, fixedEnd = null;
     function advance() {
       if (!sub) st.held = null;
       const tk = sub ? tSub : P.timeOf(k);
       const kk = sub ? k + 0.5 : k; // a step between two of the clock is never the first one
       const central = P.method === 'central' && k > 0, implicit = P.method === 'implicit' && k > 0;
       const levels = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
-      let out = central ? centralStep(P, st, k, tk, prev, sink) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
+      let out = central ? centralStep(P, st, k, tk, prev, sink, tLast, sub ? fixedEnd : null) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
       if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
+      // a connection uncovered within the interval of the central method: the step between, at that time, comes first
+      if (out.split) { sub = true; tSub = out.split.t; fixedEnd = out.split; return; }
       if (k === 0 && !sub) {
         const err = resolveStart(P, st, R, out);
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
@@ -753,6 +834,13 @@
           return;
         }
       }
+      // a connection of a tank uncovered before the end of the interval (the forward method): the interval stops there
+      // (item 40 of the review of ba4ac5e)
+      let uncover = null;
+      if (P.method === 'forward' && !last) {
+        uncover = uncovering(P, st.V, out.sol, tk, tn);
+        if (uncover) { tn = uncover.t; cross = null; }
+      }
       // the interval this step stands for: [t_k, t_k+1] with the forward method, [t_k−1, t_k] with the central and the
       // implicit ones (whose first step stands for no interval)
       // the forward method: the state at the end of the interval, all of it found first; when some of it cannot be, the
@@ -763,7 +851,7 @@
         nextV = nextT.error ? null : vesselsAfter(P, st, tanks.filter((x) => x.vessel), tk, tn);
         stop = nextT.error || nextV.error || null;
       }
-      const w = stop ? 0 : central || implicit ? tk - P.timeOf(k - 1) : P.method !== 'forward' ? 0 : tn - tk;
+      const w = stop ? 0 : central || implicit ? tk - tLast : P.method !== 'forward' ? 0 : tn - tk;
       wasOn = TM.record.recordTotals(R, P, w, out.sol, out.model, tanks, wasOn, tk);
       TM.record.recordExtremes(R, tk, out.sol, tanks);
       TM.record.recordStepWarnings(R, tk, out.sol);
@@ -772,6 +860,9 @@
         R.snaps.push({ k, sub, t: tk, levels: out.levels, press: out.press, vessels: out.vessels, trig, closed: [...st.closed], states: out.sol.states, tanks });
       }
       if (k === 0 && !sub) memoryCheck(P, R, out.sol);
+      tLast = tk;
+      // (a step between of the central method comes before step k, whose interval it splits: k is solved next)
+      if (fixedEnd) { fixedEnd = null; sub = false; prev = out; return; }
       if (last) return finish(null);
       if (stop) return finish({ k: k + 1, t: tn, reason: 'error', errors: [stop] });
       if (nextT) {
@@ -785,6 +876,7 @@
         for (const x of cross.fired) { if (st.held) st.held.delete(x.jt.jid); fire(P, st, R, x.jt, x.e, tn); }
         if (tn < P.timeOf(k + 1) - 1e-9 * (P.timeOf(k + 1) - tk)) { sub = true; tSub = tn; return; }
       }
+      if (uncover) { sub = true; tSub = tn; return; }
       sub = false;
       k++;
       job.k = k;
