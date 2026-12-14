@@ -66,7 +66,19 @@
       return;
     }
     const write = (fn) => UI.timeData.writeData(key, 'surge', fn);
-    const field = (label, ctl, opts) => UI.forms.wrap(key, 'surge', label, ctl, opts);
+    // the mark of a field names that field, as in the time data (item 73 of the review of ba4ac5e)
+    const sc = app.model.scenarios.list.find((x) => x.id === app.model.scenarios.current);
+    const parentData = () => { const pd = sc && sc.parent ? M.effValue(app.model, sc.parent, key, 'surge') : null; return pd && typeof pd === 'object' ? pd : null; };
+    const inherits = !!parentData();
+    const field = (label, ctl, opts, sub) => UI.forms.wrap(key, inherits && sub ? 'surge.' + sub : 'surge', label, ctl, opts);
+    const startPaths = (fn) => (inherits ? { paths: ['surge.start', 'surge.when', 'surge.combined', 'surge.at'], restore: () => write((x) => {
+      const pd = parentData();
+      if (!pd) return;
+      fn(x, pd.start);
+      x.when = M.clone(pd.when || []);
+      if (typeof pd.combined === 'string') x.combined = pd.combined;
+      if (pd.at) x.at = M.clone(pd.at);
+    }) } : {});
     const select = (id2, options, value, onChange) => {
       const sel = el('select', { id: `sd-${id}-${id2}` }, options.map(([v, l]) => F.option(v, l, String(v) === String(value))).join(''));
       sel.addEventListener('change', () => onChange(sel.value));
@@ -98,7 +110,7 @@
         while (n.when.length < (E().EVENTS[n.start] || 0)) n.when.push(newCondition());
         while (n.tables.length < (E().TABLES[n.start] || 1)) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
       });
-    })));
+    }), {}, 'what'));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
     const conditions = (n) => {
       const live = (e) => () => { const lo = app.effObj(key); return lo && lo.surge && (lo.surge.when || [])[e]; };
@@ -107,17 +119,19 @@
     const combined = () => {
       const names = (app.eff().events || []).map((x) => x.name).filter((x) => typeof x === 'string' && x);
       if (!names.length) s.appendChild(UI.forms.hint(F.esc(tx('combinedNone'))));
-      else s.appendChild(field(tx('combined'), select('combined', (names.includes(d.combined) ? [] : [['', '—']]).concat(names.map((x) => [x, x])), d.combined || '', (v) => write((x) => { x.combined = v; }))));
+      else s.appendChild(field(tx('combined'), select('combined', (names.includes(d.combined) ? [] : [['', '—']]).concat(names.map((x) => [x, x])), d.combined || '', (v) => write((x) => { x.combined = v; })), {}, 'combined'));
     };
     if (qt.noTable) {
       // the trip or the start of a pump: by the clock, or at an event
       const K = qt.what === 'start' ? { when: 'startWhen', hint: 'startPumpHint', at: 'startAt' } : { when: 'tripStart', hint: 'tripHint', at: 'tripAt' };
-      s.appendChild(field(tx(K.when), select('start', SI().TRIP_STARTS.map((x) => [x, tx('tripStarts.' + x)]), d.start, (v) => write((x) => {
+      const tripAt = (x, v) => {
         x.start = v;
         x.when = x.when || [];
         if (v === 'single' && !x.when.length) x.when.push(newCondition());
         if (v === 'time' && !x.at) x.at = { value: 0, unit: 's' };
-      })), { info: tx(K.hint) }));
+      };
+      s.appendChild(field(tx(K.when), select('start', SI().TRIP_STARTS.map((x) => [x, tx('tripStarts.' + x)]), d.start, (v) => write((x) => tripAt(x, v))),
+        Object.assign({ info: tx(K.hint) }, startPaths(tripAt)), 'start'));
       if (d.start === 'time') s.appendChild(UI.forms.qty(key, 'surge.at', tx(K.at), 'time'));
       if (d.start === 'single') conditions(1);
       if (d.start === 'combined') combined();
@@ -133,8 +147,8 @@
           x.tables = tables; x.basis = v;
         });
         if (none) { app.toast(t('time.data.basisNoSteady')); app.renderAll(); }
-      }), { info: t('time.data.basisHint') }));
-      s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, t('time.data.starts.' + x)]), d.start, (v) => write((x) => {
+      }), { info: t('time.data.basisHint') }, 'basis'));
+      const startAt = (x, v) => {
         x.start = v;
         x.when = x.when || [];
         while (x.when.length < E().EVENTS[v]) x.when.push(newCondition());
@@ -143,8 +157,10 @@
         // (as in the time data, T-40; item 10 of the review of ba4ac5e: a closure from 5 s came back at 0 s)
         if (v !== 'time') for (const tb of x.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((y) => y - t0); tb.origin = t0 + (tb.origin || 0); }
         if (v === 'time') for (const tb of x.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((y) => y + t0); delete tb.origin; }
-      })), { info: tx('startHint') }));
-      if (d.start !== 'time') s.appendChild(field(t('time.data.resume'), select('resume', SI().RESUMES.map((x) => [x, t('time.data.resumes.' + x)]), d.resume || 'start', (v) => write((x) => { x.resume = v; })), { info: t('time.data.resumeHint') }));
+      };
+      s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, t('time.data.starts.' + x)]), d.start, (v) => write((x) => startAt(x, v))),
+        Object.assign({ info: tx('startHint') }, startPaths(startAt)), 'start'));
+      if (d.start !== 'time') s.appendChild(field(t('time.data.resume'), select('resume', SI().RESUMES.map((x) => [x, t('time.data.resumes.' + x)]), d.resume || 'start', (v) => write((x) => { x.resume = v; })), { info: t('time.data.resumeHint') }, 'resume'));
       const nE = E().EVENTS[d.start] || 0, nT = E().TABLES[d.start] || 1;
       if (nE) conditions(nE);
       if (d.start === 'combined') combined();
@@ -169,6 +185,11 @@
     rm.addEventListener('click', () => app.setVal(key, 'surge', null));
     const row = el('div', { class: 'btn-row' });
     row.appendChild(rm);
+    if (inherits && app.isOv(key, 'surge')) {
+      const back = el('button', { class: 'btn small', type: 'button', id: `sd-${id}-inherit` }, F.esc(tx('inheritAll')));
+      back.addEventListener('click', () => app.clearOv(key, 'surge'));
+      row.appendChild(back);
+    }
     s.appendChild(row);
   });
 

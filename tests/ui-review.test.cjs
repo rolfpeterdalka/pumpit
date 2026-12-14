@@ -1128,7 +1128,8 @@ console.log('\nA field inside a block of a scenario follows the parent');
   fresh();
   M.setField(app.model, 's1', 'j:1', 'pipeK.1', { kOut: 0.5, kIn: 9 });
   ok('I6 a file of before holds the whole entry', own('j:1|') === 'j:1|pipeK.1');
-  reopen(JSON.stringify(app.model));
+  // (a file of before: version 1, which the opening splits; review of ba4ac5e, item 74)
+  reopen(JSON.stringify(Object.assign(app.model, { version: 1 })));
   ok('I6 opened: only K arriving stays in the child, the flow as before', own('j:1|') === 'j:1|pipeK.1.kIn' && pk('s1').kIn === 9 && pk('s1').kOut === 0.5, own('j:1|'));
   app.model.scenarios.current = 's1';
   M.setField(app.model, 'base', 'j:1', 'pipeK.1.kOut', 100);
@@ -1165,7 +1166,7 @@ console.log('\nA field inside a block of a scenario follows the parent');
   M.setField(app.model, 's1', 'p:1', 'material.sch', '10S');
   M.setField(app.model, 's1', 'p:1', 'geometry.d', { value: M.catalogueBore({ kind: 'stainless', nps: '6', sch: '10S' }), unit: 'mm' });
   M.setField(app.model, 's1', 'p:1', 'friction', { model: 'roughness', eps: { value: 0.015, unit: 'mm' }, rel: 0.0001, f: 0.02, C: 120 });
-  reopen(JSON.stringify(app.model));
+  reopen(JSON.stringify(Object.assign(app.model, { version: 1 })));
   ok('I7 a file of before: the friction becomes its roughness alone, 0.015 mm', own('p:1|') === 'p:1|friction.eps,p:1|geometry.d,p:1|material.kind,p:1|material.sch' && eps() === 0.015, own('p:1|'));
   app.model.scenarios.current = 's1';
   app.clearOv('p:1', 'friction.eps');
@@ -3085,6 +3086,281 @@ console.log('\nA paste carries the event a junction keeps while it starts by the
   const ev = m.events.find((e) => e.name === (j5 && j5.time.combined));
   ok('ba4ac5e-16 the copy of a junction that starts by the clock with an event kept watches the copied line', !!ev && ev.name !== 'Cut' && ev.cond.obj === 'j:' + j4.id && m.events[0].cond.obj === 'j:1',
     JSON.stringify(m.events) + ' ' + (j5 && j5.time.combined));
+}
+
+// Review of ba4ac5e (continuation), block A: the scenarios keep what is theirs
+console.log('\nReview of ba4ac5e: a scenario keeps what is its own');
+{
+  const cA = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  cA.requestAnimationFrame = () => 0;
+  const PA = cA.PumpIt, UI = PA.ui, M = PA.model, q = M.q;
+  const wraps = [], built = [];
+  let pumpDef = null;
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (t, x, o, fn) => fn() };
+  UI.canvas = { dropDraft() {}, fitSchematic() {} };
+  UI.scene3d = { carryView() {}, ensureVisible() {} };
+  const sections = [];
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  const div = () => new Node('div');
+  UI.forms = { section: div, hint: div, chk: div, sel: div, qty: div, num: div, readout: div, idOf: (k, p) => k + '-' + p, unitOptions: () => '',
+    wrap: (objKey, p, label, ctl, opts = {}) => { wraps.push({ objKey, path: p, label, ctl, opts }); const d = div(); d.appendChild(ctl); return d; } };
+  UI.pointTable = { build: (o) => { built.push(o); return div(); } };
+  UI.junctionTypes = { SVG: { stroke: '', fill: '' }, register: (type, def) => { if (type === 'pump') pumpDef = def; }, get: () => ({}) };
+  PA.view3d = PA.view3d || {}; PA.view3d.solid = PA.view3d.solid || {};
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), cA, { filename: f });
+  run('src/ui/app/state.js');
+  const app = PA.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/app/files.js');
+  run('src/ui/time/data-section.js');
+  run('src/ui/time/tank-section.js');
+  run('src/ui/junctions/pump.js');
+  run('src/ui/surge/junction-section.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, recalc() {}, closeTransient() {}, okResults: () => null, timeOn: () => true, surgeOn: () => false, timeRun: () => null, surgeRun: () => null });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));
+  const pick = (host, id, v) => { const sel = find(host, id); sel.value = v; (sel.listeners.change || []).forEach((fn) => fn()); };
+  const render = (id) => { const host = div(); built.length = 0; wraps.length = 0; sections.forEach((fn) => fn(host, id)); return host; };
+  const inB = (fn) => { app.model.scenarios.current = 's1'; try { return fn(); } finally { app.model.scenarios.current = 'base'; } };
+  const fresh = (m) => { app.model = m; app.undoStack = []; app.redoStack = []; M.addScenario(m, 'base', 'B'); m.scenarios.current = 'base'; return m; };
+  const liquid = (m) => { m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') }; m.system.patm = q(101.325, 'kPa(a)'); return m; };
+  const air = (m, mode) => Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: Object.assign(M.newGasFluid(), { gas: 'air', T: q(300, 'K'), Z: 1 }) });
+  const J = (m, type, id, props) => { m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props)); };
+  const P = (m, id, a, b, L, D) => { const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(D * 1000, 'mm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); };
+  const flowOf = (m, sid, pid = 1) => { const r = PA.solver.run(M.effective(m, sid)); return r.ok ? r.pipes[pid].m : NaN; };
+  const reopen = () => app.loadModel(JSON.parse(JSON.stringify(app.model)), { fit: false });
+
+  // item 61 A: a valve shut in the child only; the base tries a check valve and comes back: the child stays shut
+  {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(30, 'm'), surfP: q(0, 'kPa(g)') }); J(m, 'valve', 2, { lossModel: 'K', K: 1 }); J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+    P(m, 1, 1, 2, 10, 0.1); P(m, 2, 2, 3, 10, 0.1); m.nextId = { p: 3, j: 4 };
+    inB(() => app.setVal('j:2', 'closed', true));
+    const base0 = flowOf(m, 'base');
+    app.changeType(2, 'check');
+    const mid = flowOf(m, 's1');
+    app.changeType(2, 'valve');
+    reopen();
+    ok('ba4ac5e-61 a valve shut in a child stays shut through a check valve tried in the base and back, and a reopening',
+      base0 > 1 && Math.abs(mid) < 1e-9 && Math.abs(flowOf(app.model, 's1')) < 1e-9 && Math.abs(flowOf(app.model, 'base') - base0) < 1e-9 && M.effective(app.model, 's1').junctions[1].K === 1, `${base0} ${mid}`);
+  }
+  // item 61 B: a gas source at 450 K in the child; the base makes it a reservoir: the child keeps 450 K
+  {
+    const m = fresh(M.newModel());
+    air(m, 'adiabatic');
+    J(m, 'pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation' }); J(m, 'pressure', 2, { P: q(480, 'kPa(a)'), ptype: 'stagnation' });
+    P(m, 1, 1, 2, 100, 0.1); m.nextId = { p: 2, j: 3 };
+    inB(() => app.setVal('j:1', 'gasT', q(450, 'K')));
+    const hot = flowOf(m, 's1');
+    app.changeType(1, 'reservoir');
+    app.setVals('j:1', [['surfP', q(500, 'kPa(a)')], ['liquidElev', q(0, 'm')]]);
+    reopen();
+    const child = flowOf(app.model, 's1'), base = flowOf(app.model, 'base');
+    ok('ba4ac5e-61 the supply temperature of a gas source of a child stays through a change of type of the base (0.682896 kg/s, not 0.836373)',
+      Math.abs(child - hot) < 1e-6 && Math.abs(child - 0.682896) < 2e-6 && Math.abs(base / child - Math.sqrt(450 / 300)) < 1e-3, `${hot} ${child} ${base}`);
+  }
+  // item 72: a tank tried in a child and restored to the infinite reservoir of the base is infinite after an opening and
+  // an undo
+  const tankLine = () => {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(1, 'm'), surfP: q(0, 'kPa(g)') }); J(m, 'flow', 2, { Q: q(10, 'L/s'), dir: 'out' });
+    P(m, 1, 1, 2, 10, 0.1); m.nextId = { p: 2, j: 3 };
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(1500, 's'), step: q(10, 's'), method: 'forward' });
+    return m;
+  };
+  {
+    tankLine();
+    inB(() => pick(render(1), 'tk-1-model', 'open'));
+    const tried = PA.time.tanks.isFinite(M.effective(app.model, 's1').junctions[0]);
+    inB(() => app.clearOv('j:1', 'tank.model'));
+    app.setVal('j:1', 'name', 'Source');
+    app.undo();
+    const afterUndo = PA.time.tanks.isFinite(M.effective(app.model, 's1').junctions[0]);
+    reopen();
+    const r = PA.time.run(M.effective(app.model, 's1'));
+    ok('ba4ac5e-72 a tank restored to the infinite reservoir of the base stays infinite after an undo and an opening (15 m³ delivered)',
+      tried && !afterUndo && !PA.time.tanks.isFinite(M.effective(app.model, 's1').junctions[0]) && r.ok && Math.abs(r.totals.flows[2].V - 15) < 1e-6, `${tried} ${afterUndo} ${r.ok && r.totals.flows[2].V}`);
+  }
+  // item 73: own ordinates of a child; its start tried on an event and restored: the ordinates stay
+  const pressLine = () => {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'stagnation' }); J(m, 'flow', 2, { Q: q(10, 'L/s'), dir: 'out' });
+    P(m, 1, 1, 2, 10, 0.1); m.nextId = { p: 2, j: 3 };
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's'), method: 'forward' });
+    return m;
+  };
+  {
+    const m = pressLine();
+    m.junctions[0].time = { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1, 3], v: [300, 300, 300], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' };
+    inB(() => app.setVal('j:1', 'time.tables', [{ t: [0, 1, 3], v: [200, 220, 220], tUnit: 's', vUnit: 'kPa(a)' }]));
+    const marks = inB(() => ['time.what', 'time.basis', 'time.start'].filter((p) => app.isOv('j:1', p)).join());
+    inB(() => { render(1); pick(render(1), 'td-1-start', 'single'); });
+    inB(() => { render(1); wraps.find((w) => w.path === 'time.start').opts.restore(); });
+    reopen();
+    const d = M.effective(app.model, 's1').junctions[0].time;
+    ok('ba4ac5e-73 the start of a child restored keeps its ordinates (220 kPa(a)), and ordinates alone mark no other field',
+      marks === '' && d.start === 'time' && d.tables[0].v.join() === '200,220,220' && !inB(() => app.isOv('j:1', 'time.start')), `${marks} ${JSON.stringify(d)}`);
+  }
+  // item 74: data a child made while the base had none stay its own after an opening: the base's later edits leave them
+  {
+    const m = pressLine();
+    inB(() => app.setVal('j:1', 'time', { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 3, 6], v: [200, 350, 350], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' }));
+    app.setVal('j:1', 'time', { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 3, 6], v: [200, 220, 220], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' });
+    reopen();
+    app.setVal('j:1', 'time.interp', 'linear');
+    const interp = M.effective(app.model, 's1').junctions[0].time.interp;
+    app.setVal('j:1', 'time', null);
+    const d = M.effective(app.model, 's1').junctions[0].time;
+    ok('ba4ac5e-74 data of a child of its own stay whole after an opening: the base changing its interpolation and removing its data leave them',
+      interp === 'step' && d && d.tables[0].v.join() === '200,350,350' && d.interp === 'step' && app.model.version === 2, `${interp} ${JSON.stringify(d)}`);
+    const old = JSON.parse(JSON.stringify(app.model));
+    old.version = 1;
+    old.scenarios.list[1].overrides = { 'j:1|time': Object.assign(M.clone(M.effective(app.model, 's1').junctions[0].time), { interp: 'linear' }) };
+    app.setVal('j:1', 'time', { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 3, 6], v: [200, 220, 220], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' });
+    old.junctions[0].time = M.clone(app.model.junctions[0].time);
+    app.loadModel(old, { fit: false });
+    ok('ba4ac5e-74 a file of version 1 is still split on opening', Object.keys(app.model.scenarios.list[1].overrides).sort().join() === 'j:1|time.interp,j:1|time.tables', Object.keys(app.model.scenarios.list[1].overrides).join());
+  }
+  // item 76: a custom gas made from air in a child keeps the data of air while the base tries hydrogen and comes back
+  {
+    const m = fresh(M.newModel());
+    air(m, 'adiabatic');
+    J(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'stagnation' }); J(m, 'valve', 2, { lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 }); J(m, 'pressure', 3, { P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+    P(m, 1, 1, 2, 10, 0.1); P(m, 2, 2, 3, 10, 0.1); m.nextId = { p: 3, j: 4 };
+    const f0 = flowOf(m, 'base');
+    const lib = (id) => PA.fluids.gasById(id);
+    inB(() => app.setVals('sys', [['fluidGas.gas', 'custom'], ['fluidGas.name', lib('air').label], ['fluidGas.MW', lib('air').MW], ['fluidGas.k', lib('air').k], ['fluidGas.mu', q(0.018133, 'cP')]], { own: true }));
+    const h2 = PA.fluids.GASES.find((g) => /^H2$|hydrogen/i.test(g.id + ' ' + g.label)) || PA.fluids.GASES[1];
+    app.setVal('sys', 'fluidGas.gas', h2.id);
+    app.setVals('sys', [['fluidGas.gas', 'custom'], ['fluidGas.name', h2.label], ['fluidGas.MW', h2.MW], ['fluidGas.k', h2.k]]);
+    app.setVal('sys', 'fluidGas.gas', 'air');
+    reopen();
+    const g = M.effective(app.model, 's1').system.fluidGas;
+    ok('ba4ac5e-76 a custom air of a child keeps its molar mass and k while the base tries hydrogen (0.637224 kg/s)',
+      g.MW === lib('air').MW && g.k === lib('air').k && Math.abs(flowOf(app.model, 's1') - f0) < 2e-6 && Math.abs(flowOf(app.model, 'base') - f0) < 1e-9, `${g.MW} ${g.k} ${f0} ${flowOf(app.model, 's1')}`);
+  }
+  // item 77: a table a child makes from its own section of 1 m² stays 10 m³ at 10 m when the base makes one of 10 m²
+  {
+    const m = tankLine();
+    m.junctions[0].tank = Object.assign(PA.time.tanks.newTank(m.junctions[0]), { model: 'open', bottom: q(0, 'm'), height: q(10, 'm'), area: q(10, 'm²'), level: q(5, 'm') });
+    inB(() => app.setVal('j:1', 'tank.area', q(1, 'm²')));
+    app.setVal('j:1', 'tank.area', q(1, 'm²'));
+    pick(render(1), 'f-j_1-tank_shape', 'table');
+    pick(render(1), 'f-j_1-tank_shape', 'constant');
+    app.setVal('j:1', 'tank.area', q(10, 'm²'));
+    inB(() => pick(render(1), 'f-j_1-tank_shape', 'table'));
+    pick(render(1), 'f-j_1-tank_shape', 'table');
+    pick(render(1), 'f-j_1-tank_shape', 'constant');
+    reopen();
+    const tb = M.effective(app.model, 's1').junctions[0].tank.table;
+    ok('ba4ac5e-77 the table a child made from its own section stays its own (10 m³ at 10 m)', tb && tb.V.join() === '0,10' && tb.h.join() === '0,10', JSON.stringify(tb));
+  }
+  // item 78: θ, WH and WB of a child stay together while the base spreads its rows otherwise
+  {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(150, 'kPa(a)') });
+    J(m, 'pump', 2, { mode: 'controlFlow', setQ: q(0.15, 'm³/s'), curve: { x: [0, 0.1, 0.2], y: [70, 60, 30], xUnit: 'm³/s', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1 });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+    P(m, 1, 1, 2, 10, 0.3); P(m, 2, 2, 3, 500, 0.3); m.nextId = { p: 3, j: 4 };
+    const th = [0, 10, 180, 190, 200, 360], wh = [-0.5, -0.4, 1.6, 1.4, 1.2, -0.5], wb = [0.6, 0.7, -0.8, -0.9, -1, 0.6];
+    m.junctions[1].fourQuad = { use: true, ref: 'steady', theta: th.slice(), wh: wh.slice(), wb: wb.slice() };
+    const edit = (rows) => { const host = div(); built.length = 0; pumpDef.surge(host, { key: 'j:2', j: M.getObj(app.eff(), 'j:2'), f: UI.forms, curveEditor: div }); built.find((b) => /fourQuad|four/.test(b.id || '') || b.ys2).onChange(rows); };
+    inB(() => edit({ xs: th.slice(), ys: wh.map((x, i) => (th[i] === 180 ? 1.5 : x)), ys2: wb.slice() }));
+    edit({ xs: [0, 10, 180, 190, 193, 200, 360], ys: [-0.5, -0.4, 1.6, 1.4, 1.34, 1.2, -0.5], ys2: [0.6, 0.7, -0.8, -0.9, -0.93, -1, 0.6] });
+    reopen();
+    const fq = M.effective(app.model, 's1').junctions[1].fourQuad;
+    ok('ba4ac5e-78 the four-quadrant table of a child stays one table (its 1.5 at 180°) while the base spreads its rows otherwise',
+      fq.theta.join() === th.join() && fq.wh[2] === 1.5 && fq.wb.join() === wb.join(), JSON.stringify(fq));
+  }
+  const tick = (host, id, on) => { const c = find(host, id); c.checked = on; (c.listeners.change || []).forEach((fn) => fn()); };
+  // item 71: a hidden column of temperatures follows a change of the basis and of the unit of the times
+  {
+    const gasLine = (mode) => {
+      const m = fresh(M.newModel());
+      air(m, mode);
+      J(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'stagnation', gasT: q(100, '°C') }); J(m, 'valve', 2, { lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 }); J(m, 'pressure', 3, { P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+      P(m, 1, 1, 2, 10, 0.1); P(m, 2, 2, 3, 10, 0.1); m.nextId = { p: 3, j: 4 };
+      Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's'), method: 'forward' });
+      m.junctions[0].time = { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1, 3], v: [300, 300, 300], tUnit: 's', vUnit: 'kPa(a)', v2: [100, 300, 300], v2Unit: '°C' }], repeat: false, interp: 'step' };
+      return m;
+    };
+    const at1 = () => { reopen(); const r = PA.time.run(M.effective(app.model, 'base')); return r.ok ? r.series.pipes[1].m[1] : NaN; };
+    gasLine('adiabatic'); pick(render(1), 'td-1-basis', 'relative');
+    const shown = at1();
+    gasLine('isothermal'); pick(render(1), 'td-1-basis', 'relative'); app.setVal('sys', 'gasMode', 'adiabatic');
+    const viaIso = at1(), isoT = app.model.junctions[0].time.tables[0];
+    gasLine('adiabatic'); tick(render(1), 'td-1-second', false); pick(render(1), 'td-1-basis', 'relative'); tick(render(1), 'td-1-second', true);
+    const viaOff = at1(), offT = app.model.junctions[0].time.tables[0];
+    gasLine('adiabatic'); tick(render(1), 'td-1-second', false);
+    const tUnit = (xs, u) => { render(1); built.find((b) => b.id === 'td-1-t0').onChange({ xs, ys: [300, 300, 300], ys2: undefined, xUnit: u, yUnit: 'kPa(a)' }); };
+    tUnit([0, 1 / 60, 3 / 60], 'min'); tUnit([0, 1, 3], 's'); tick(render(1), 'td-1-second', true);
+    const viaUnit = at1(), unitT = app.model.junctions[0].time.tables[0];
+    ok('ba4ac5e-71 300 °C stays 573.15 K by every path: shown, hidden by the isothermal mode, switched off, and through a change of the unit of the times',
+      Math.abs(shown - 0.455725) < 2e-6 && Math.abs(viaIso - shown) < 1e-9 && Math.abs(viaOff - shown) < 1e-9 && Math.abs(viaUnit - shown) < 1e-9
+      && Math.abs(isoT.v2[1] - 153.597748895) < 1e-6 && isoT.v2Unit === '%' && Math.abs(offT.v2[1] - 153.597748895) < 1e-6 && unitT.v2.join() === '100,300,300' && unitT.v2Unit === '°C',
+      `${shown} ${viaIso} ${viaOff} ${viaUnit} ${JSON.stringify(isoT)} ${JSON.stringify(offT)} ${JSON.stringify(unitT)}`);
+  }
+  // item 79: a child with tables of its own keeps its repetition and interpolation when the base chooses a trip
+  {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(150, 'kPa(a)') });
+    J(m, 'pump', 2, { mode: 'curve', curve: { x: [0, 0.1, 0.2], y: [70, 60, 30], xUnit: 'm³/s', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1, rpm: q(1750, 'rpm'), inertia: q(10, 'kg·m²') });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+    P(m, 1, 1, 2, 10, 0.3); P(m, 2, 2, 3, 500, 0.3); m.nextId = { p: 3, j: 4 };
+    for (const p of m.pipes) p.surge = { wave: 'given', a: q(1000, 'm/s') };
+    m.solution.time.on = false;
+    m.solution.surge = Object.assign(PA.surge.inputs.newControl(), { on: true });
+    m.junctions[1].surge = { use: true, what: 'speed', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 1, 2], v: [100, 100, 100], tUnit: 's', vUnit: '%' }], repeat: true, interp: 'linear' };
+    app.surgeOn = () => true; app.timeOn = () => false;
+    inB(() => { app.setVal('j:2', 'surge.tables', [{ t: [0, 1, 2], v: [100, 80, 100], tUnit: 's', vUnit: '%' }]); app.setVal('j:2', 'surge.interp', 'step'); });
+    const before = JSON.stringify(M.effective(app.model, 's1').junctions[1].surge);
+    pick(render(2), 'sd-2-what', 'trip');
+    reopen();
+    const d = M.effective(app.model, 's1').junctions[1].surge;
+    app.surgeOn = () => false; app.timeOn = () => true;
+    ok('ba4ac5e-79 a child with tables of its own keeps its speed, its repetition and its interpolation when the base chooses a trip',
+      app.model.junctions[1].surge.what === 'trip' && d.what === 'speed' && d.repeat === true && d.interp === 'step' && d.tables[0].v.join() === '100,80,100' && M.validate(M.effective(app.model, 's1')).ok, before + ' → ' + JSON.stringify(d));
+  }
+  // items 80 and 81: the size and the roughness of a pipe of a child
+  const pipeLine = () => {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'pressure', 1, { P: q(400, 'kPa(a)'), ptype: 'stagnation' }); J(m, 'pressure', 2, { P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+    const p = M.newPipe(1, 1, 2); p.length = q(500, 'm'); p.friction = { model: 'roughness', eps: q(0.046, 'mm'), rel: 0.0001, f: 0.02, C: 120 }; m.pipes.push(p);
+    m.nextId = { p: 2, j: 3 };
+    return m;
+  };
+  const bore = (sid) => M.getObj(M.effective(app.model, sid), 'p:1').geometry.d.value;
+  {
+    pipeLine();
+    app.setVal('p:1', 'material.kind', 'ductile'); app.setVal('p:1', 'material.nps', '125');
+    inB(() => { app.setVal('p:1', 'material.kind', 'hdpe'); app.setVal('p:1', 'material.nps', '125'); app.setVal('p:1', 'material.sch', '11'); });
+    const was = bore('s1');
+    app.setVal('p:1', 'material.nps', '150');
+    reopen();
+    const mat = M.getObj(M.effective(app.model, 's1'), 'p:1').material;
+    pipeLine();
+    app.setVal('p:1', 'material.kind', 'hdpe'); app.setVal('p:1', 'material.nps', '20');
+    inB(() => { app.setVal('p:1', 'material.kind', 'steel'); app.setVal('p:1', 'material.nps', '20'); app.setVal('p:1', 'material.sch', '40'); });
+    const was2 = bore('s1');
+    app.setVal('p:1', 'material.nps', '125'); app.setVal('p:1', 'material.nps', '20');
+    reopen();
+    ok('ba4ac5e-80 a size chosen in a child from a catalogue of other sizes stays its own (polyethylene 125 under ductile iron DN 150, steel NPS 20 under polyethylene 20 mm)',
+      mat.kind === 'hdpe' && mat.nps === '125' && Math.abs(was - 102.2) < 0.01 && Math.abs(bore('s1') - 477.82) < 0.01 && was2 === bore('s1'), `${was} ${JSON.stringify(mat)} ${was2} ${bore('s1')}`);
+  }
+  {
+    pipeLine();
+    app.setVal('p:1', 'friction.eps', q(0.8, 'mm'));
+    inB(() => app.setVal('p:1', 'material.kind', 'hdpe'));
+    app.setVal('p:1', 'friction.model', 'explicitF'); app.setVal('p:1', 'friction.f', 0.03); app.setVal('p:1', 'friction.model', 'roughness');
+    inB(() => app.clearOv('p:1', 'material'));
+    const fr = M.getObj(M.effective(app.model, 's1'), 'p:1').friction, own81 = Object.keys(app.model.scenarios.list[1].overrides).join();
+    pipeLine();
+    app.setVal('p:1', 'friction.eps', q(0.8, 'mm'));
+    inB(() => { app.setVal('p:1', 'material.kind', 'hdpe'); app.setVal('p:1', 'friction.eps', q(0.01, 'mm')); app.clearOv('p:1', 'material'); });
+    const typed = M.getObj(M.effective(app.model, 's1'), 'p:1').friction.eps.value;
+    ok('ba4ac5e-81 the steel restored in a child takes back the inherited roughness of 0.8 mm whatever the inactive factor of the base; a roughness typed in the child stays',
+      fr.eps.value === 0.8 && own81 === '' && typed === 0.01, `${JSON.stringify(fr)} [${own81}] ${typed}`);
+  }
 }
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

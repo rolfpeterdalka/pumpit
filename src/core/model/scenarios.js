@@ -81,8 +81,11 @@
     return true;
   }
 
-  // edit: equal to the inherited value = relink to the parent; different = break the link of that attribute only
-  function setField(m, sid, objKey, path, value) {
+  // edit: equal to the inherited value = relink to the parent; different = break the link of that attribute only.
+  // own: the value is the scenario's even when equal to the parent's, which may be a value the parent does not use (the
+  // molar mass of a custom gas copied from air, equal to the hidden one of the parent: when the parent chose hydrogen,
+  // the custom air of the child took its molar mass; item 76 of the review of ba4ac5e)
+  function setField(m, sid, objKey, path, value, own = false) {
     const s = scen(m, sid);
     if (!s.parent) {
       const o = M.getObj(m, objKey);
@@ -97,7 +100,8 @@
     for (const ok of Object.keys(s.overrides)) if (ok.startsWith(k + '.')) delete s.overrides[ok];
     const inherited = effValue(m, s.parent, objKey, path);
     // (a block that could not be split still holds the field: the value stays an override of its own)
-    if (split && M.deepEqual(inherited, value)) delete s.overrides[k];
+    if (split && !own && M.deepEqual(inherited, value)) delete s.overrides[k];
+    else if (!split && value === undefined) intoBlock(s, objKey, path, value);
     else s.overrides[k] = M.clone(value);
     if (value === null) dropFragmentsBelow(m, sid, k);
   }
@@ -134,10 +138,31 @@
     const k = objKey + '|' + path;
     const split = splitAbove(m, s, objKey, path);
     for (const ok of Object.keys(s.overrides)) if (ok === k || ok.startsWith(k + '.')) delete s.overrides[ok];
-    if (!split) s.overrides[k] = M.clone(effValue(m, s.parent, objKey, path));
+    if (!split) {
+      const v = effValue(m, s.parent, objKey, path);
+      if (v === undefined) intoBlock(s, objKey, path, v);
+      else s.overrides[k] = M.clone(v);
+    }
+  }
+  // A field the parent lacks, in a block of the scenario that cannot be split (the parent has no such block): the field
+  // leaves the block itself. An override of undefined held it only in memory: a file, a download and an undo step
+  // (JSON) dropped it, and the value of the block came back (a tank restored to the infinite reservoir of the base was
+  // an open tank again on the next opening; item 72 of the review of ba4ac5e).
+  function intoBlock(s, objKey, path) {
+    delete s.overrides[objKey + '|' + path];
+    const ps = path.split('.');
+    for (let n = ps.length - 1; n >= 1; n--) {
+      const up = objKey + '|' + ps.slice(0, n).join('.');
+      if (!(up in s.overrides)) continue;
+      let o = s.overrides[up];
+      for (const p of ps.slice(n, -1)) o = o && typeof o === 'object' ? o[p] : undefined;
+      if (o && typeof o === 'object') delete o[ps[ps.length - 1]];
+      return;
+    }
   }
 
-  // A file written before the fields of these blocks were saved one by one: the overrides of a whole block of the
+  // A file written before the fields of these blocks were saved one by one (version 1; normalize in src/ui/app/files.js
+  // calls it for those only): the overrides of a whole block of the
   // friction of a pipe, of the losses at the pipes of a junction or of the time data of a junction (of the time
   // simulation and of the water hammer: review of f309c58, item 3) become overrides of the fields that differ from the
   // parent, from the base to the leaves; no effective value changes.

@@ -61,7 +61,8 @@
   }
 
   // label + control; an overridden attribute gets a dot that restores the inherited value; opts.info: a note, whose
-  // "i" stands next to the label (outside it, so the label alone stays the name of the control)
+  // "i" stands next to the label (outside it, so the label alone stays the name of the control); opts.paths: the paths
+  // the field stands for (any one overridden marks it), opts.restore: what its dot does instead of restoring path
   function wrap(objKey, path, label, ctl, opts = {}) {
     if (!(rec && rec[objKey + '|' + path] && rec[objKey + '|' + path].label)) remember(objKey, path, { label });
     const f = el('div', { class: 'field' + (opts.check ? ' check' : '') + (opts.wide ? ' wide' : '') });
@@ -71,10 +72,10 @@
     if (opts.bare) lab.classList.add('sr-label');
     if (opts.title) lab.title = opts.title;
     // derived: a value that follows from other fields (the section of a catalogue pipe), with no restore of its own
-    if (objKey && !opts.derived && app.isOv(objKey, path)) {
+    if (objKey && !opts.derived && (opts.paths || [path]).some((p) => app.isOv(objKey, p))) {
       f.classList.add('overridden');
       const dot = el('button', { class: 'ov-dot', type: 'button', title: t('inspector.fields.overridden'), 'aria-label': t('inspector.fields.restore') });
-      dot.addEventListener('click', () => app.clearOv(objKey, path));
+      dot.addEventListener('click', () => (opts.restore ? opts.restore() : app.clearOv(objKey, path)));
       lab.prepend(dot);
     }
     const c = el('div', { class: 'ctl' });

@@ -278,6 +278,7 @@ PumpIt.i18n.add('en', {
       start: 'Start',
       startHint: 'By the clock, the time of the table is the time of the run. After an event, it counts from the step where the event fired, and the table applies from the next step on.',
       remove: 'Remove the water hammer data',
+      inheritAll: 'Restore all the water hammer data of the parent scenario',
       pump: {
         notCurve: 'A table of speed or a trip needs the pump running on its curve, and a start the pump on its curve, off and closed (its mode and state, above). The four-quadrant data serve any pump with a curve.',
         inertia: 'Moment of inertia',

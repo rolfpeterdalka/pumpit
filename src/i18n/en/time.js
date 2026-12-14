@@ -136,6 +136,7 @@ PumpIt.i18n.add('en', {
       stopModes: { closed: 'Closed, no flow', open: 'Open, flow goes through' },
       stopModeHint: 'A speed or a pressure ratio of 0 or less stops the pump. Closed, it blocks the flow as a check valve would.',
       remove: 'Remove the time data',
+      inheritAll: 'Restore all the time data of the parent scenario',
       cond: {
         q: 'Quantity',
         obj: 'Object',

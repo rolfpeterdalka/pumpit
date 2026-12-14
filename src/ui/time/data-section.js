@@ -75,19 +75,27 @@
       if (!Number.isFinite(y)) throw new Error('not finite');
       return +y.toPrecision(12);
     };
+    // The temperature of a second column: % of the absolute steady temperature, or a temperature. A column the panel
+    // does not show follows too, hidden in the isothermal mode or switched off (item 71 of the review of ba4ac5e: 300 °C
+    // left as such in a relative table read 300 % of 373.15 K, and a column switched off came back as 100 %); without the
+    // steady temperature the basis does not change.
+    const Tu = tempUnit(), K = (x, u) => U.toSI(x, u, 'temperature');
+    let T0K = NaN;
+    try { T0K = PumpIt.junctionTypes.shared.gasTemperature.steady(j, (x, c) => U.toSI(x.value, x.unit, c), { T: PumpIt.fluids.evaluateGas(app.eff().system).T }); } catch (e) { /* not known */ }
+    const second = (tb, col, uKey) => {
+      const xs = tb[col];
+      if (!Array.isArray(xs) || xs.length !== tb.t.length || (tb[uKey] === '%') === (v === 'relative')) return;
+      if (!(T0K > 0)) throw new Error('no steady temperature');
+      tb[col] = v === 'relative' ? xs.map((x) => +((K(x, tb[uKey]) / T0K) * 100).toPrecision(12)) : xs.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(12));
+      tb[uKey] = v === 'relative' ? '%' : Tu;
+    };
     try {
       return tables.map((tb0) => {
         const tb = M.clone(tb0);
         tb.v = tb0.v.map((x) => conv(x, tb0.vUnit));
         tb.vUnit = unit;
-        // the temperature of a second column: % of the absolute steady temperature, or a temperature
-        if (qt.second && PumpIt.time.tables.hasSecond(tb)) {
-          const K = (x, u) => U.toSI(x, u, 'temperature'), T0 = steady2In(j, qt, 'absolute'), Tu = tempUnit();
-          const T0K = K(T0, Tu);
-          if (v === 'relative' && T0K > 0) tb.v2 = tb.v2.map((x) => +((K(x, tb.v2Unit) / T0K) * 100).toPrecision(12));
-          else if (v === 'absolute' && T0K > 0) tb.v2 = tb.v2.map((x) => +U.fromSI((x / 100) * T0K, Tu, 'temperature').toPrecision(12));
-          tb.v2Unit = v === 'relative' ? '%' : Tu;
-        }
+        second(tb, 'v2', 'v2Unit');
+        second(tb, 'v2Off', 'v2UnitOff');
         return tb;
       });
     } catch (e) { return null; }
@@ -120,7 +128,11 @@
     // A scenario below with tables of its own keeps the quantity and the basis its numbers were typed in: the quantity
     // or the basis changed above made its level of 1 m a surface pressure of 50 % (the flow reversed), and its 40 % of
     // the steady opening an opening of 40 % (items 35 and 36 of the review of f1e1e59)
-    const m = app.model, sid = m.scenarios.current, fields = ['what', 'basis'].filter((x) => !M.deepEqual(d[x], next[x]));
+    // ... and the options its tables run with that the edit removes (the repetition and the interpolation, gone with
+    // the tables of a speed when the parent chose a trip: the second cycle of the child ran at 100 % instead of its
+    // 80 %, or its data failed the checklist; item 79 of the review of ba4ac5e)
+    const m = app.model, sid = m.scenarios.current;
+    const fields = ['what', 'basis'].filter((x) => !M.deepEqual(d[x], next[x])).concat(whole ? Object.keys(d).filter((x) => next[x] === undefined && x !== 'tables') : []);
     const tablesKey = key + '|' + path + '.tables';
     const ownTables = (id) => Object.keys((m.scenarios.list.find((x) => x.id === id) || {}).overrides || {}).some((k) => k === tablesKey || k.startsWith(tablesKey + '.'));
     const desc = fields.length ? M.descendants(m, sid).filter(ownTables) : [];
@@ -190,7 +202,14 @@
       return;
     }
     const write = (fn) => writeData(key, 'time', fn);
-    const field = (label, ctl, opts) => UI.forms.wrap(key, 'time', label, ctl, opts);
+    // The mark of a field names that field, and its dot restores that field: the dot of the start brought back the whole
+    // data of the parent, with them the ordinates the scenario typed, and ordinates of its own marked the quantity, the
+    // basis and the start as changed (item 73 of the review of ba4ac5e). Data of a scenario whose parent has none are its
+    // own as a whole; the whole data come back by a command of their own.
+    const sc = app.model.scenarios.list.find((x) => x.id === app.model.scenarios.current);
+    const parentData = () => { const pd = sc && sc.parent ? M.effValue(app.model, sc.parent, key, 'time') : null; return pd && typeof pd === 'object' ? pd : null; };
+    const inherits = !!parentData();
+    const field = (label, ctl, opts, sub) => UI.forms.wrap(key, inherits && sub ? 'time.' + sub : 'time', label, ctl, opts);
     const select = (id2, options, value, onChange) => {
       const sel = el('select', { id: `td-${id}-${id2}` }, options.map(([v, l]) => F.option(v, l, String(v) === String(value))).join(''));
       sel.addEventListener('change', () => onChange(sel.value));
@@ -203,7 +222,7 @@
     // stays; tables the user typed go only after a confirmation
     s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => {
       changeQuantity(key, 'time', qs, v, steadyIn, (n, lo, nq) => { n.what = nq.what; n.tables = freshTables(lo, nq, n, steadyIn, unitFor); });
-    })));
+    }), {}, 'what'));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
     // absolute or relative values: the numbers of the tables follow, when the steady value is known
     s.appendChild(field(tx('basis'), select('basis', PumpIt.time.inputs.BASES.map((b) => [b, tx('bases.' + b)]), d.basis, (v) => {
@@ -215,9 +234,9 @@
         n.tables = tables; n.basis = v;
       });
       if (none) { app.toast(tx('basisNoSteady')); app.renderAll(); }
-    }), { info: tx('basisHint') }));
+    }), { info: tx('basisHint') }, 'basis'));
     // how the tables start: the conditions and the tables the trigger needs are added
-    s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, tx('starts.' + x)]), d.start, (v) => write((n) => {
+    const startAt = (n, v) => {
       n.start = v;
       n.when = n.when || [];
       while (n.when.length < E().EVENTS[v]) n.when.push(newCondition());
@@ -227,9 +246,19 @@
       // drops it
       if (v !== 'time') for (const tb of n.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((x) => x - t0); tb.origin = t0 + (tb.origin || 0); }
       if (v === 'time') for (const tb of n.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((x) => x + t0); delete tb.origin; }
-    })), { info: tx('startHint') }));
+    };
+    // the start of the parent back, with its conditions and its named event; the tables of the scenario stay its own
+    const restoreStart = () => write((n) => {
+      const pd = parentData();
+      if (!pd) return;
+      startAt(n, pd.start);
+      n.when = M.clone(pd.when || []);
+      if (typeof pd.combined === 'string') n.combined = pd.combined;
+    });
+    s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, tx('starts.' + x)]), d.start, (v) => write((n) => startAt(n, v))),
+      Object.assign({ info: tx('startHint') }, inherits ? { paths: ['time.start', 'time.when', 'time.combined'], restore: restoreStart } : {}), 'start'));
     // after an event, a table starts at its first point or where it takes the value in use (item 5 of D.10)
-    if (d.start !== 'time') s.appendChild(field(tx('resume'), select('resume', PumpIt.time.inputs.RESUMES.map((x) => [x, tx('resumes.' + x)]), d.resume || 'start', (v) => write((n) => { n.resume = v; })), { info: tx('resumeHint') }));
+    if (d.start !== 'time') s.appendChild(field(tx('resume'), select('resume', PumpIt.time.inputs.RESUMES.map((x) => [x, tx('resumes.' + x)]), d.resume || 'start', (v) => write((n) => { n.resume = v; })), { info: tx('resumeHint') }, 'resume'));
     const nE = E().EVENTS[d.start] || 0, nT = E().TABLES[d.start] || 1;
     const liveWhen = (e) => () => { const lo = app.effObj(key); return lo && lo.time && (lo.time.when || [])[e]; };
     for (let e = 0; e < nE; e++) s.appendChild(conditionBlock(`td-${id}-e${e}`, tx('event', { n: e + 1 }), (d.when || [])[e] || newCondition(), (c) => write((n) => { n.when = n.when || []; n.when[e] = c; }), liveWhen(e)));
@@ -255,13 +284,13 @@
           }
         }
       }));
-      s.appendChild(UI.forms.wrap(key, 'time', tx('secondT'), c, { check: true, info: tx('secondTHint') }));
+      s.appendChild(UI.forms.wrap(key, 'time', tx('secondT'), c, { check: true, info: tx('secondTHint'), derived: inherits }));
     }
     // a combined event: one of the named events of the model (the system window holds them)
     if (d.start === 'combined') {
       const names = (app.eff().events || []).map((x) => x.name).filter((x) => typeof x === 'string' && x);
       if (!names.length) s.appendChild(UI.forms.hint(F.esc(tx('combinedNone'))));
-      else s.appendChild(field(tx('combined'), select('combined', (names.includes(d.combined) ? [] : [['', '—']]).concat(names.map((x) => [x, x])), d.combined || '', (v) => write((n) => { n.combined = v; }))));
+      else s.appendChild(field(tx('combined'), select('combined', (names.includes(d.combined) ? [] : [['', '—']]).concat(names.map((x) => [x, x])), d.combined || '', (v) => write((n) => { n.combined = v; })), {}, 'combined'));
     }
     for (let i = 0; i < nT && i < d.tables.length; i++) {
       const tb = d.tables[i];
@@ -283,14 +312,17 @@
           // and the source supplied the steady one back in the adiabatic mode (item 6 of the review of ba4ac5e). A row
           // keeps its value by its place while the rows are as many, else by its time (a new time takes that of the row
           // before it)
+          // (and a change of the unit of the times keeps it: the times of before in the new unit; it dropped the column,
+          // item 71 of the review of ba4ac5e)
           if (!second && was) {
+            let tOld = was.t || [];
+            try { if (was.tUnit !== x.xUnit) tOld = tOld.map((tt) => U.fromSI(U.toSI(tt, was.tUnit, 'time'), x.xUnit, 'time')); } catch (e) { tOld = []; }
             const rowsOf = (col) => {
-              if (!Array.isArray(col) || col.length !== (was.t || []).length) return null;
+              if (!Array.isArray(col) || col.length !== tOld.length) return null;
               if (x.xs.length === col.length) return col.slice();
-              return x.xs.map((tt) => { let k = 0; for (let r = 0; r < was.t.length; r++) if (was.t[r] <= tt + 1e-12 * Math.max(1, Math.abs(tt))) k = r; return col[k]; });
+              return x.xs.map((tt) => { let k = 0; for (let r = 0; r < tOld.length; r++) if (tOld[r] <= tt + 1e-9 * Math.max(1, Math.abs(tt))) k = r; return col[k]; });
             };
-            const same = was.tUnit === x.xUnit;
-            const v2 = same && rowsOf(was.v2), off = same && rowsOf(was.v2Off);
+            const v2 = rowsOf(was.v2), off = rowsOf(was.v2Off);
             if (v2) Object.assign(n.tables[i], { v2, v2Unit: was.v2Unit });
             if (off) Object.assign(n.tables[i], { v2Off: off, v2UnitOff: was.v2UnitOff });
           }
@@ -306,6 +338,11 @@
     rm.addEventListener('click', () => app.setVal(key, 'time', null));
     const row = el('div', { class: 'btn-row' });
     row.appendChild(rm);
+    if (inherits && app.isOv(key, 'time')) {
+      const back = el('button', { class: 'btn small', type: 'button', id: `td-${id}-inherit` }, F.esc(tx('inheritAll')));
+      back.addEventListener('click', () => app.clearOv(key, 'time'));
+      row.appendChild(back);
+    }
     s.appendChild(row);
   });
 

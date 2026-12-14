@@ -278,6 +278,7 @@ PumpIt.i18n.add('pt-BR', {
       start: 'Início',
       startHint: 'Pelo relógio, o tempo da tabela é o tempo da corrida. Depois de um evento, ele conta do passo em que o evento disparou, e a tabela vale a partir do passo seguinte.',
       remove: 'Remover os dados do golpe de aríete',
+      inheritAll: 'Restaurar todos os dados de golpe de aríete do cenário pai',
       pump: {
         notCurve: 'Uma tabela de rotação ou uma parada precisa da bomba ligada na sua curva, e uma partida, da bomba na sua curva, desligada e fechada (o seu modo e estado, acima). Os dados de quatro quadrantes servem a qualquer bomba com curva.',
         inertia: 'Momento de inércia',

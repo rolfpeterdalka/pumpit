@@ -216,9 +216,15 @@
   // name (the K of an orifice, unused while it is sharp-edged) gives nothing to a valve, nor takes from one.
   // path: the field (or a path inside it) of the old junction; value: its value there; def and defaults: the new type;
   // from: the definition of the old type
+  // The manual shut of a valve and of a check valve is one field of the same meaning (their state of the moment, which the
+  // check valve finds on its own, is no field); the supply temperature of a gas source is that of every source type.
+  // Both pass with the type, in the base and in the overrides of the scenarios (item 61 of the review of ba4ac5e).
+  const GAS_SOURCES = new Set(['pressure', 'reservoir', 'flow', 'branch']);
   function keepsOnRetype(def, defaults, path, value, from) {
     const f = path.split('.')[0];
     if (f === 'name' || f === 'elevation') return true;
+    if (f === 'closed') return path === f && 'closed' in defaults && !!from && typeof from.defaults === 'function' && 'closed' in from.defaults();
+    if (f === 'gasT') return GAS_SOURCES.has(def.type) && !!from && GAS_SOURCES.has(from.type);
     if (f === 'pipeK') return 'pipeK' in defaults;
     if (f === 'lossModel') return path === f && (def.lossModels || []).includes(value);
     return LOSS_FIELD_SET.has(f) && f in defaults && !!def.lossModels && !!(from && from.lossModels);

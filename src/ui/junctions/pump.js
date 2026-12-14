@@ -35,7 +35,10 @@
       id: `pm-${key.replace(/\W/g, '_')}-four`,
       x: { label: sx('fourTheta'), cat: 'none' }, y: { label: 'WH', cat: 'none' }, y2: { label: 'WB', cat: 'none' },
       xs: Array.isArray(fq.theta) ? fq.theta : [], ys: Array.isArray(fq.wh) ? fq.wh : [], ys2: Array.isArray(fq.wb) ? fq.wb : [], steps: false,
-      onChange: (x) => app.setVals(key, [['fourQuad.theta', x.xs], ['fourQuad.wh', x.ys], ['fourQuad.wb', x.ys2]]),
+      // θ, WH and WB are one table: a scenario that edits it owns its three columns, also those equal to its parent's
+      // (only WH was kept, and the parent's rows moved under it: its 1.5 at 180° went to 193°, and the flow reversed;
+      // item 78 of the review of ba4ac5e)
+      onChange: (x) => app.setVals(key, [['fourQuad.theta', x.xs], ['fourQuad.wh', x.ys], ['fourQuad.wb', x.ys2]], { own: true }),
     }));
     box.appendChild(f.hint(F.esc(sx('fourTableHint'))));
     s.appendChild(box);

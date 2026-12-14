@@ -47,7 +47,8 @@
     const sid = app.model.scenarios.current;
     const mat = pipeField(key, path, 'material');
     const before = mat || pipeField(key, path, 'geometry') ? M.pipeStates(app.model, sid, key) : null;
-    M.setField(app.model, sid, key, path, value);
+    // (a size of a catalogue whose sizes are not those of the parent's is the scenario's own: M.sizesOwn)
+    M.setField(app.model, sid, key, path, value, /^material\.(nps|sch|grade)$/.test(path) && M.sizesOwn(app.model, sid, key));
     if (mat) fitPipe(sid, key, before.get(sid));
     if (before) M.fitPipesBelow(app.model, sid, key, before);
     app.changed();
@@ -67,8 +68,13 @@
     const g = before.geometry;
     const own = (p) => M.isOverridden(m, sid, key, p);
     const wasCatalogue = M.isCatalogue(before.material);
-    if (restore && newKind && wasCatalogue && own('friction') && M.deepEqual(before.friction, defaultFriction(before.material.kind))) {
-      M.clearOverride(m, sid, key, 'friction');
+    // the friction the abandoned material gave, field by field: a field of the scenario equal to its default goes back to
+    // the parent, one the user changed stays. (The whole block was compared, and an inactive factor of the parent of
+    // 0.03, not the default 0.02, kept the roughness of polyethylene under the steel restored; item 81 of the review of
+    // ba4ac5e.)
+    if (restore && newKind && wasCatalogue && own('friction')) {
+      const dflt = defaultFriction(before.material.kind);
+      for (const f of Object.keys(dflt)) if (own('friction.' + f) && M.deepEqual(before.friction[f], dflt[f])) M.clearOverride(m, sid, key, 'friction.' + f);
     }
     if (!M.isCatalogue(mat)) {
       // back to a material without a catalogue: the geometry the catalogue gave goes back to the parent, and a section of
@@ -84,18 +90,21 @@
     }
     const refId = g.kind === 'circular' && g.d && Number.isFinite(g.d.value) ? U.toSI(g.d.value, g.d.unit, 'length') * 1000 : NaN;
     const fit = D.fitMaterial(mat, { refId, resize: newKind && !restore && !D.sameSizes(before.material.kind, mat.kind) });
-    for (const f of ['nps', 'sch', 'grade']) if (fit[f] !== undefined && fit[f] !== mat[f]) M.setField(m, sid, key, 'material.' + f, fit[f]);
+    // a size of a catalogue other than the parent's is written as the scenario's own, also when its text is the parent's
+    const ownSizes = M.sizesOwn(m, sid, key);
+    for (const f of ['nps', 'sch', 'grade']) if (fit[f] !== undefined && (fit[f] !== mat[f] || (ownSizes && !own('material.' + f)))) M.setField(m, sid, key, 'material.' + f, fit[f], ownSizes);
     M.setField(m, sid, key, 'geometry.kind', 'circular');
     M.setField(m, sid, key, 'geometry.d', { value: M.catalogueBore(fit), unit: 'mm' });
     // the friction of the material field by field: a field equal to the parent's stays inherited
     if (newKind && !restore) for (const [f, v] of Object.entries(defaultFriction(mat.kind))) M.setField(m, sid, key, 'friction.' + f, v);
   }
   const defaultFriction = (kind) => ({ model: 'roughness', eps: { value: D.pipeEps(kind), unit: 'mm' }, rel: 0.0001, f: 0.02, C: 120 });
-  // several fields of one object in a single step (one undo snapshot, one recalculation): [[path, value], ...]
-  app.setVals = (key, pairs) => {
+  // several fields of one object in a single step (one undo snapshot, one recalculation): [[path, value], ...];
+  // opts.own: the values are the scenario's own even where equal to the parent's (M.setField)
+  app.setVals = (key, pairs, opts = {}) => {
     app.pushUndo();
     const sid = app.model.scenarios.current;
-    for (const [path, value] of pairs) M.setField(app.model, sid, key, path, value);
+    for (const [path, value] of pairs) M.setField(app.model, sid, key, path, value, !!opts.own);
     app.changed();
   };
   // the value of the parent back: for the material of a pipe, with the catalogue rules of an edit (fitPipe); for the

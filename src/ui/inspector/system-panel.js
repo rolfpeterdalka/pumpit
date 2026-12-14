@@ -196,7 +196,9 @@
       if (s.value === 'custom' && lib) {
         let mu = g.mu;
         try { mu = { value: +(PumpIt.fluids.evaluateGas(app.eff().system).mu * 1e3).toPrecision(5), unit: 'cP' }; } catch (e) { /* keep the stored one */ }
-        app.setVals('sys', [['fluidGas.gas', 'custom'], ['fluidGas.name', lib.label], ['fluidGas.MW', lib.MW], ['fluidGas.k', lib.k], ['fluidGas.mu', mu]]);
+        // the data of the species are the scenario's own as a whole, also where equal to hidden ones of its parent
+        // (item 76 of the review of ba4ac5e); the temperature and Z stay inherited
+        app.setVals('sys', [['fluidGas.gas', 'custom'], ['fluidGas.name', lib.label], ['fluidGas.MW', lib.MW], ['fluidGas.k', lib.k], ['fluidGas.mu', mu]], { own: true });
       } else app.setVal('sys', 'fluidGas.gas', s.value);
     });
     return wrap('sys', 'fluidGas.gas', tx('gasKind'), s, { info });

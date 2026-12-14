@@ -58,11 +58,28 @@
     for (const f of ['nps', 'sch', 'grade']) if (own(f) && foreign[f]) M.clearOverride(m, sid, key, 'material.' + f);
   }
 
+  // Whether the size, series and grade of the pipe in scenario sid are its own whatever their text: its catalogue and its
+  // parent's do not mean the same sizes (P-07). "125" of a polyethylene pipe, equal as a text to the DN 125 of the ductile
+  // iron of the parent, was linked to it, and a DN 150 there made the child a pipe of 110 mm (item 80 of the review of
+  // ba4ac5e).
+  function sizesOwn(m, sid, key, mat) {
+    const s = scen(m, sid);
+    const mine = s && s.parent ? (mat ? { material: mat } : pipeIn(m, sid, key)) : null;
+    if (!mine || !isCatalogue(mine.material)) return false;
+    const theirs = pipeIn(m, s.parent, key);
+    return !(theirs && isCatalogue(theirs.material) && D().sameSizes(theirs.material.kind, mine.material.kind));
+  }
+
   // the size and series of the catalogue material a scenario sees made valid, and its section circular with their bore
   function fitHere(m, sid, key) {
     const mat = pipeIn(m, sid, key).material;
     const fit = D().fitMaterial(mat);
-    for (const f of ['nps', 'sch', 'grade']) if (fit[f] !== undefined && String(fit[f]) !== String(mat[f])) M.setField(m, sid, key, 'material.' + f, fit[f]);
+    let own;
+    for (const f of ['nps', 'sch', 'grade']) {
+      if (fit[f] === undefined || String(fit[f]) === String(mat[f])) continue;
+      if (own === undefined) own = sizesOwn(m, sid, key, mat);
+      M.setField(m, sid, key, 'material.' + f, fit[f], own);
+    }
     M.setField(m, sid, key, 'geometry.kind', 'circular');
     const b = catalogueBore(fit);
     if (Number.isFinite(b)) M.setField(m, sid, key, 'geometry.d', { value: b, unit: 'mm' });
@@ -143,5 +160,5 @@
     return set;
   }
 
-  Object.assign(M, { isCatalogue, catalogueBore, fitsCatalogue, parkSection: park, unparkSection: unpark, dropForeign, fitCatalogueHere: fitHere, pipeStates, fitPipesBelow, fitCataloguePipesOnLoad });
+  Object.assign(M, { sizesOwn, isCatalogue, catalogueBore, fitsCatalogue, parkSection: park, unparkSection: unpark, dropForeign, fitCatalogueHere: fitHere, pipeStates, fitPipesBelow, fitCataloguePipesOnLoad });
 })(typeof window !== 'undefined' ? window : globalThis);

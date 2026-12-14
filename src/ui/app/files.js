@@ -34,8 +34,12 @@
     if (PumpIt.surge) PumpIt.surge.inputs.normalize(m);
     M.normalizeLayout(m);
     M.normalizeEnds(m);
-    // overrides of a whole block of friction or of losses at the pipes: one per field that differs from the parent
-    M.splitBlocksOnLoad(m);
+    // overrides of a whole block of friction or of losses at the pipes: one per field that differs from the parent, in a
+    // file of before version 2 only. A block a scenario wrote whole since then is its own (its parent had none): split
+    // on every opening, it followed the parent's later edits field by field, and the removal of the parent's data took
+    // its table away (item 74 of the review of ba4ac5e)
+    if (!(m.version >= 2)) M.splitBlocksOnLoad(m);
+    m.version = 2;
     // a catalogue pipe of a scenario whose section is not that of its size and series (docs/pipe-library.md, P-09 to P-11)
     m._fitted = M.fitCataloguePipesOnLoad(m);
     return m;

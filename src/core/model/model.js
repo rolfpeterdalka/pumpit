@@ -113,7 +113,8 @@
   // a new model; its default texts (title, fluid name, base scenario) are in the current language
   function newModel() {
     return {
-      version: 1,
+      // 2: the overrides of whole blocks are blocks of the scenario's own (see splitBlocksOnLoad)
+      version: 2,
       title: t('core.model.untitled'),
       system: {
         fluid: { kind: 'water', T: q(20, '°C'), name: t('core.model.fluidName'), rho: q(998.2, 'kg/m³'), mu: q(1.002, 'cP'), pv: q(0.02386, 'kgf/cm²(a)') },

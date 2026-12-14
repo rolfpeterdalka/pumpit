@@ -136,6 +136,7 @@ PumpIt.i18n.add('es', {
       stopModes: { closed: 'Cerrada, sin caudal', open: 'Abierta, el caudal pasa' },
       stopModeHint: 'Una velocidad o una relación de compresión de 0 o menos detiene la bomba. Cerrada, bloquea el caudal como una válvula de retención.',
       remove: 'Quitar los datos en el tiempo',
+      inheritAll: 'Restaurar todos los datos en el tiempo del escenario padre',
       cond: {
         q: 'Magnitud',
         obj: 'Objeto',

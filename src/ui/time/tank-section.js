@@ -50,7 +50,10 @@
       const lt = ((app.effObj(key) || j).tank) || tk;
       const pairs = [['tank.shape', shape.value]];
       if (shape.value === 'table' && lt.shape !== 'table' && !ownTable(lt.table)) pairs.push(['tank.table', tableFrom(lt)]);
-      app.setVals(key, pairs);
+      // the table a scenario makes from its section is its own, also when equal to the hidden one of its parent: linked
+      // to it, it became ten times larger when the parent made its own from another area (item 77 of the review of
+      // ba4ac5e)
+      app.setVals(key, pairs, { own: true });
     });
     s.appendChild(wrap(key, 'tank.shape', tx('shape'), shape));
     if (tk.shape === 'table') {

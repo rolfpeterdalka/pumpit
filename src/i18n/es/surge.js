@@ -278,6 +278,7 @@ PumpIt.i18n.add('es', {
       start: 'Inicio',
       startHint: 'Por el reloj, el tiempo de la tabla es el tiempo de la corrida. Después de un evento, cuenta desde el paso en el que el evento se disparó, y la tabla vale desde el paso siguiente.',
       remove: 'Quitar los datos del golpe de ariete',
+      inheritAll: 'Restaurar todos los datos de golpe de ariete del escenario padre',
       pump: {
         notCurve: 'Una tabla de velocidad o una parada necesita la bomba en marcha sobre su curva, y un arranque, la bomba sobre su curva, parada y cerrada (su modo y estado, arriba). Los datos de cuatro cuadrantes sirven a cualquier bomba con curva.',
         inertia: 'Momento de inercia',

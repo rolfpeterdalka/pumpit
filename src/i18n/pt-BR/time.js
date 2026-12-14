@@ -136,6 +136,7 @@ PumpIt.i18n.add('pt-BR', {
       stopModes: { closed: 'Fechada, sem vazão', open: 'Aberta, a vazão passa' },
       stopModeHint: 'Uma rotação ou uma razão de compressão de 0 ou menos para a bomba. Fechada, ela bloqueia a vazão como uma retenção.',
       remove: 'Remover os dados no tempo',
+      inheritAll: 'Restaurar todos os dados no tempo do cenário pai',
       cond: {
         q: 'Grandeza',
         obj: 'Objeto',
