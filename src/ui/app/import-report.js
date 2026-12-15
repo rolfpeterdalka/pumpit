@@ -33,9 +33,39 @@
     else li(tx('pressure', { n: c.pressureN, total: c.ends, pipe: pipe(c.pressurePipe), diff: c.pressureAbs ? tx('noDropScale', { value: abs(c.pressure, 'dp') }) : tx('ofDrop', { pct: pct(c.pressure) }) }));
   }
 
+  // A note with all of its objects, each a button that closes the report and shows the object on the drawing (one that
+  // is not in the model, a record the importer could not read, stays text). The text of the note is cut where its list
+  // of objects goes: before, the buttons, after. The list stopped at 12 objects, then "(+n)"
+  const KEY = { P: 'p:', J: 'j:' };
+  function noteItem(n, imp) {
+    const li = document.createElement('li');
+    const MARK = '\u0000';
+    const parts = imp.noteText(Object.assign({}, n, { objs: n.objs.length ? [MARK] : [] }), Infinity).split(MARK);
+    li.appendChild(document.createTextNode(parts[0]));
+    if (parts.length > 1) {
+      n.objs.forEach((o, i) => {
+        if (i) li.appendChild(document.createTextNode(', '));
+        const m = String(o).match(/^([PJ])(\d+)$/);
+        const key = m ? KEY[m[1]] + Number(m[2]) : null;
+        if (!key || !PumpIt.model.getObj(PumpIt.app.model, key)) { li.appendChild(document.createTextNode(String(o))); return; }
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'obj-link'; b.textContent = String(o); b.dataset.goto = key;
+        b.title = tx('showObject', { obj: String(o) });
+        li.appendChild(b);
+      });
+      li.appendChild(document.createTextNode(parts.slice(1).join('')));
+    }
+    return li;
+  }
+
+  // the last report, for the File menu, while the model it describes is the one open (app.modelGen)
+  let last = null;
+  const lastFor = () => (last && PumpIt.app && last.gen === PumpIt.app.modelGen ? last : null);
+
   // name: the file name; res: what the importer imp (one of PumpIt.importers) read; r: the calculation of the imported
   // model (null while its checklist is incomplete)
   function show(name, res, r, imp) {
+    last = { name, res, r, imp, gen: PumpIt.app ? PumpIt.app.modelGen : 0 };
     const box = document.createElement('div');
     box.className = 'import-report';
     const add = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; box.appendChild(e); return e; };
@@ -50,8 +80,15 @@
       if (!notes.length) continue;
       add('h4', 'level-' + level, tx('levels.' + level));
       const ul = add('ul', '', '');
-      for (const n of notes) { const li = document.createElement('li'); li.textContent = imp.noteText(n); ul.appendChild(li); }
+      for (const n of notes) ul.appendChild(noteItem(n, imp));
     }
+    // an object of a note: the report closes, the object is selected and brought into sight
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-goto]');
+      if (!b) return;
+      UI.dialogs.closeModal();
+      PumpIt.app.gotoKey(b.dataset.goto);
+    });
     UI.dialogs.modal({ title: tx('title', { name }), body: box, actions: [{ label: t('app.dialog.close'), primary: true }] });
   }
 
@@ -85,5 +122,5 @@
     });
   }
 
-  PumpIt.ui.importReport = { show, pickScenario };
+  PumpIt.ui.importReport = { show, pickScenario, again: () => { const l = lastFor(); if (l) show(l.name, l.res, l.r, l.imp); return !!l; }, has: () => !!lastFor() };
 })(typeof window !== 'undefined' ? window : globalThis);

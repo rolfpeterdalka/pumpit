@@ -30,6 +30,7 @@ PumpIt.i18n.add('pt-BR', {
       copyJson: 'Copiar modelo (JSON)',
       pasteJson: 'Colar modelo (JSON)…',
       exportXlsx: 'Exportar resultados para Excel (.xlsx)',
+      importReport: 'Relatório da importação…',
       examples: 'Exemplos',
       options: 'Opções',
       theme: 'Tema',
@@ -115,6 +116,7 @@ PumpIt.i18n.add('pt-BR', {
       cannotRead: 'Não foi possível ler: {message}',
     },
     importReport: {
+      showObject: 'Mostrar {obj} no desenho',
       title: 'Importado: {name}',
       summary: '{pipes} tubos e {junctions} junções do cenário “{scenario}”.',
       match: 'O regime permanente confere com os resultados gravados no arquivo.',

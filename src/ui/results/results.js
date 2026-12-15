@@ -17,11 +17,20 @@
 
   function resultTable(table, res, eff) {
     const cols = C.colsFor(table, res);
-    const rows = C.rowsFor(table, res, eff);
+    const rows = C.sortedRows(table, res, eff);
     if (!rows.length) return `<div class="empty">${tx('noItems')}</div>`;
     const ctx = C.ctxOf(res);
     const dec = cols.map((c) => (c.x && !c.t ? C.decimalsOf(c, rows, ctx) : undefined));
-    const th = cols.map((c) => `<th class="${c.t ? 'txt' : ''}">${F.esc(C.colLabel(table, c))}${c.c ? C.unitSelect(table, c) : ''}</th>`).join('');
+    // a numeric column sorts the table at a click on its name: ascending, descending, then the order of the model
+    const so = C.sortOf(table);
+    const th = cols.map((c) => {
+      const label = F.esc(C.colLabel(table, c));
+      if (c.t) return `<th class="txt">${label}</th>`;
+      const dir = so && so.k === c.k ? so.dir : 0;
+      const sort = dir > 0 ? 'ascending' : dir < 0 ? 'descending' : 'none';
+      const mark = dir > 0 ? ' ▲' : dir < 0 ? ' ▼' : '';
+      return `<th aria-sort="${sort}"><button type="button" class="th-sort" data-sort="${F.esc(c.k)}" title="${F.esc(tx('sortTitle'))}">${label}${mark}</button>${c.c ? C.unitSelect(table, c) : ''}</th>`;
+    }).join('');
     const body = rows.map((r) => `<tr data-key="${r.key}">${cols.map((c, i) => {
       const txt = C.cellValue(c, r, ctx, table, dec[i]);
       if (c.t === 'id') return `<td class="txt">${F.objId(txt)}</td>`; // the object: a button that finds it on the drawing
@@ -48,6 +57,7 @@
       return `<button data-out="${k}" class="${k === tab ? 'on' : ''}">${tx('tabs.' + k)}${extra}</button>`;
     }).join('') + timeTabs.map((k) => `<button data-out="${k}" class="time-tab${k === tab ? ' on' : ''}">${F.esc(t('time.results.tabs.' + k))}</button>`).join('')
       + surgeTabs.map((k) => `<button data-out="${k}" class="time-tab surge-tab${k === tab ? ' on' : ''}">${F.esc(t('surge.results.tabs.' + k))}</button>`).join('');
+    UI.dom.markTabs(tabsEl, '[data-out]', (b) => b.dataset.out === tab);
     const again = focused && [...tabsEl.querySelectorAll('[data-out]')].find((b) => b.dataset.out === focused);
     if (again) again.focus();
     const scn = app.scenario();
@@ -133,9 +143,20 @@
       if (!b) return;
       app.prefs.outTab = b.dataset.out; app.savePrefs(); app.renderView();
     });
+    UI.dom.tabKeys($('#out-tabs'), '[data-out]', (b) => b.dataset.out, (k) => { app.prefs.outTab = k; app.savePrefs(); app.renderView(); });
     // table buttons, and a click on a row (or warning) selects its object
     $('#view-out').addEventListener('click', (e) => {
       if (e.target.closest('[data-pending]')) { e.stopPropagation(); UI.checklist.open({ focus: true }); return; }
+      const so = e.target.closest('[data-sort]');
+      if (so) {
+        const tb = so.closest('table[data-table]');
+        if (tb) {
+          C.cycleSort(tb.dataset.table, so.dataset.sort); app.renderView();
+          const again = document.querySelector(`table[data-table="${tb.dataset.table}"] [data-sort="${CSS.escape(so.dataset.sort)}"]`);
+          if (again) again.focus();
+        }
+        return;
+      }
       const w = e.target.closest('[data-columns]');
       if (w) { UI.columnWindow.open(w.dataset.columns, C.regimeOf(app.currentResults())); return; }
       const x = e.target.closest('[data-xlsx]');

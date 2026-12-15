@@ -33,6 +33,8 @@
       } }] });
     },
     'export-xlsx': () => app.exportResultsXlsx(),
+    // the report of the file just imported, again (its objects lead to the drawing)
+    'import-report': () => UI.importReport.again(),
     undo: () => app.undo(),
     redo: () => app.redo(),
     copy: () => app.copySelection(),
@@ -56,7 +58,10 @@
   };
 
   // what a menu brings up to date as it opens, by the name of the menu (data-menu): fn(pop)
-  const ON_OPEN = {};
+  const ON_OPEN = {
+    // the report of an import, while the imported model is the one open
+    file: (pop) => { const b = pop.querySelector('[data-act="import-report"]'); if (b) b.hidden = !(UI.importReport && UI.importReport.has()); },
+  };
 
   // opens an example in place of the current model (undo brings the model back)
   function openExample(id) {

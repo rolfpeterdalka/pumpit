@@ -1038,7 +1038,8 @@ console.log('\nThe chart over time draws every number of the table over time');
   run = P10.time.run(M.effective(m, 'base'));
   units['tev.flow'] = 'Nm³/h';
   const evBox = new Node('div'); UI.timeResults.render('events', evBox);
-  const jump = (evBox.html.match(/<td class="txt">([^<]*400[^<]*)<\/td><\/tr>/) || [])[1] || '';
+  // (the message cell, before the button that shows the network at the event)
+  const jump = (evBox.html.match(/<td class="txt">([^<]*400[^<]*)<\/td><td class="txt"><button[^>]*data-tshow=/) || [])[1] || '';
   ok('Q5 the event log tells a jump of the flow of a gas in Nm³/h: 400 → 200', /400\s*Nm³\/h/.test(jump) && /200\s*Nm³\/h/.test(jump), jump || evBox.html.slice(0, 300));
 }
 
@@ -3551,6 +3552,121 @@ console.log('\nThe TODO items: the pump chart of a run that did not converge, th
     && /holds at any flow/.test(none) && !/Crane/.test(none) && /turbulent f of the pipe/.test(pipeGas) && /compressible mode/.test(pipeGas), `${crane} | ${none} | ${pipeGas}`);
   const relief = fs.readFileSync(path.join(ROOT, 'src/ui/junctions/relief-valve.js'), 'utf8');
   ok('TODO a relief valve, which uses the relation directly, keeps the plain formula', /info: t\('junctions\.lossModel\.KvHint'\)/.test(relief) && !/asKHint/.test(relief));
+}
+// ------------------------------------------------------------ the UX items of the TODO (15 December 2026)
+console.log('\nThe UX items of the TODO: sorting, finding, a profile through a junction, the import report, the event log, the tabs');
+{
+  const cx = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js']);
+  const P = cx.PumpIt, UI = P.ui, M = P.model;
+  P.i18n.setLanguage('en');
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), cx, { filename: f });
+  const app = P.app || (P.app = {});
+  const m = P.examples.get('loop').build();
+  const res = P.solver.run(M.effective(m, 'base'));
+  Object.assign(app, { prefs: { colUnits: {} }, savePrefs() {}, outUnit: (k, cat) => P.units.list(cat)[0], eff: () => M.effective(m, 'base'), model: m, currentResults: () => res, timeRun: () => null, cursorIndex: () => 0 });
+  UI.pipeLabels = { isCatalog: () => false, nominal: () => '', series: () => '' };
+  UI.dialogs = { toast() {} };
+  run('src/ui/common/download.js');
+  ['src/ui/results/catalog.js', 'src/ui/results/column-setup.js', 'src/ui/results/columns.js', 'src/ui/results/export.js'].forEach(run);
+  const C = UI.resultColumns, eff = M.effective(m, 'base');
+
+  // the pipe table by its first numeric column: ascending, descending, then the order of the model; the copy and the
+  // Excel sheet in the order shown
+  const col = C.colsFor('pipes', res).find((c) => !c.t);
+  const ids = () => C.sortedRows('pipes', res, eff).map((r) => r.id).join(',');
+  const vals = () => C.sortedRows('pipes', res, eff).map((r) => C.number(col, r, C.ctxOf(res)));
+  const model = ids();
+  C.cycleSort('pipes', col.k);
+  const up = vals(), upIds = ids();
+  const tsvIds = UI.resultExport.tableTSV('pipes', res, eff).split('\n').slice(1).map((l) => l.split('\t')[0].replace(/^P/, '')).join(',');
+  const sheetIds = UI.resultExport.sheet('pipes', res, eff).rows.map((r) => String(r[0]).replace(/^P/, '')).join(',');
+  C.cycleSort('pipes', col.k);
+  const down = vals();
+  C.cycleSort('pipes', col.k);
+  const back = ids();
+  const sortedUp = up.every((x, i) => i === 0 || !(x < up[i - 1])), sortedDown = down.every((x, i) => i === 0 || !(x > down[i - 1]));
+  ok('U20 a numeric column sorts a table ascending, descending, then back to the order of the model; the copy and the Excel sheet follow',
+    sortedUp && sortedDown && upIds !== model && back === model && tsvIds === upIds && sheetIds === upIds, `${col.k}: ${model} → ${upIds} | ${tsvIds} | ${sheetIds} → ${back}`);
+
+  // finding an object: by its ID, its number, its name without regard to case or accents, a part of its name
+  run('src/ui/network/find.js');
+  m.pipes[0].name = 'Linha de sucção';
+  const S = (x) => UI.find.search(M.effective(m, 'base'), x).join(',');
+  const p0 = 'p:' + m.pipes[0].id, j0 = m.junctions[0].id;
+  ok('U22 a pipe or a junction is found by its ID, its number, its name or a part of it',
+    S('P' + m.pipes[0].id) === p0 && S('j' + j0) === 'j:' + j0 && S(' p ' + m.pipes[0].id + ' ') === p0 && S('LINHA DE SUCCAO') === p0 && S('sucç') === p0 && S('nothing here') === ''
+    && S(String(j0)).split(',').includes('j:' + j0), `${S('P' + m.pipes[0].id)} ${S('LINHA DE SUCCAO')} ${S(String(j0))}`);
+
+  // a profile through a junction: two parallel branches 1-3-2 and 1-4-2, then 2-5
+  UI.lineChart = { lineChart: () => '', valuesTable: () => '' };
+  const doc0 = cx.document;
+  cx.document = Object.assign({}, doc0, { addEventListener() {} });
+  run('src/ui/charts/profile-chart.js');
+  cx.document = doc0;
+  const g = M.newModel();
+  for (const id of [1, 2, 3, 4, 5]) g.junctions.push(M.newJunction('branch', id, id * 10, 0));
+  [[1, 1, 3], [2, 3, 2], [3, 1, 4], [4, 4, 2], [5, 2, 5]].forEach(([id, a, b]) => g.pipes.push(M.newPipe(id, a, b)));
+  const pt = (a, b, via) => { const r = UI.profileChart.pathThrough(g, a, b, via); return r ? r.map((x) => x.pipe.id).join('-') : 'none'; };
+  ok('U21 a profile through J4 takes the branch of J4, through J3 that of J3; a junction beyond the end gives no path',
+    pt(1, 5, 4) === '3-4-5' && pt(1, 5, 3) === '1-2-5' && pt(1, 5, null) === '1-2-5' && pt(1, 2, 5) === 'none', `${pt(1, 5, 4)} ${pt(1, 5, 3)} ${pt(1, 5, null)} ${pt(1, 2, 5)}`);
+
+  // the import report: every object of a note, each a button that shows it on the drawing (a record not in the model
+  // stays text)
+  class El {
+    constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.listeners = {}; this.textContent = ''; this.className = ''; }
+    appendChild(c) { this.children.push(c); c.parent = this; return c; }
+    append(...cs) { cs.forEach((c) => this.appendChild(c)); }
+    addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+    closest(sel) { for (let n = this; n; n = n.parent) if (sel === '[data-goto]' && n.dataset && n.dataset.goto) return n; return null; }
+  }
+  cx.document = { createElement: (t) => new El(t), createTextNode: (s) => ({ text: s }) };
+  let body = null, closed = 0;
+  const went = [];
+  UI.dialogs = { toast() {}, modal: (o) => { body = o.body; }, closeModal: () => { closed++; } };
+  app.gotoKey = (k) => went.push(k);
+  run('src/ui/app/import-report.js');
+  const objs = m.pipes.map((p) => 'P' + p.id).concat(m.junctions.map((j) => 'J' + j.id), ['P999']);
+  const imp = { noteText: P.importers.fth.noteText, LEVELS: P.importers.fth.LEVELS };
+  UI.importReport.show('x.fth', { counts: { pipes: 1, junctions: 1, scenario: 'Base' }, notes: [{ level: 'info', key: 'aboveSurface', params: {}, objs }], stored: null }, null, imp);
+  const all = (n, out = []) => { out.push(n); (n.children || []).forEach((c) => all(c, out)); return out; };
+  const nodes = all(body);
+  const buttons = nodes.filter((n) => n.tag === 'button' && n.dataset.goto);
+  const text = nodes.map((n) => (n.text !== undefined ? n.text : n.tag === 'button' ? n.textContent : '')).join('');
+  body.listeners.click[0]({ target: buttons[buttons.length - 1] });
+  // the File menu offers the report again while the imported model is open, not once another one is
+  const same = UI.importReport.has();
+  app.modelGen = (app.modelGen || 0) + 1;
+  const reopen = same && !UI.importReport.has() && UI.importReport.again() === false;
+  ok('U23 the import report lists every object of a note (not 12 and "(+n)"), each one a button to the drawing; a record not in the model stays text',
+    buttons.length === objs.length - 1 && !/\(\+\d+\)/.test(text) && text.includes('P999') && closed === 1 && went[0] === 'j:' + m.junctions[m.junctions.length - 1].id && reopen,
+    `${buttons.length}/${objs.length} ${went.join(',')} ${text.slice(0, 120)}`);
+
+  // the event log: the button takes the cursor to the recorded step of the event, selects its object, shows its results
+  UI.timeFormat = { unitFor: () => 'h', clock: () => '00:00:00' };
+  run('src/ui/time/results.js');
+  let cursor = -1, tab = null;
+  const went2 = [];
+  Object.assign(app, { timeRun: () => ({ times: [0, 10, 20, 30], events: [{ t: 15, obj: 'p:' + m.pipes[0].id }, { t: 10 * (1 - 1e-12), obj: 'j:999' }] }), setCursor: (i) => { cursor = i; }, gotoKey: (k) => went2.push(k), setView: (v) => went2.push('view:' + v) });
+  UI.inspector = { showTab: (k) => { tab = k; } };
+  UI.timeResults.showEvent(0);
+  const c0 = cursor;
+  UI.timeResults.showEvent(1);
+  ok('U19 an event of the log shows the network at its instant: the step at or after it, its object and its results',
+    c0 === 2 && cursor === 1 && went2[0] === 'p:' + m.pipes[0].id && tab === 'results' && went2[1] === 'view:net' && UI.timeResults.stepOf([0, 10], 99) === 1, `${c0} ${cursor} ${went2.join(',')} ${tab}`);
+
+  // the tabs: the arrows, Home and End, past a hidden tab and round the ends; the state for screen readers
+  let shown = null, focused = null;
+  const mk = (key, hidden = false) => ({ key, hidden, attrs: {}, tabIndex: 0, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; }, focus() { focused = this.key; }, closest() { return this; } });
+  const tabs = [mk('a'), mk('b'), mk('c', true), mk('d')];
+  const list = { listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }, querySelectorAll: () => tabs };
+  UI.dom.markTabs(list, 'x', (b) => b.key === 'a');
+  UI.dom.tabKeys(list, 'x', (b) => b.key, (k) => { shown = k; UI.dom.markTabs(list, 'x', (b) => b.key === k); });
+  const key = (k, from) => { let prevented = false; list.listeners.keydown({ key: k, target: tabs.find((b) => b.key === from), preventDefault() { prevented = true; } }); return `${shown}/${focused}/${prevented}`; };
+  const seq = [key('ArrowRight', 'a'), key('ArrowRight', 'b'), key('ArrowRight', 'd'), key('ArrowLeft', 'a'), key('Home', 'd'), key('End', 'a')];
+  // the helpers of the page stay apart: $$ (all the matches) was once written over by $ (the first) in an edit
+  ok('U24 the helpers of the page: $ the first match, $$ all of them', typeof UI.dom['$$'] === 'function' && UI.dom['$$'] !== UI.dom['$'] && /querySelectorAll/.test(String(UI.dom['$$'])));
+  ok('U24 the arrows, Home and End run through the tabs, past a hidden one and round the ends, the selected tab alone in the order of the focus',
+    seq.join(' ') === 'b/b/true d/d/true a/a/true d/d/true a/a/true d/d/true' && tabs[3].attrs['aria-selected'] === 'true' && tabs[3].tabIndex === 0 && tabs[0].tabIndex === -1 && tabs[0].attrs.role === 'tab', seq.join(' '));
 }
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

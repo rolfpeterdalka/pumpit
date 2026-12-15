@@ -174,9 +174,12 @@
     if (by === 'object') ev.sort((a, b) => (a.obj < b.obj ? -1 : a.obj > b.obj ? 1 : a.t - b.t || a.n - b.n));
     const seg = `<div class="seg small" role="radiogroup">${['time', 'object'].map((k) => `<button type="button" data-tev="${k}" role="radio" aria-checked="${k === by}" class="${k === by ? 'on' : ''}">${F.esc(tx(k === 'time' ? 'byTime' : 'byObject'))}</button>`).join('')}</div>`;
     const kindTxt = { event: 'info', info: 'info', warning: 'warning' };
-    const body = ev.map((e) => `<tr data-key="${e.obj}"><td class="num">${F.esc(clk(e.t))}</td><td class="txt">${F.esc(objName(e.obj))}</td><td class="txt"><span class="lvl ${kindTxt[e.kind]}">${F.esc(tx('eventKinds.' + e.kind))}</span></td><td class="txt">${F.esc(PumpIt.time.record.eventText(e, fmtEvent))}</td></tr>`).join('');
+    // each event a button that shows the network at its instant: the cursor on the recorded step of the event (the first
+    // one at or after its time), its object selected on the drawing with its results
+    const show = (e) => `<button type="button" class="btn small ghost" data-tshow="${e.n}" title="${F.esc(tx('showAtTitle', { t: clk(e.t) }))}">${F.esc(tx('showAt'))}</button>`;
+    const body = ev.map((e) => `<tr data-key="${e.obj}"><td class="num">${F.esc(clk(e.t))}</td><td class="txt">${F.esc(objName(e.obj))}</td><td class="txt"><span class="lvl ${kindTxt[e.kind]}">${F.esc(tx('eventKinds.' + e.kind))}</span></td><td class="txt">${F.esc(PumpIt.time.record.eventText(e, fmtEvent))}</td><td class="txt">${show(e)}</td></tr>`).join('');
     return `<div class="card"><div class="card-head"><h3>${F.esc(tx('tabs.events'))}</h3><div class="btn-row">${seg}</div></div>
-      ${ev.length ? `<div class="table-scroll"><table class="grid"><thead><tr><th>${F.esc(tx('clock'))}</th><th class="txt">${F.esc(tx('object'))}</th><th class="txt">${F.esc(tx('eventKind'))}</th><th class="txt">${F.esc(tx('message'))}</th></tr></thead><tbody>${body}</tbody></table></div>` : `<div class="empty">${F.esc(tx('noEvents'))}</div>`}</div>`;
+      ${ev.length ? `<div class="table-scroll"><table class="grid"><thead><tr><th>${F.esc(tx('clock'))}</th><th class="txt">${F.esc(tx('object'))}</th><th class="txt">${F.esc(tx('eventKind'))}</th><th class="txt">${F.esc(tx('message'))}</th><th class="txt"><span class="vh">${F.esc(tx('showAt'))}</span></th></tr></thead><tbody>${body}</tbody></table></div>` : `<div class="empty">${F.esc(tx('noEvents'))}</div>`}</div>`;
   }
 
   // ------------------------------------------------------------ extremes and totals
@@ -276,6 +279,8 @@
       if (e.target.classList.contains('tr-tunit')) { app.prefs.timeUnit = e.target.value; app.savePrefs(); app.renderView(); }
     });
     view.addEventListener('click', (e) => {
+      const sh = e.target.closest('[data-tshow]');
+      if (sh) { e.stopImmediatePropagation(); showEvent(Number(sh.dataset.tshow)); return; }
       const b = e.target.closest('[data-tev]');
       if (b) { app.prefs.timeEvents = b.dataset.tev; app.savePrefs(); app.renderView(); return; }
       if (e.target.closest('[data-tcopy]')) { UI.dialogs.copyText(tableText(document.getElementById('tr-table')), t('results.copied')); return; }
@@ -283,6 +288,24 @@
       const r = e.target.closest('#tr-table tbody tr[data-i]');
       if (r && !e.target.closest('select')) app.setCursor(Number(r.dataset.i));
     });
+  }
+  // the network at the instant of event n of the run: the cursor on the first recorded step at or after its time (the
+  // state the event left; the last step when none comes after), its object selected and brought into sight with the
+  // results tab of the panel
+  function stepOf(times, t) {
+    const tol = (x) => 1e-9 * Math.max(1, Math.abs(x));
+    for (let i = 0; i < times.length; i++) if (times[i] >= t - tol(t)) return i;
+    return times.length - 1;
+  }
+  function showEvent(n) {
+    const run = app.timeRun();
+    const ev = run && run.events && run.events[n];
+    if (!ev) return;
+    app.setCursor(stepOf(run.times, ev.t));
+    if (ev.obj && PumpIt.model.getObj(app.model, ev.obj)) {
+      app.gotoKey(ev.obj);
+      UI.inspector.showTab('results');
+    } else app.setView('net');
   }
   // a table of the page as tab-separated text, to paste into a spreadsheet
   function tableText(tb) {
@@ -335,5 +358,5 @@
     return out;
   }
 
-  UI.timeResults = { TABS, render, bind, summaryCard, warningsCard, objects, rowAt, inputCtx, sheets, TANK_COLS, tankCols, tankLabel };
+  UI.timeResults = { TABS, render, bind, summaryCard, warningsCard, objects, rowAt, inputCtx, sheets, TANK_COLS, tankCols, tankLabel, stepOf, showEvent };
 })(window);

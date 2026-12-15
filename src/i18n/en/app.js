@@ -31,6 +31,7 @@ PumpIt.i18n.add('en', {
       copyJson: 'Copy model (JSON)',
       pasteJson: 'Paste model (JSON)…',
       exportXlsx: 'Export results to Excel (.xlsx)',
+      importReport: 'Import report…',
       examples: 'Examples',
       options: 'Options',
       theme: 'Theme',
@@ -116,6 +117,7 @@ PumpIt.i18n.add('en', {
       cannotRead: 'Could not read: {message}',
     },
     importReport: {
+      showObject: 'Show {obj} on the drawing',
       title: 'Imported: {name}',
       summary: '{pipes} pipes and {junctions} junctions of the scenario “{scenario}”.',
       match: 'The steady state matches the results stored in the file.',

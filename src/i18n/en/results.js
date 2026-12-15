@@ -219,6 +219,7 @@ PumpIt.i18n.add('en', {
     unitOf: 'Unit of {label}',
     innerDiameter: 'ID {d} mm',
     noItems: 'No items of this kind in the model.',
+    sortTitle: 'Sort by this column: ascending, descending, then the order of the model',
     subNoResults: 'Scenario {name}: no results.',
     noResults: 'The calculation is automatic. Complete the checklist (top right) to see flows, pressures and warnings.',
     viewPending: 'View pending items',

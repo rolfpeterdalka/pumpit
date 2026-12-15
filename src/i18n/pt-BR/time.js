@@ -276,6 +276,8 @@ PumpIt.i18n.add('pt-BR', {
       eventKinds: { event: 'Evento', info: 'Informação', warning: 'Aviso' },
       message: 'Mensagem',
       noEvents: 'Nenhum evento.',
+      showAt: 'Mostrar',
+      showAtTitle: 'Mostrar a rede em {t}: o cursor de tempo ali, o objeto selecionado com os seus resultados',
       at: 'Em',
       hmax: 'Nível mais alto', hmin: 'Nível mais baixo',
       Pmax: 'Maior pressão estática', Pmin: 'Menor pressão estática',

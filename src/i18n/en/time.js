@@ -276,6 +276,8 @@ PumpIt.i18n.add('en', {
       eventKinds: { event: 'Event', info: 'Information', warning: 'Warning' },
       message: 'Message',
       noEvents: 'No events.',
+      showAt: 'Show',
+      showAtTitle: 'Show the network at {t}: the time cursor there, the object selected with its results',
       at: 'At',
       hmax: 'Highest level', hmin: 'Lowest level',
       Pmax: 'Highest static pressure', Pmin: 'Lowest static pressure',

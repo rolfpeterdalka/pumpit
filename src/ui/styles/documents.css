@@ -16,6 +16,9 @@ table.grid { border-collapse: collapse; width: 100%; font-size: 13px; }
 table.grid th, table.grid td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.grid th { position: sticky; top: 0; background: var(--sunk); font-weight: 500; color: var(--ink-2); vertical-align: bottom; }
 table.grid th .unit-sel { display: block; margin: 3px 0 0 auto; font-size: 11px; min-height: 22px; padding: 1px 4px; font-family: var(--f-mono); }
+table.grid th .th-sort { all: unset; cursor: pointer; display: block; margin-left: auto; text-align: right; font: inherit; color: inherit; border-radius: 3px; }
+table.grid th .th-sort:hover { color: var(--ink); text-decoration: underline; }
+table.grid th .th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 table.grid th .unit-fixed { display: block; font-size: 11px; color: var(--ink-3); font-family: var(--f-mono); margin-top: 3px; }
 table.grid td.txt, table.grid th.txt { text-align: left; }
 table.grid tbody tr { cursor: pointer; }

@@ -30,6 +30,7 @@ PumpIt.i18n.add('es', {
       copyJson: 'Copiar modelo (JSON)',
       pasteJson: 'Pegar modelo (JSON)…',
       exportXlsx: 'Exportar resultados a Excel (.xlsx)',
+      importReport: 'Informe de la importación…',
       examples: 'Ejemplos',
       options: 'Opciones',
       theme: 'Tema',
@@ -115,6 +116,7 @@ PumpIt.i18n.add('es', {
       cannotRead: 'No fue posible leer: {message}',
     },
     importReport: {
+      showObject: 'Mostrar {obj} en el dibujo',
       title: 'Importado: {name}',
       summary: '{pipes} tuberías y {junctions} uniones del escenario “{scenario}”.',
       match: 'El régimen permanente coincide con los resultados guardados en el archivo.',

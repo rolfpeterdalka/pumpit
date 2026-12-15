@@ -24,6 +24,7 @@ PumpIt.i18n.add('pt-BR', {
     },
     overlayNeedsResults: 'Complete a lista de verificação para colorir o desenho com resultados.',
     zoom: { out: 'Diminuir zoom', fit: 'Ajustar à tela', in: 'Aumentar zoom' },
+    find: { label: 'Localizar', placeholder: 'P12, J3 ou um nome', none: 'Nada encontrado para “{text}”', many: '{i} de {n}: Enter para o próximo' },
     fullScreen: { enter: 'Tela cheia (F)', exit: 'Sair da tela cheia (F ou Esc)' },
     legend: {
       m: 'Vazão mássica',

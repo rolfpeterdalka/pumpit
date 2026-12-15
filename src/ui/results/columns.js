@@ -45,6 +45,32 @@
   const rowsFor = (table, res, eff) => Cat.rows(table, res, eff, HOOKS);
   const ctxOf = Cat.ctxOf;
 
+  // The order of a table: by one of its numeric columns, ascending or descending, or the order of the model. It lasts
+  // while the app is open (app.tableSort, per table); the screen, the copy and the Excel sheet follow it. A cell without
+  // a value goes last either way, and rows of equal values keep the order of the model
+  const sortOf = (table) => (app.tableSort && app.tableSort[table]) || null;
+  function sortedRows(table, res, eff) {
+    const rows = rowsFor(table, res, eff);
+    const s = sortOf(table);
+    const col = s && colsFor(table, res).find((c) => c.k === s.k && !c.t);
+    if (!col) return rows;
+    const ctx = ctxOf(res);
+    const keyed = rows.map((r, i) => ({ r, i, x: number(col, r, ctx) }));
+    keyed.sort((a, b) => {
+      const fa = Number.isFinite(a.x), fb = Number.isFinite(b.x);
+      if (fa !== fb) return fa ? -1 : 1;
+      if (fa && a.x !== b.x) return s.dir * (a.x - b.x);
+      return a.i - b.i;
+    });
+    return keyed.map((o) => o.r);
+  }
+  // the next order of a column: ascending, descending, then the order of the model
+  function cycleSort(table, k) {
+    app.tableSort = app.tableSort || {};
+    const s = sortOf(table);
+    app.tableSort[table] = !s || s.k !== k ? { k, dir: 1 } : s.dir > 0 ? { k, dir: -1 } : null;
+  }
+
   // the number of a cell in the unit of its column (NaN: no value)
   function number(col, r, ctx) {
     const v = Cat.value(col, r, ctx);
@@ -71,5 +97,5 @@
     return Number.isNaN(x) ? '—' : F.fmt(x, 5);
   }
 
-  PumpIt.ui.resultColumns = { level, colsFor, isGas, regimeOf, colLabel, unitSelect, rowsFor, ctxOf, number, cellValue, decimalsOf };
+  PumpIt.ui.resultColumns = { level, colsFor, isGas, regimeOf, colLabel, unitSelect, rowsFor, sortedRows, sortOf, cycleSort, ctxOf, number, cellValue, decimalsOf };
 })(typeof window !== 'undefined' ? window : globalThis);

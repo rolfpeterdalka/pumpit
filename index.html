@@ -52,6 +52,7 @@
           <button data-act="paste-json" data-i18n="app.menu.pasteJson">Paste model (JSON)…</button>
           <div class="menu-sep"></div>
           <button data-act="export-xlsx" data-i18n="app.menu.exportXlsx">Export results to Excel (.xlsx)</button>
+          <button data-act="import-report" data-i18n="app.menu.importReport" hidden>Import report…</button>
           <div class="menu-sep"></div>
           <div class="menu-label" data-i18n="app.menu.examples">Examples</div>
           <div id="menu-examples"></div>
@@ -150,10 +151,10 @@
   </header>
 
   <div class="tabs" role="tablist">
-    <button role="tab" class="tab" data-view="net" aria-selected="true" data-i18n="app.tabs.net">Network</button>
-    <button role="tab" class="tab" data-view="data" data-i18n="app.tabs.data">Model data</button>
-    <button role="tab" class="tab" data-view="out" data-i18n="app.tabs.out">Results <span class="badge" id="out-badge" hidden></span></button>
-    <button role="tab" class="tab" data-view="charts" data-i18n="app.tabs.charts">Charts</button>
+    <button role="tab" class="tab" id="tab-net" aria-controls="view-net" tabindex="0" data-view="net" aria-selected="true" data-i18n="app.tabs.net">Network</button>
+    <button role="tab" class="tab" id="tab-data" aria-controls="view-data" tabindex="-1" data-view="data" data-i18n="app.tabs.data">Model data</button>
+    <button role="tab" class="tab" id="tab-out" aria-controls="view-out" tabindex="-1" data-view="out" data-i18n="app.tabs.out">Results <span class="badge" id="out-badge" hidden></span></button>
+    <button role="tab" class="tab" id="tab-charts" aria-controls="view-charts" tabindex="-1" data-view="charts" data-i18n="app.tabs.charts">Charts</button>
     <div class="tab-spacer"></div>
     <!-- the time cursor of the time simulation (src/ui/time/bar.js) -->
     <div class="timebar" id="timebar" role="group" hidden></div>
@@ -162,7 +163,7 @@
 
   <main class="views">
     <!-- NETWORK -->
-    <section class="view view-net" id="view-net">
+    <section class="view view-net" id="view-net" role="tabpanel" aria-labelledby="tab-net">
       <aside class="palette" id="palette" aria-label="Object palette" data-i18n-aria-label="network.palette.aria">
         <button class="tool active" data-tool="select" title="Select and move (Esc)" data-i18n-title="network.palette.selectTitle">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 3l12 8-5 1.5 3 6-2 1-3-6L6 17z" fill="currentColor"/></svg>
@@ -243,6 +244,13 @@
                 <option value="HGL" data-i18n="network.overlay.HGL">Hydraulic grade line (HGL)</option>
               </select>
             </label>
+            <!-- find a pipe or a junction by its ID or its name (src/ui/network/find.js) -->
+            <form class="find-obj" id="find-obj" role="search" autocomplete="off">
+              <label class="eyebrow" for="find-input" data-i18n="network.find.label">Find</label>
+              <input type="search" id="find-input" list="find-list" spellcheck="false" placeholder="P12, J3 or a name" data-i18n-placeholder="network.find.placeholder" aria-describedby="find-msg">
+              <datalist id="find-list"></datalist>
+              <span class="find-msg" id="find-msg" role="status" aria-live="polite"></span>
+            </form>
             <div class="zoom">
               <button class="btn ghost icon" id="zoom-out" aria-label="Zoom out" data-i18n-aria-label="network.zoom.out">−</button>
               <button class="btn ghost icon" id="zoom-fit" aria-label="Fit to screen" title="Fit to screen" data-i18n-aria-label="network.zoom.fit" data-i18n-title="network.zoom.fit">
@@ -266,7 +274,7 @@
     </section>
 
     <!-- MODEL DATA -->
-    <section class="view view-data" id="view-data" hidden>
+    <section class="view view-data" id="view-data" role="tabpanel" aria-labelledby="tab-data" hidden>
       <div class="doc">
         <div class="doc-head">
           <h2 data-i18n="modelData.title">Model data</h2>
@@ -277,7 +285,7 @@
     </section>
 
     <!-- RESULTS -->
-    <section class="view view-out" id="view-out" hidden>
+    <section class="view view-out" id="view-out" role="tabpanel" aria-labelledby="tab-out" hidden>
       <div class="doc">
         <div class="doc-head row">
           <div>
@@ -291,7 +299,7 @@
     </section>
 
     <!-- CHARTS -->
-    <section class="view view-charts" id="view-charts" hidden>
+    <section class="view view-charts" id="view-charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
       <div class="doc">
         <div class="doc-head row">
           <div>
@@ -556,6 +564,7 @@
 <script src="src/ui/network/info-card.js" charset="utf-8"></script>
 <script src="src/ui/network/context-menu.js" charset="utf-8"></script>
 <script src="src/ui/network/full-screen.js" charset="utf-8"></script>
+<script src="src/ui/network/find.js" charset="utf-8"></script>
 <!-- 3D view: scene, drawing, navigation, controls on the drawing and inspector section -->
 <script src="src/ui/view3d/scene.js" charset="utf-8"></script>
 <script src="src/ui/view3d/commands.js" charset="utf-8"></script>

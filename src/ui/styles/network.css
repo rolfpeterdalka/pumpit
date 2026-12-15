@@ -69,6 +69,10 @@
 }
 .canvas-foot > * { pointer-events: auto; }
 .canvas-tools { margin-left: auto; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.find-obj { position: relative; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.find-obj input { width: 150px; min-height: 26px; }
+.find-msg { position: absolute; left: 0; bottom: calc(100% + 4px); white-space: nowrap; font-size: 11px; color: var(--ink-2); background: var(--panel); border-radius: 4px; padding: 0 4px; }
+.find-msg:empty { display: none; }
 .overlay-pick { display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .zoom { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
 .full-toggle svg { display: block; }

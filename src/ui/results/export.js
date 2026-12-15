@@ -33,7 +33,7 @@
   function tableTSV(table, res, eff) {
     const cols = C.colsFor(table, res);
     const ctx = C.ctxOf(res);
-    const lines = C.rowsFor(table, res, eff).map((r) => cols.map((c) => {
+    const lines = C.sortedRows(table, res, eff).map((r) => cols.map((c) => {
       if (c.t) return pasteText(C.cellValue(c, r, ctx, table));
       const x = C.number(c, r, ctx);
       return Number.isFinite(x) ? String(+x.toPrecision(12)).replace('.', F.decimalSep()) : '';
@@ -45,7 +45,7 @@
   function sheet(table, res, eff) {
     const cols = C.colsFor(table, res);
     const ctx = C.ctxOf(res);
-    const rows = C.rowsFor(table, res, eff).map((r) => cols.map((c) => {
+    const rows = C.sortedRows(table, res, eff).map((r) => cols.map((c) => {
       if (c.t) return C.cellValue(c, r, ctx, table);
       const v = C.number(c, r, ctx);
       return Number.isFinite(v) ? v : '—';

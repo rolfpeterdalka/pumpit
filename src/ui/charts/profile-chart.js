@@ -43,6 +43,21 @@
     return path;
   }
 
+  // The path from a to b through the junction via (none: the shortest one): the shortest path from a to via, then the
+  // shortest from via to b that takes no pipe and no junction of the first part again (one of two parallel branches,
+  // without coming back). null when there is none
+  function pathThrough(eff, a, b, via, usable = () => true) {
+    if (!(via > 0) || via === a || via === b) return findPath(eff, a, b, usable);
+    const p1 = findPath(eff, a, via, usable);
+    if (!p1) return null;
+    const seen = new Set([a]);
+    for (const { pipe } of p1) { seen.add(pipe.up); seen.add(pipe.down); }
+    seen.delete(via);
+    const used = new Set(p1.map(({ pipe }) => pipe.id));
+    const p2 = findPath(eff, via, b, (p) => usable(p) && !used.has(p.id) && !seen.has(p.up) && !seen.has(p.down));
+    return p2 ? p1.concat(p2) : null;
+  }
+
   // head or pressure lines along the pipes between two junctions
   function profileChart(box, ctl, notes) {
     const eff = app.eff();
@@ -52,7 +67,9 @@
     let a = js.some((j) => j.id === pf.a) ? pf.a : js[0].id;
     let b = js.some((j) => j.id === pf.b) ? pf.b : js[js.length - 1].id;
     const what = pf.what || 'heads';
-    app.prefs.profile = { a, b, what };
+    // a junction the path passes through (none by default)
+    const via = js.some((j) => j.id === pf.via) ? pf.via : null;
+    app.prefs.profile = { a, b, what, via };
     const opt = (sel) => js.map((j) => `<option value="${j.id}"${j.id === sel ? ' selected' : ''}>J${j.id} ${F.esc(j.name)}</option>`).join('');
     // a gas has no heads: its profile is always one of pressures
     const gas = PumpIt.model.isCompressible(eff);
@@ -60,14 +77,15 @@
     const cat = isHead ? 'head' : 'pressure';
     const u = app.outUnit('profile.' + cat, cat);
     ctl.innerHTML = `<label>${tx('from')}<select id="pf-a">${opt(a)}</select></label><label>${tx('to')}<select id="pf-b">${opt(b)}</select></label>
+      <label>${tx('via')}<select id="pf-via"><option value=""${via ? '' : ' selected'}>${F.esc(tx('viaNone'))}</option>${opt(via)}</select></label>
       <label>${tx('quantity')}<select id="pf-what">${gas ? '' : `<option value="heads"${isHead ? ' selected' : ''}>${tx('heads')}</option>`}<option value="pressure"${!isHead ? ' selected' : ''}>${tx('pressures')}</option></select></label>
       <label>${tx('unit')}<select class="unit-sel" data-t="profile" data-c="${cat}" data-cat="${cat}">${U.list(cat).map((x) => F.option(x, F.unit(x), x === u)).join('')}</select></label>`;
     const res = app.currentResults();
     if (!res || !res.ok) { box.innerHTML = `<div class="empty">${tx('needsResults')}</div>`; notes.textContent = ''; return; }
     // the shortest path through pipes that carry the results (not closed, not isolated), else through any pipe
     const live = (p) => { const r = res.pipes[p.id]; return !!r && !r.isolated && !r.closed && !p.closed; };
-    const path = findPath(eff, a, b, live) || findPath(eff, a, b);
-    if (!path || !path.length) { box.innerHTML = `<div class="empty">${tx('noPath')}</div>`; notes.textContent = ''; return; }
+    const path = pathThrough(eff, a, b, via, live) || pathThrough(eff, a, b, via);
+    if (!path || !path.length) { box.innerHTML = `<div class="empty">${via && via !== a && via !== b ? tx('noPathVia', { id: via }) : tx('noPath')}</div>`; notes.textContent = ''; return; }
     const ctx = { rho: res.fluid.rho, patm: res.patm };
     const cv = (v) => U.fromSI(v, u, cat, ctx);
     const lu = app.outUnit('profile.x', 'length');
@@ -109,5 +127,5 @@
     notes.innerHTML = tx(gas ? 'notesGas' : isHead ? 'notes' : 'notesPressure', { path: path.map(({ pipe }) => 'P' + pipe.id).join(' → '), length: F.fmt(U.fromSI(s, lu, 'length'), 5), u: F.unit(lu) });
   }
 
-  PumpIt.ui.profileChart = { render: profileChart, findPath };
+  PumpIt.ui.profileChart = { render: profileChart, findPath, pathThrough };
 })(typeof window !== 'undefined' ? window : globalThis);

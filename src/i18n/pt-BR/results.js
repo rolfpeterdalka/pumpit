@@ -219,6 +219,7 @@ PumpIt.i18n.add('pt-BR', {
     unitOf: 'Unidade de {label}',
     innerDiameter: 'DI {d} mm',
     noItems: 'Nenhum item deste tipo no modelo.',
+    sortTitle: 'Ordenar por esta coluna: crescente, decrescente, depois a ordem do modelo',
     subNoResults: 'Cenário {name}: sem resultados.',
     noResults: 'O cálculo é automático. Complete a lista de verificação (no alto, à direita) para ver vazões, pressões e avisos.',
     viewPending: 'Ver pendências',

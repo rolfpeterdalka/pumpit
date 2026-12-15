@@ -41,6 +41,7 @@
     const tab = $$('#chart-tabs button').find((b) => b.dataset.chart === app.prefs.chart);
     const kind = tab && !tab.hidden ? app.prefs.chart : 'pump';
     $$('#chart-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.chart === kind));
+    UI.dom.markTabs($('#chart-tabs'), 'button', (b) => b.dataset.chart === kind);
     render(kind, $('#chart-box'), $('#chart-controls'), $('#chart-notes'));
   }
 
@@ -52,11 +53,12 @@
       if (!b) return;
       app.prefs.chart = b.dataset.chart; app.savePrefs(); app.renderView();
     });
+    UI.dom.tabKeys($('#chart-tabs'), 'button[data-chart]', (b) => b.dataset.chart, (k) => { app.prefs.chart = k; app.savePrefs(); app.renderView(); });
     // chart controls (the unit selectors are handled with the other .unit-sel in layout.js)
     document.addEventListener('change', (e) => {
       if (e.target.id === 'ch-pump') { app.prefs.chartPump = Number(e.target.value); app.savePrefs(); app.renderView(); }
-      if (e.target.id === 'pf-a' || e.target.id === 'pf-b' || e.target.id === 'pf-what') {
-        app.prefs.profile = { a: Number($('#pf-a').value), b: Number($('#pf-b').value), what: $('#pf-what').value };
+      if (e.target.id === 'pf-a' || e.target.id === 'pf-b' || e.target.id === 'pf-what' || e.target.id === 'pf-via') {
+        app.prefs.profile = { a: Number($('#pf-a').value), b: Number($('#pf-b').value), what: $('#pf-what').value, via: Number($('#pf-via').value) || null };
         app.savePrefs(); app.renderView();
       }
     });

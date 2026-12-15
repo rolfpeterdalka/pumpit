@@ -17,3 +17,5 @@ kbd { font-family: var(--f-mono); font-size: 11px; color: var(--ink-3); margin-l
 /* full screen (src/ui/network/full-screen.js): the drawing, the palette and the properties panel only */
 #app.full { grid-template-rows: minmax(0, 1fr); }
 #app.full > .topbar, #app.full > .tabs { display: none; }
+/* text for screen readers only */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
