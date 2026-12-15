@@ -65,9 +65,10 @@
         return [level, surfP];
       },
       boundary: (j, ctx) => (PumpIt.time.tanks.isFinite(j) ? PumpIt.surge.devices.finiteReservoir(j, ctx) : null),
-      // the data of a finite tank, as the time simulation checks them
+      // the data of a finite tank, as the time simulation checks them, with its level and pressure as given: the water
+      // hammer starts from them
       validate(j, miss, v) {
-        if (PumpIt.time.tanks.isFinite(j)) for (const k of PumpIt.time.tanks.check(j, { patm: v.patm })) miss.push('tank.' + k);
+        if (PumpIt.time.tanks.isFinite(j)) for (const k of PumpIt.time.tanks.check(j, { patm: v.patm, given: true })) miss.push('tank.' + k);
       },
     },
 

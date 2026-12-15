@@ -71,6 +71,7 @@
     for (const w of P.warnings) W(w.level, w.key, w.params, w.obj);
     const sec = net.sectioning;
     if (!sec.ok) W('warning', 'surge.warn.variance', { worst: 100 * sec.worst, limit: net.control.varianceMax });
+    for (const f of P.forces || []) { const d = f.describe(); if (d.oneStation) W('warning', 'surge.warn.forceOneStation', { name: d.name }); }
     let Tmax = 0, nMax = 0;
     for (const p of net.pipes.values()) {
       Tmax = Math.max(Tmax, p.L / p.a);

@@ -7,7 +7,7 @@
 //                      friction: 'steady' | 'variable' | 'brunone', artificial: { criterion (%), minFlow, stop },
 //                      saveEvery, stations: 'ends' | 'all', forces: [force set] }
 //   force set (src/core/surge/forces.js) = { name, kind: 'segment' | 'point' | 'exit', a: { pipe, x }, b: { pipe, x },
-//                      ambient: 'atm' | 'given', pamb, As }
+//                      ambient: 'atm' | 'given', pamb, As, discharge: 'auto' | 'up' | 'down' (an exit) }
 //   j.surge = { use, what, basis, start, when, combined, tables, repeat, interp, resume, at }
 //
 // j.surge has the structure of j.time (src/core/time/inputs.js) and is independent of it (decision W-14): a junction may

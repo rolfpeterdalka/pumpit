@@ -168,8 +168,8 @@
       const L = U.toSI(p.length.value, p.length.unit, 'length'), i = SG().forces.stationOf(U.toSI(o.x.value, o.x.unit, 'length'), L, n);
       return tx('forceStation', { i, n, x: F.fmt(L * i / n, 5) });
     };
-    // the station of the end that discharges, as the run deduces it (W-57): the end the path leaves free, or with a single
-    // pipe the end away from the start
+    // the station of the end that discharges, as the set fixes it or the run deduces it (W-57, W-72): the end the path
+    // leaves free, or with a single pipe the end away from the distance of the start
     const exitText = (fs) => {
       const A = eff.pipes.find((x) => x.id === (fs.a && fs.a.pipe)), B = eff.pipes.find((x) => x.id === (fs.b && fs.b.pipe));
       const pa = pipes.find((x) => x.id === (A && A.id)), pb = pipes.find((x) => x.id === (B && B.id));
@@ -177,9 +177,9 @@
       if (!A || !B || !(na > 0) || !(nb > 0) || !(fs.a.x && Number.isFinite(fs.a.x.value) && U.has('length', fs.a.x.unit))) return '—';
       const La = U.toSI(pa.length.value, pa.length.unit, 'length'), Lb = U.toSI(pb.length.value, pb.length.unit, 'length');
       const ia = SG().forces.stationOf(U.toSI(fs.a.x.value, fs.a.x.unit, 'length'), La, na);
-      const path = A === B ? null : SG().forces.pathOf(eff, A, B);
+      const path = A === B ? null : SG().forces.pathOf(eff, A, B, SG().forces.enterFor(fs));
       if (A !== B && !path) return '—';
-      const i = SG().forces.exitEnd({ i: ia }, { n: nb }, path);
+      const i = SG().forces.exitEnd({ i: ia, x: U.toSI(fs.a.x.value, fs.a.x.unit, 'length'), L: La }, { n: nb }, path, fs.discharge);
       return tx('forceStation', { i, n: nb, x: F.fmt(Lb * i / nb, 5) });
     };
     list.forEach((fs, k) => {
@@ -203,6 +203,7 @@
       if (fs.kind === 'segment') end('b', tx('forceTo'));
       if (fs.kind === 'exit') {
         end('b', tx('forceExit'));
+        box.appendChild(field(tx('forceDischarge'), select(id + '-dis', SG().forces.DISCHARGE.map((x) => [x, tx('forceDischarges.' + x)]), SG().forces.DISCHARGE.includes(fs.discharge) ? fs.discharge : 'auto', (v) => write((x) => { x[k].discharge = v; })), { info: tx('forceDischargeHint') }));
         box.appendChild(UI.forms.readout(tx('forceExitAt'), exitText(fs)));
         box.appendChild(qtyIn(id + '-As', tx('forceAs'), 'area', fs.As, (v) => write((x) => { x[k].As = v; })));
       }
@@ -210,6 +211,8 @@
       if (fs.ambient === 'given') box.appendChild(qtyIn(id + '-pamb', tx('forcePamb'), 'pressure', fs.pamb, (v) => write((x) => { x[k].pamb = v; })));
       const bad = SG().forces.check(eff, fs);
       if (bad.length) box.appendChild(UI.forms.hint(F.esc(bad.map((b) => tx('forceBad.' + b)).join(' '))));
+      // a segment whose two ends take the same station has no length: the run gives it no value (W-72)
+      else if (fs.kind === 'segment' && fs.a && fs.b && fs.a.pipe === fs.b.pipe && stationText(fs.a) !== '—' && stationText(fs.a) === stationText(fs.b)) box.appendChild(UI.forms.hint(F.esc(tx('forceOneStation'))));
       const rm = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('forceRemove')));
       rm.addEventListener('click', () => write((x) => { x.splice(k, 1); }));
       const row = el('div', { class: 'btn-row' });

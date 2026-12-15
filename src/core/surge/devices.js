@@ -774,7 +774,9 @@
       if (!pos(j.CdAout2)) miss.push('device.CdAout2');
       if (j.switchBy === 'flow' ? !(has(j.switchFlow, 'massFlow') && j.switchFlow.value > 0) : !(has(j.switchDP, 'dp') && j.switchDP.value > 0)) miss.push('device.switch');
     }
-    if (!optional(j.Popen) && !has(j.Popen, 'pressure')) miss.push('device.Popen');
+    // the opening pressure as the valve reads it, absolute with the atmosphere of the model: above vacuum (−110 kPa(g)
+    // gave −8.675 kPa(a), a valve that could never admit air; review of ba4ac5e, TODO). Empty, it is the atmosphere
+    if (!optional(j.Popen) && !(has(j.Popen, 'pressure') && (!(v.patm > 0) || U.toSI(j.Popen.value, j.Popen.unit, 'pressure', { patm: v.patm }) > 0))) miss.push('device.Popen');
     // a temperature given at or below 0 K is refused: the air would have no density (review of b26d626, TODO)
     if (optional(j.Tair) ? !(v.fluidT > 0) : !(has(j.Tair, 'temperature') && U.toSI(j.Tair.value, j.Tair.unit, 'temperature') > 0)) miss.push('device.Tair');
     if (!optional(j.mAir0) && !(has(j.mAir0, 'mass') && j.mAir0.value >= 0)) miss.push('device.mAir0');

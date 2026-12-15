@@ -97,8 +97,12 @@
       if (!ok || tb.h[0] !== 0 || tb.V[0] !== 0 || !rising(tb.h) || !rising(tb.V)) out.push('table');
       else if (has(tk.height, 'length') && U.toSI(tb.h[tb.h.length - 1], tb.hUnit, 'length') < U.toSI(tk.height.value, tk.height.unit, 'length') * (1 - 1e-12)) out.push('tableShort');
     }
-    const kn = knownOf(tk);
+    // (given: the water hammer starts from the steady state of the level and the pressure typed, whatever the time
+    // simulation would find; a level of 15 m in a tank of 10 m, not known for the time run, passed and the test step
+    // stopped at 10.95 %; review of ba4ac5e, TODO)
+    const kn = ctx.given ? { level: true, pressure: true } : knownOf(tk);
     if (!kn.level && !kn.pressure) out.push('known');
+    if (ctx.given && !has(j.liquidElev, 'length')) out.push('level');
     if (tk.model === 'closed') {
       const g = tk.gas || {};
       if (!(Number.isFinite(g.n) && g.n > 0)) out.push('n');
@@ -113,7 +117,7 @@
         else if ((fin(g.pMax) && pOk(g.pMax) && P0 > abs(g.pMax) * (1 + 1e-9)) || (fin(g.pMin) && pOk(g.pMin) && P0 < abs(g.pMin) * (1 - 1e-9))) out.push('p0Range');
       }
     }
-    if (!out.length && kn.level && fin(j.liquidElev) && U.has('length', j.liquidElev.unit)) {
+    if (!out.length && kn.level && has(j.liquidElev, 'length')) {
       const zb = U.toSI(tk.bottom.value, tk.bottom.unit, 'length');
       const H = U.toSI((cyl ? tk.diameter : tk.height).value, (cyl ? tk.diameter : tk.height).unit, 'length');
       const z = U.toSI(j.liquidElev.value, j.liquidElev.unit, 'length');

@@ -12,8 +12,9 @@
 //            that of the outlet of each junction in line. Summing it piece by piece along the path gives the junctions too.
 //            In a steady state on a horizontal path it is zero; it equals −dM/dt, M = ∫ṁ·dx over the segment
 //   point    (p − p_amb)·A + ṁ²/(ρ·A) at a station, in the direction of its pipe
-//   exit     the segment from a to the end that discharges of its pipe (the one the path leaves free; with a single pipe,
-//            the end away from a), minus ṁ²/(ρ·A_s) of the jet there (A_s: its area, by default that of the pipe)
+//   exit     the segment from a to the end that discharges of its pipe, minus ṁ²/(ρ·A_s) of the jet there (A_s: its area,
+//            by default that of the pipe). The end is the one the set fixes (discharge: 'up' or 'down'), or by default
+//            ('auto') the one the path leaves free, with a single pipe the end away from the distance of a (W-72)
 //
 // p is the static pressure, P − m̄²/(2ρA²) with the mean of the two flows of the station; p_amb the atmospheric pressure or
 // one given per set. The weight of the liquid enters only through the hydrostatic pressure. A station is given by its pipe
@@ -34,7 +35,8 @@
   // the path between two different pipes A and B of a model: leaving A by one of its ends, through the fewest pipes,
   // entering B by one of its ends. → { leaveFwd (A left by its down end), enterFwd (B entered by its up end), mid: [{ pipe,
   // fwd }] } or null. Ties go to the first of: A by its down end, then by its up end; B by its up end, then by its down end
-  function pathOf(eff, A, B) {
+  // (enter: true or false to take only the paths that enter B by its up end, or by its down end)
+  function pathOf(eff, A, B, enter) {
     const adj = new Map();
     const add = (j, x) => { if (!adj.has(j)) adj.set(j, []); adj.get(j).push(x); };
     for (const p of eff.pipes) {
@@ -62,6 +64,7 @@
     let best = null;
     for (const [ja, leaveFwd] of [[A.down, true], [A.up, false]]) {
       for (const [jb, enterFwd] of [[B.up, true], [B.down, false]]) {
+        if (enter !== undefined && enterFwd !== enter) continue;
         const mid = bfs(ja, jb);
         if (mid && (!best || mid.length < best.mid.length)) best = { leaveFwd, enterFwd, mid };
       }
@@ -73,10 +76,19 @@
   // by its other end), or, with a single pipe, the end away from the start a (its last station when a is in the first
   // half). It was always the last station, so a pipe drawn from the discharge gave the jet at the reservoir (review of
   // b26d626, item 22); models drawn from the reservoir to the discharge keep their stations
-  function exitEnd(a, pb, path) {
+  // The end the set fixes comes first; the end away from a goes by the distance of a when it is known (a.x of a.L), not by
+  // its rounded station, which a finer step moved across the middle: an exit from 52 m of 100 m took 50 → 100 m at a step
+  // of 0.01 s and 52 → 0 m at 0.002 s (review of ba4ac5e, TODO; W-72)
+  const DISCHARGE = ['auto', 'up', 'down'];
+  function exitEnd(a, pb, path, discharge) {
+    if (discharge === 'up') return 0;
+    if (discharge === 'down') return pb.n;
     if (path) return path.enterFwd ? pb.n : 0;
+    if (Number.isFinite(a.x) && a.L > 0) return 2 * a.x > a.L * (1 + 1e-12) ? 0 : pb.n;
     return 2 * a.i > pb.n ? 0 : pb.n;
   }
+  // the end by which the path must enter the pipe of an exit whose discharge end is fixed: the other one
+  const enterFor = (f) => (f && f.kind === 'exit' ? (f.discharge === 'down' ? true : f.discharge === 'up' ? false : undefined) : undefined);
 
   // what is wrong with a force set, as keys (an empty list: complete). The checklist names them all in one item
   function check(eff, f) {
@@ -92,7 +104,7 @@
       if (!B || B.closed) out.push('pipe');
       else {
         if (f.kind === 'segment' && (!lengthOk(f.b.x) || U.toSI(f.b.x.value, f.b.x.unit, 'length') > pipeLength(B) * (1 + 1e-9))) out.push('distance');
-        if (A && !A.closed && A.id !== B.id && !pathOf(eff, A, B)) out.push('path');
+        if (A && !A.closed && A.id !== B.id && !pathOf(eff, A, B, enterFor(f))) out.push('path');
       }
     }
     if (f.ambient === 'given' && !(isQty(f.pamb) && Number.isFinite(f.pamb.value) && U.has('pressure', f.pamb.unit))) out.push('ambient');
@@ -113,7 +125,7 @@
         return p;
       };
       const effOf = (id) => eff.pipes.find((p) => p.id === id);
-      const at = (o) => { const p = mocOf(o.pipe); return { p, i: stationOf(U.toSI(o.x.value, o.x.unit, 'length'), p.L, p.n) }; };
+      const at = (o) => { const p = mocOf(o.pipe), x = U.toSI(o.x.value, o.x.unit, 'length'); return { p, x, i: stationOf(x, p.L, p.n) }; };
       const pamb = f.ambient === 'given' ? net.si(f.pamb, 'pressure') : net.env.patm;
       const a = at(f.a);
       // the pieces of the path: a pipe, its first and last stations, and its direction along the path
@@ -121,8 +133,8 @@
       let b = null;
       if (f.kind === 'segment' || f.kind === 'exit') {
         const pb = mocOf(f.b.pipe);
-        const path = a.p === pb ? null : pathOf(eff, effOf(a.p.id), effOf(pb.id));
-        b = f.kind === 'exit' ? { p: pb, i: exitEnd(a, pb, path) } : at(f.b);
+        const path = a.p === pb ? null : pathOf(eff, effOf(a.p.id), effOf(pb.id), enterFor(f));
+        b = f.kind === 'exit' ? { p: pb, i: exitEnd({ i: a.i, x: a.x, L: a.p.L }, pb, path, f.discharge) } : at(f.b);
         if (a.p === b.p) pieces.push({ p: a.p, s: a.i, e: b.i, dir: b.i >= a.i ? 1 : -1 });
         else {
           pieces.push({ p: a.p, s: a.i, e: path.leaveFwd ? a.p.n : 0, dir: path.leaveFwd ? 1 : -1 });
@@ -153,8 +165,13 @@
         }
         return F;
       };
+      // a segment or an exit whose ends take the same station has no length: its two faces, the sides of one station, are
+      // not a force on the pipe (1190 → 1200 m and 1200 → 1190 m both took station 10 and read +230.948 N across a
+      // cavity; review of ba4ac5e, TODO). No value, and a warning
+      const one = pieces.length === 1 && pieces[0].s === pieces[0].e;
       let value;
-      if (f.kind === 'point') value = () => term(a.p, a.i, (a.p.mU[a.i] + a.p.mD[a.i]) / 2);
+      if (one) value = () => NaN;
+      else if (f.kind === 'point') value = () => term(a.p, a.i, (a.p.mU[a.i] + a.p.mD[a.i]) / 2);
       else {
         const jet = f.kind === 'exit';
         value = () => {
@@ -165,9 +182,9 @@
         };
       }
       const where = (o) => (o ? { pipe: o.p.id, i: o.i, x: o.p.L * o.i / o.p.n } : null);
-      return { value, describe: () => ({ name, kind: f.kind, a: where(a), b: where(b), pamb, As: f.kind === 'exit' ? As : NaN, path: pieces.map((x) => x.p.id) }) };
+      return { value, describe: () => ({ name, kind: f.kind, a: where(a), b: where(b), pamb, As: f.kind === 'exit' ? As : NaN, path: pieces.map((x) => x.p.id), oneStation: one }) };
     });
   }
 
-  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { stationOf, pathOf, exitEnd, check, prepare } });
+  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { DISCHARGE, stationOf, pathOf, exitEnd, enterFor, check, prepare } });
 })(typeof window !== 'undefined' ? window : globalThis);

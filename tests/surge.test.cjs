@@ -2606,5 +2606,60 @@ const worstStep = (r, area) => {
     n === 4 && JSON.stringify(m.solution.surge.forces[0].a.x) === JSON.stringify(q(0.9, 'km')) && JSON.stringify(e.solution.surge.forces[0].a.x) === JSON.stringify(q(1400, 'm')) && e.junctions[1].surge.when[0].end === 'in' && m.junctions[1].surge.when[0].end === 'out',
     `${n} ${JSON.stringify(m.solution.surge.forces[0].a.x)} ${JSON.stringify(e.solution.surge.forces[0].a.x)} ${e.junctions[1].surge.when[0].end}`);
 }
+{
+  // the TODO items of the water hammer (15 December 2026)
+  // an exit force from 52 m of a pipe of 100 m: the same end at a step of 0.01 s and 0.002 s; the end fixed by the set
+  const mk = (dt, discharge, a, b, kind = 'exit') => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(5, 'L/s'), dir: 'out', surge: closure() });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, dt, 0.2, { cavitation: 'none' });
+    m.solution.surge.forces = [Object.assign({ name: 'F', kind, a: { pipe: 1, x: q(a, 'm') }, b: { pipe: 1, x: q(b, 'm') }, ambient: 'atm' }, discharge ? { discharge } : {})];
+    return m;
+  };
+  const end = (m) => { const r = simulate(m); return { i: r.forces[0].b.i, x: r.forces[0].b.x }; };
+  const c1 = end(mk(0.01, null, 52, 0)), f1 = end(mk(0.002, null, 52, 0));
+  const c2 = end(mk(0.01, 'down', 52, 0)), f2 = end(mk(0.002, 'down', 52, 0)), c3 = end(mk(0.01, 'up', 48, 0));
+  check('ba4ac5e TODO an exit force from 52 m of 100 m discharges at the same end at both steps; fixed, at the end the set gives',
+    c1.x === 0 && f1.x === 0 && c2.x === 100 && f2.x === 100 && c3.x === 0, `${JSON.stringify([c1, f1, c2, f2, c3])}`);
+  // a segment whose two ends take one station (49 and 51 m, station 5 of 10): no value, and a warning; both ways
+  const r1 = simulate(mk(0.01, null, 49, 51, 'segment')), r2 = simulate(mk(0.01, null, 51, 49, 'segment'));
+  const warned = (r) => r.warnings.some((w) => /same station/.test(w.text));
+  check('ba4ac5e TODO a segment of one station has no value (not +230.948 N either way) and warns',
+    [r1, r2].every((r) => r.forces[0].series.every((v) => Number.isNaN(v)) && Number.isNaN(r.forces[0].max) && Number.isNaN(r.forces[0].p2p) && warned(r)), `${r1.forces[0].max} ${r2.forces[0].max}`);
+
+  // an air valve whose opening pressure is below vacuum (−110 kPa(g) = −8.675 kPa(a)) is a checklist item; −10 kPa(g) and
+  // an empty field (the atmosphere) are not
+  const av = (Popen) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(180, 'kPa(a)') });
+    J(m, 'airValve', 2, { avType: 'both', CdAin: q(50, 'cm²'), CdAout: q(5, 'cm²'), Tair: q(20, '°C'), Popen });
+    J(m, 'flow', 3, { Q: q(10, 'L/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0, 1000);
+    for (const j of m.junctions) j.pipeK = {};
+    control(m, 0.01, 0.5, { cavitation: 'none' });
+    return (M.validate(M.effective(m, 'base')).undef.get('j:2') || []).includes(PumpIt.i18n.t('surge.checklist.device.Popen'));
+  };
+  check('ba4ac5e TODO an air valve opening below vacuum (−110 kPa(g), −5 kPa(a)) is refused; −10 kPa(g), 50 kPa(a) and an empty field are not',
+    av(q(-110, 'kPa(g)')) && av(q(-5, 'kPa(a)')) && !av(q(-10, 'kPa(g)')) && !av(q(50, 'kPa(a)')) && !av(q(null, 'kPa(g)')));
+
+  // an open tank of 10 m whose level is not known for the time run keeps 15 m in its field: the water hammer, which
+  // starts from it, refuses it; with 5 m it passes
+  const tank = (lv) => {
+    const m = base();
+    const j = J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(lv, 'm'), surfP: q(300, 'kPa(a)') });
+    j.tank = Object.assign(PumpIt.time.tanks.newTank(j), { area: q(2, 'm²'), height: q(10, 'm'), known: { level: false, pressure: true } });
+    J(m, 'flow', 2, { Q: q(5, 'L/s'), dir: 'out', surge: closure() });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    for (const jj of m.junctions) jj.pipeK = {};
+    control(m, 0.01, 0.2, { cavitation: 'none' });
+    return (M.validate(M.effective(m, 'base')).undef.get('j:1') || []).join(' | ');
+  };
+  const t15 = tank(15), t5 = tank(5);
+  check('ba4ac5e TODO a level of 15 m in a tank of 10 m not known for the time run is refused by the water hammer; 5 m passes',
+    t15.includes(PumpIt.i18n.t('core.checklist.tank.level')) && !t5.includes(PumpIt.i18n.t('core.checklist.tank.level')), `${t15} || ${t5}`);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

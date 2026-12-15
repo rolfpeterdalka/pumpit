@@ -264,7 +264,9 @@
     if (!F) return [];
     return list.map((f, k) => {
       const o = F.x[k];
-      return Object.assign(f.describe(), { series: F.series[k].subarray(0, R.n), steady: o.steady, max: o.max, tmax: o.tmax, min: o.min, tmin: o.tmin, p2p: o.max - o.min });
+      // (a set without a value, of one station, has no extremes: not ±Infinity)
+      const has = Number.isFinite(o.max) && Number.isFinite(o.min);
+      return Object.assign(f.describe(), { series: F.series[k].subarray(0, R.n), steady: o.steady, max: has ? o.max : NaN, tmax: has ? o.tmax : NaN, min: has ? o.min : NaN, tmin: has ? o.tmin : NaN, p2p: has ? o.max - o.min : NaN });
     });
   }
 
