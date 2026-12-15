@@ -49,6 +49,10 @@
     // a static imposed pressure is that of the end of its pipe: the calculation leaves these K values out
     const def = PumpIt.junctionTypes.get(j.type);
     if (def && def.atPipeEnd && def.atPipeEnd(j)) s.appendChild(hint(tx('atPipeEnd')));
+    // a pipe of a tank of liquid without a K in: below the surface it gives its kinetic energy back to the tank, above
+    // it the liquid falls freely and loses it, so the flow changes where the surface reaches the connection (T-09: an
+    // empty tank filled through its bottom takes the submerged flow of T3; item 39 of the review of ba4ac5e)
+    if (conn && !M.isCompressible(app.eff()) && pipes.some((p) => !(((j.pipeK && j.pipeK[p.id]) || {}).kIn > 0))) s.appendChild(hint(tx('kInTank')));
     return s;
   }
 

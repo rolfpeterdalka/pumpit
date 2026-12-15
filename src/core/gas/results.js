@@ -157,20 +157,12 @@
       const con = M.pipesAt(eff, j.id);
       if (jn.main) {
         const nd = jn.main, Pn = res.P[nd.ix];
-        let inflow = 0, outflow = 0, Min = 0, Mout = 0, P0inMin = Infinity, P0outMax = -Infinity, lossMax = 0;
+        let inflow = 0, outflow = 0, Min = 0, Mout = 0;
         for (const p of con) {
           const e = endAt(p, j.id);
           if (!e) continue;
-          if (pipes[p.id] && Number.isFinite(pipes[p.id].dP0)) lossMax = Math.max(lossMax, Math.abs(pipes[p.id].dP0));
-          if (e.into) { inflow += e.m; Min = Math.max(Min, e.s.M || 0); if (e.m > 0) P0inMin = Math.min(P0inMin, e.s.P0); }
-          else { outflow += e.m; Mout = Math.max(Mout, e.s.M || 0); if (e.m > 0) P0outMax = Math.max(P0outMax, e.s.P0); }
-        }
-        // A branch of the isothermal model holds one static pressure (G-07): the gas that leaves faster than it came in
-        // leaves with more stagnation pressure than it brought, an energy no passive junction gives (200 Pa where the
-        // drive was 100 Pa, the flow 73 % high; item 46 of the review of ba4ac5e). Told, as the model stands (G-51), when
-        // the gain is a tenth of the largest loss of its pipes or more
-        if (cx.iso && j.type === 'branch' && nd.kind === 'free' && P0outMax - P0inMin > Math.max(0.1 * lossMax, 1e-6 * Pn + 0.01)) {
-          warn('warning', t('core.gas.branchGain', { id: j.id, dP: fmtSI((P0outMax - P0inMin) / 1e3) }), 'j:' + j.id);
+          if (e.into) { inflow += e.m; Min = Math.max(Min, e.s.M || 0); }
+          else { outflow += e.m; Mout = Math.max(Mout, e.s.M || 0); }
         }
         // a boundary of fixed pressure that only receives gas holds the gas that comes in, not the one it would supply:
         // its stagnation temperature is that of the pipes that bring it, mass weighted (review of b26d626, item 34: a

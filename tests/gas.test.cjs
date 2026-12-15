@@ -188,7 +188,10 @@ if (PumpIt) {
 
   // T13 appendix D (example "air"): solves, closes the mass balance, and the pressure of the branch equals an
   // independent calculation (bisection on that pressure, closed isothermal form, isentropic entrance from the vessel),
-  // in absolute pressures: the gauge ones of the example plus the atmospheric pressure of the model (R-13)
+  // in absolute pressures: the gauge ones of the example plus the atmospheric pressure of the model (R-13). The branch
+  // holds the stagnation pressure, as pipes meet in both models (G-53): the outlet stagnation pressure of P1 meets it,
+  // and P2 and P3 enter from it through an isentropic acceleration, as P1 from the vessel (with the static pressure of
+  // R-31 there, the branch read 455.76 kPa and the vessel gave 1.7702 kg/s)
   {
     const m = PumpIt.examples.get('air').build();
     m.system.fluidGas = Object.assign({}, customAir);
@@ -199,13 +202,26 @@ if (PumpIt) {
       ok('T13 the mass balance closes at the branch', Math.abs(bal) < 1e-9 * r.pipes[1].m, `${bal.toExponential(2)} kg/s`);
       const ZRT = Ru / 28.9647 * 300, k = 1.4, e = k / (k - 1), mu = 1.8e-5;
       const fOf = (Gf, D) => H.frictionFactor(Gf * D / mu, 0.046e-3 / D, 2300, 4000);
-      const fluxSS = (P1, P2, L, D) => { let Gf = 100; for (let i = 0; i < 100; i++) Gf = Math.sqrt((P1 * P1 - P2 * P2) / (ZRT * (fOf(Gf, D) * L / D + 2 * Math.log(P1 / P2)))); return Gf; };
+      // the static pressure where the gas enters a pipe from a node at rest P0 with the mass flux Gf, the stagnation
+      // pressure of a static one, and the closed isothermal form between the static pressures of the ends
+      const isen = (P0, Gf) => { let P1 = P0; for (let j = 0; j < 60; j++) { const M1 = Gf * Math.sqrt(ZRT) / (Math.sqrt(k) * P1); P1 = P0 * Math.pow(1 + (k - 1) / 2 * M1 * M1, -e); } return P1; };
+      const p0of = (P, Gf) => { const Mx = Gf * Math.sqrt(ZRT) / (Math.sqrt(k) * P); return P * Math.pow(1 + (k - 1) / 2 * Mx * Mx, e); };
+      const rel = (P1, P2, Gf, L, D) => P1 * P1 - P2 * P2 - Gf * Gf * ZRT * (fOf(Gf, D) * L / D + 2 * Math.log(P1 / P2));
+      // the flux from a node at rest P0 to a static pressure P2, and to a node at rest Pb that the outlet stagnation
+      // pressure meets; a flux that chokes within the pipe (Mach 1/√k of the isothermal model, G-12) is too much
       const fluxVS = (P0, P2, L, D) => {
         let lo = 0, hi = 2000;
-        for (let i = 0; i < 200; i++) {
-          const Gf = (lo + hi) / 2;
-          let P1 = P0; for (let j = 0; j < 60; j++) { const M1 = Gf * Math.sqrt(ZRT) / (Math.sqrt(k) * P1); P1 = P0 * Math.pow(1 + (k - 1) / 2 * M1 * M1, -e); }
-          if (P1 * P1 - P2 * P2 - Gf * Gf * ZRT * (fOf(Gf, D) * L / D + 2 * Math.log(P1 / P2)) > 0) lo = Gf; else hi = Gf;
+        for (let i = 0; i < 100; i++) { const Gf = (lo + hi) / 2, P1 = isen(P0, Gf), Ps = Gf * Math.sqrt(ZRT); if (P1 > Ps && P2 > Ps && rel(P1, P2, Gf, L, D) > 0) lo = Gf; else hi = Gf; }
+        return (lo + hi) / 2;
+      };
+      const fluxVV = (P0, Pb, L, D) => {
+        let lo = 0, hi = 2000;
+        for (let i = 0; i < 100; i++) {
+          const Gf = (lo + hi) / 2, P1 = isen(P0, Gf), Ps = Gf * Math.sqrt(ZRT);
+          if (!(P1 > Ps) || rel(P1, Ps, Gf, L, D) < 0) { hi = Gf; continue; }
+          let a = Ps, b = P1; // the outlet static pressure, on the subsonic side of the closed form
+          for (let j = 0; j < 80; j++) { const P2 = (a + b) / 2; if (rel(P1, P2, Gf, L, D) > 0) a = P2; else b = P2; }
+          if (p0of((a + b) / 2, Gf) > Pb) lo = Gf; else hi = Gf;
         }
         return (lo + hi) / 2;
       };
@@ -213,10 +229,10 @@ if (PumpIt) {
       const pa = PumpIt.units.toSI(m.system.patm.value, m.system.patm.unit, 'pressure');
       const P0 = 5e5 + pa, PA = 2.5e5 + pa, PB = 2e5 + pa;
       let lo = PA, hi = P0;
-      for (let i = 0; i < 100; i++) { const Pb = (lo + hi) / 2; if (fluxVS(P0, Pb, 200, 0.1) * A(0.1) > (fluxSS(Pb, PA, 150, 0.08) + fluxSS(Pb, PB, 180, 0.08)) * A(0.08)) lo = Pb; else hi = Pb; }
+      for (let i = 0; i < 100; i++) { const Pb = (lo + hi) / 2; if (fluxVV(P0, Pb, 200, 0.1) * A(0.1) > (fluxVS(Pb, PA, 150, 0.08) + fluxVS(Pb, PB, 180, 0.08)) * A(0.08)) lo = Pb; else hi = Pb; }
       const Pb = (lo + hi) / 2;
-      ok('T13 pressure of the branch = independent calculation', near(r.junctions[2].Pin, Pb, 1e-7), `${(r.junctions[2].Pin / 1e3).toFixed(4)} × ${(Pb / 1e3).toFixed(4)} kPa`);
-      ok('T13 flows = independent calculation', near(r.pipes[1].m, fluxVS(P0, Pb, 200, 0.1) * A(0.1), 1e-6) && near(r.pipes[3].m, fluxSS(Pb, PB, 180, 0.08) * A(0.08), 1e-6), `ṁ1=${r.pipes[1].m.toFixed(5)} kg/s`);
+      ok('T13 stagnation pressure of the branch = independent calculation', near(r.junctions[2].P0in, Pb, 1e-7) && near(r.junctions[2].P0out, Pb, 1e-7), `${(r.junctions[2].P0in / 1e3).toFixed(4)} × ${(Pb / 1e3).toFixed(4)} kPa`);
+      ok('T13 flows = independent calculation', near(r.pipes[1].m, fluxVV(P0, Pb, 200, 0.1) * A(0.1), 1e-6) && near(r.pipes[3].m, fluxVS(Pb, PB, 180, 0.08) * A(0.08), 1e-6), `ṁ1=${r.pipes[1].m.toFixed(5)} kg/s`);
       ok('T13 the results carry Mach and stagnation', r.pipes[3].Mout > r.pipes[3].Min && r.pipes[3].P0out > r.pipes[3].Pout && r.junctions[2].T === 300);
     }
   }
@@ -565,9 +581,9 @@ if (PumpIt) {
   const b = solve(m).pipes[1];
   const h = (x) => (x * 3600).toFixed(2);
   const ends = (r) => near(r.Q * r.rhoIn, r.m, 1e-12) && near(r.Qout * r.rhoOut, r.m, 1e-12);
-  ok('6c4f0fa-2 J1 → J2: Q·ρ = ṁ at each end, 917.91 and 1203.66 m³/h', ends(a) && near(a.Q * 3600, 917.91, 1e-5) && near(a.Qout * 3600, 1203.66, 1e-5), `${h(a.Q)} ${h(a.Qout)}`);
-  ok('6c4f0fa-2 reversed: −1203.66 at the start and −917.91 at the end, Q·ρ = ṁ at each end', ends(b) && b.m < 0
-    && near(b.Q * 3600, -1203.66, 1e-5) && near(b.Qout * 3600, -917.91, 1e-5) && near(b.rhoIn, 5.292522, 1e-6) && near(b.rhoOut, 6.940133, 1e-6), `${h(b.Q)} ${h(b.Qout)} m ${b.m}`);
+  ok('6c4f0fa-2 J1 → J2: Q·ρ = ṁ at each end, 921.13 and 1210.99 m³/h', ends(a) && near(a.Q * 3600, 921.13, 1e-5) && near(a.Qout * 3600, 1210.99, 1e-5), `${h(a.Q)} ${h(a.Qout)}`);
+  ok('6c4f0fa-2 reversed: −1210.99 at the start and −921.13 at the end, Q·ρ = ṁ at each end', ends(b) && b.m < 0
+    && near(b.Q * 3600, -1210.99, 1e-5) && near(b.Qout * 3600, -921.13, 1e-5) && near(b.rhoIn, 5.278765, 1e-6) && near(b.rhoOut, 6.939835, 1e-6), `${h(b.Q)} ${h(b.Qout)} m ${b.m}`);
 }
 
 // Item 3: a compressor under flow control reads its efficiency at the speed the control finds, whatever speed was typed
@@ -843,8 +859,8 @@ console.log('\nReview of 319654f, bugs 5 and 6: results of a gas that depend on 
     return X.Qmax.v === Math.max(...Qs) && X.Qmin.v === Math.min(...Qs) && ['in', 'out'].includes(X.Qmax.end) && ['in', 'out'].includes(X.Vmax.end);
   });
   const X1 = run.extremes.pipes[1];
-  ok('319654f-6 gas extremes: Qmax of pipe 1 is 1203.66 m³/h at its outlet (918 m³/h at its inlet), and every pipe takes both ends', run.ok && all
-    && Math.abs(X1.Qmax.v * 3600 - 1203.6649) < 1e-3 && X1.Qmax.end === 'out' && X1.Vmax.end === 'out', JSON.stringify(X1));
+  ok('319654f-6 gas extremes: Qmax of pipe 1 is 1210.99 m³/h at its outlet (921 m³/h at its inlet), and every pipe takes both ends', run.ok && all
+    && Math.abs(X1.Qmax.v * 3600 - 1210.9859) < 1e-3 && X1.Qmax.end === 'out' && X1.Vmax.end === 'out', JSON.stringify(X1));
 }
 
 console.log('\nReview of a952425, items 1, 4 and 5: a rectangular duct, the Cd of a nozzle and the edge radius in the compressible mode');
@@ -910,11 +926,11 @@ if (PumpIt) {
   const series = (r) => (r.ok ? [...r.series.valves[3].m] : []);
   const started = (r) => (r.ok ? r.events.filter((e) => e.key === 'core.time.log.table.started').length : -1);
   const r140 = runs(140), r120 = runs(120);
-  ok('a952425-2 gas exit valve over time: an event at a Cv of 140 fires in neither drawing, the discharge 0.81473 kg/s throughout',
-    r140.every((r) => started(r) === 0 && series(r).length === 3 && series(r).every((x) => Math.abs(x - 0.8147286) < 1e-6)), JSON.stringify(r140.map(series)));
-  ok('a952425-2 … at a Cv of 120 it fires once in each drawing, with the same discharge (0.81473, then 0.72627 kg/s)',
+  ok('a952425-2 gas exit valve over time: an event at a Cv of 140 fires in neither drawing, the discharge 0.81938 kg/s throughout',
+    r140.every((r) => started(r) === 0 && series(r).length === 3 && series(r).every((x) => Math.abs(x - 0.8193765) < 1e-6)), JSON.stringify(r140.map(series)));
+  ok('a952425-2 … at a Cv of 120 it fires once in each drawing, with the same discharge (0.81938, then 0.73138 kg/s)',
     r120.every((r) => started(r) === 1) && series(r120[0]).length === 3 && series(r120[0]).every((x, i) => Math.abs(x - series(r120[1])[i]) < 1e-12)
-      && Math.abs(series(r120[0])[1] - 0.7262712) < 1e-6, JSON.stringify(r120.map(series)));
+      && Math.abs(series(r120[0])[1] - 0.7313814) < 1e-6, JSON.stringify(r120.map(series)));
   // closed, and at rest (J4 and its pipe removed, the residual pressure that of J1): no K nor Cv, in both drawings
   const none = (s) => s.ok && s.valves[3].m === 0 && Number.isNaN(s.valves[3].K) && Number.isNaN(s.valves[3].Cv);
   const closed = [false, true].map((flip) => steady(exitAt(flip, 140, { closed: true })));
@@ -1902,11 +1918,26 @@ if (PumpIt) {
   ok('ba4ac5e-52 a valve of K 0.2 before 110 mm, an orifice of 90 mm before 102 mm and a valve of K 0.8 solve: 5.227055, 4.585581 and 4.591451 kg/s',
     Math.abs(a52 - 5.227055) < 1e-6 && Math.abs(b52 - 4.585581) < 1e-6 && Math.abs(c52 - 4.591451) < 1e-6, `${a52.toFixed(6)} ${b52.toFixed(6)} ${c52.toFixed(6)}`);
 
-  // item 46: a branch of the isothermal model that gives the gas stagnation pressure is told (G-51)
-  const tee = (mode, d) => run(net(mode, [stag(1, 500), ['branch', 2, {}], stag(3, 499.9), stag(4, 499.9)], [[1, 1, 2, 5, 200], [2, 2, 3, 5, d], [3, 2, 4, 5, d]]));
-  const gain = (r) => r.warnings.some((w) => w.obj === 'j:2' && /more stagnation pressure/.test(w.text));
-  ok('ba4ac5e-46 an isothermal branch whose gas leaves faster is told; with the same velocity, or adiabatic, it is not',
-    gain(tee('isothermal', 100)) && !gain(tee('isothermal', 141.421356)) && !gain(tee('adiabatic', 100)) && Math.abs(tee('adiabatic', 100).pipes[1].m - 0.504566) < 1e-6);
+  // item 46: pipes meet at the stagnation pressure in the isothermal model too (G-53). Two branches of 100 mm after one of
+  // 200 mm pass the flow of the incompressible balance, 0.504662 kg/s (0.873275 with one static pressure at the branch,
+  // which gave the gas 199.7 Pa), half each, with no stagnation pressure gained at the junction, either way the pipes
+  // are drawn; with the area of the inlet (two of 141.42 mm) the flow stays 0.974182 kg/s; adiabatic, 0.504566 kg/s
+  const tee = (mode, d, rev) => run(net(mode, [stag(1, 500), ['branch', 2, {}], stag(3, 499.9), stag(4, 499.9)],
+    rev ? [[1, 2, 1, 5, 200], [2, 3, 2, 5, d], [3, 4, 2, 5, d]] : [[1, 1, 2, 5, 200], [2, 2, 3, 5, d], [3, 2, 4, 5, d]]));
+  const rows46 = [];
+  let good46 = true;
+  for (const rev of [false, true]) {
+    const r = tee('isothermal', 100, rev), wide = tee('isothermal', 141.421356, rev);
+    const [m1, m2, m3] = [1, 2, 3].map((id) => Math.abs(r.pipes[id].m));
+    // the stagnation pressure of each pipe at the junction: the end of P1 the gas reaches it by, those of P2 and P3 it leaves by
+    const p0At = (id, startsThere) => (startsThere ? r.pipes[id].P0in : r.pipes[id].P0out);
+    const gain = Math.max(p0At(2, !rev), p0At(3, !rev)) - p0At(1, rev);
+    good46 = good46 && r.converged && Math.abs(m1 / 0.504662 - 1) < 2e-3 && Math.abs(m2 - m3) < 1e-9 * m1 && Math.abs(m2 + m3 - m1) < 1e-9 * m1
+      && gain <= 0.1 && wide.converged && Math.abs(Math.abs(wide.pipes[1].m) - 0.974182) < 1e-6;
+    rows46.push(`${rev ? 'reversed' : 'drawn with the flow'}: ${m1.toFixed(6)} = ${m2.toFixed(6)} + ${m3.toFixed(6)} kg/s, gain ${gain.toFixed(4)} Pa; equal areas ${Math.abs(wide.pipes[1].m).toFixed(6)}`);
+  }
+  ok('ba4ac5e-46 a branch of the isothermal model gives the gas no stagnation pressure: two branches of 100 mm pass the incompressible flow, half each, either way drawn',
+    good46 && Math.abs(tee('adiabatic', 100).pipes[1].m - 0.504566) < 1e-6, rows46.join('; '));
 
   // item 51: a vertical pipe whose ends both drive a flow (hot gas below, cold above): the direction found is told
   const ch = net('adiabatic', [['pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation', gasT: q(450, 'K') }], ['pressure', 2, { P: q(495, 'kPa(a)'), ptype: 'stagnation', gasT: q(300, 'K') }]], [[1, 1, 2, 100, 100]]);

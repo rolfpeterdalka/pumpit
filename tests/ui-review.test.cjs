@@ -974,10 +974,10 @@ console.log('\nThe chart over time draws every number of the table over time');
   ok('Q2 P1 of the gas line offers Mach at both ends and the Reynolds number', ['Min', 'Mout', 'Re'].every((k) => qp.includes(k)), qp.join(','));
   const gp = draw('pipes:1', ['pipes:1|Min', 'pipes:1|Mout', 'pipes:1|Re']);
   const g = row0('pipes', 1);
-  ok('Q2 the values of the table over time: 0.093498, 0.12260 and 1 220 573', gp.length === 1
-    && Math.abs(gp[0].series[0].pts[0][1] - g.Min) < 1e-15 && Math.abs(g.Min - 0.093498) < 1e-6
-    && Math.abs(gp[0].series[1].pts[0][1] - g.Mout) < 1e-15 && Math.abs(g.Mout - 0.12260) < 1e-5
-    && Math.abs(gp[0].series[2].pts[0][1] - g.Re) < 1e-6 && Math.abs(g.Re - 1220573) < 1, `${g.Min} ${g.Mout} ${g.Re}`);
+  ok('Q2 the values of the table over time: 0.093826, 0.12335 and 1 224 805', gp.length === 1
+    && Math.abs(gp[0].series[0].pts[0][1] - g.Min) < 1e-15 && Math.abs(g.Min - 0.093826) < 1e-6
+    && Math.abs(gp[0].series[1].pts[0][1] - g.Mout) < 1e-15 && Math.abs(g.Mout - 0.12335) < 1e-5
+    && Math.abs(gp[0].series[2].pts[0][1] - g.Re) < 1e-6 && Math.abs(g.Re - 1224805) < 1, `${g.Min} ${g.Mout} ${g.Re}`);
 
   // The value a table of a gas gave (review of 6c4f0fa, item 1): 400 Nm³/h at J5 of the air plant, recorded in kg/s,
   // read back at the normal density in Nm³/h and at the density of J5 at that step in m³/h, in the table and the chart.
@@ -1008,7 +1008,7 @@ console.log('\nThe chart over time draws every number of the table over time');
   const nm = column('Nm³/h'), loc = column('m³/h'), ks = column('kg/s');
   ok('Q3 the table over time of J5 in Nm³/h: 400 at every step', nm.length === run.times.length && nm.every((x) => Math.abs(num(x) - 400) < 1e-3), nm.join(' | '));
   ok('Q3 in kg/s: 0,14358 as recorded', Math.abs(num(ks[0]) - 0.14358) < 1e-5 && Math.abs(kg[0] - 0.143584562) < 1e-8, ks[0]);
-  ok('Q3 in m³/h: at the density of J5, 63,83 at the first step', Math.abs(num(loc[0]) - 63.83) < 5e-3 && Math.abs(num(loc[0]) - kg[0] / rho5[0] * 3600) < 1e-3, `${loc[0]} rho ${rho5[0]}`);
+  ok('Q3 in m³/h: at the density of J5, 63,84 at the first step', Math.abs(num(loc[0]) - 63.841) < 5e-3 && Math.abs(num(loc[0]) - kg[0] / rho5[0] * 3600) < 1e-3, `${loc[0]} rho ${rho5[0]}`);
   units['tchart.flow'] = 'Nm³/h';
   const cn = draw('junctions:5', ['junctions:5|@input']);
   ok('Q3 the chart in Nm³/h draws 400 at every step', cn[0].series[0].pts.every((p) => Math.abs(p[1] - 400) < 1e-6), cn[0].series[0].pts.map((p) => p[1].toFixed(2)).join(' '));
@@ -1142,6 +1142,20 @@ console.log('\nA field inside a block of a scenario follows the parent');
     inp.value = '-10'; inp.fire('change');
     const msg = all(s).find((n) => n.id === 'pk-1-1-kOut-err');
     ok('aca2807-8 K leaving −10 is refused, by its pipe and direction (pt-BR text), and the model keeps 2', pk('base').kOut === 2 && inp.getAttribute('aria-invalid') === 'true' && !!msg && /P1/.test(msg.textContent) && /K saindo/.test(msg.textContent) && /zero ou mais/.test(msg.textContent), msg && msg.textContent);
+  }
+
+  // item 39 of the review of ba4ac5e, settled by T3 (T-09): a tank whose pipe has no K in says what that pipe gives back
+  // below the surface; the pumping example (K in 1 at both tanks) does not, nor a vessel of gas
+  {
+    const all = (n, out = []) => { out.push(n); for (const c of n.children || []) all(c, out); return out; };
+    const noted = () => all(UI.pipeLossesTable.build('j:1', M.getObj(app.eff(), 'j:1'))).some((n) => String(n.html || n.textContent || '').includes(P12.i18n.t('inspector.pipeLosses.kInTank')));
+    fresh(); app.model.scenarios.current = 'base';
+    const withK = noted();
+    app.model.junctions.find((j) => j.id === 1).pipeK[1].kIn = 0;
+    const without = noted();
+    app.model.system.regime = 'compressible';
+    const gas = noted();
+    ok('39 a tank whose pipe has no K in tells what it gives back below the surface (not with K in 1, nor for a gas)', !withK && without && !gas, `${withK} ${without} ${gas}`);
   }
 
   // a file of before: the whole entry in the child, split on opening without any value changing

@@ -282,8 +282,8 @@
       if (iso.ok && iso.res.converged) {
         const r = iso.res, cx = prep.cx, Fw = PumpIt.gas.flow;
         const guessOf = (Pof) => ({ P: new Map(r.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, Pof(nd)])), m: new Map() });
-        // without a solution from the static pressures, the static pressure of each isothermal node taken to the
-        // stagnation one of the adiabatic node, through the largest Mach number of the ends of its pipes there: a junction
+        // without a solution from the static pressures, the static pressure of each isothermal node of static pressure
+        // taken to the stagnation one of the adiabatic node (a junction where pipes meet holds the stagnation one in both, G-53), through the largest Mach number of the ends of its pipes there: a junction
         // between two pipes near Mach 0.5 started at its static pressure, 66 kPa low, where both pipes choked towards it
         // and the system was singular (item 32 of the review of f1e1e59)
         const first = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => r.P[nd.ix]) }));
@@ -299,7 +299,7 @@
           }
           return Math.min(Mx, 0.99);
         };
-        const second = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
+        const second = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' && nd.pk !== 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
         return solvedOk(second) ? second : first;
       }
     }

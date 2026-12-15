@@ -22,9 +22,11 @@
       quantities: () => [{ what: 'source', cat: 'flow', steady: (j, si) => si(j.source, 'flow'), apply: (jc, v) => { jc.source = q(v, 'kg/s'); } }],
     },
 
-    // compressible mode: the mass balance of the node, with the source as an external flow (§10.4)
+    // compressible mode: the mass balance of the node, with the source as an external flow (§10.4). Pipes meet at the
+    // stagnation pressure in both models (G-53): one static pressure gave a gas that leaves faster than it came in more
+    // stagnation pressure than it brought, an energy no junction without a machine gives (item 46 of the review of ba4ac5e)
     gas: {
-      node: (j, net, z) => net.addNode({ z, jid: j.id, ext: net.flowExt(j.source, 1, j) }),
+      node: (j, net, z) => net.addNode({ z, jid: j.id, pk: 'stagnation', ext: net.flowExt(j.source, 1, j) }),
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

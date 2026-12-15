@@ -240,6 +240,7 @@ PumpIt.i18n.add('en', {
       kInTitle: 'Flow arriving from the pipe into the junction',
       kNegative: 'a loss coefficient is zero or more',
       atPipeEnd: 'With a static pressure, the pressure is that of the end of the pipe itself: these K values are left out of the calculation.',
+      kInTank: 'A pipe with a K in of 0 gives its kinetic energy back to the tank when it discharges below the surface (above it, the liquid falls freely and loses it). A discharge into a tank usually loses it: K in = 1.',
       elevation: 'Elevation',
       depth: 'Depth',
       kOutAria: 'K out to P{id}',

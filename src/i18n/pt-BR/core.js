@@ -380,7 +380,6 @@ PumpIt.i18n.add('pt-BR', {
       chokedJunction: 'Junção J{id} bloqueada: o escoamento nela é sônico e a vazão não passa de {m} kg/s.',
       highMach: 'Tubo P{id}: Mach {M}, acima do limite de projeto ({limit}).',
       highVelocity: 'Tubo P{id}: velocidade de {V} m/s, acima do limite de projeto ({limit} m/s).',
-      branchGain: 'Junção J{id}: o gás sai com {dP} kPa a mais de pressão de estagnação do que entra. O modelo isotérmico mantém uma pressão estática na junção, e o gás que sai mais rápido do que entrou ganha essa energia, que nenhuma junção sem máquina fornece; as vazões da rede podem estar altas. O modelo adiabático mantém a pressão de estagnação.',
       bothWays: 'Tubo P{id}: o gás poderia escoar em qualquer sentido entre as pressões das suas pontas, cada sentido movido pela coluna do seu próprio gás; o sentido encontrado é um de dois. Uma simulação no tempo mantém o sentido do passo anterior.',
       compressorBelowOne: 'Compressor J{id}: razão de compressão {r}, menor que 1: o gás perde pressão na máquina.',
       adviceIncompressible: 'Todo o escoamento fica abaixo de Mach 0,1 e cada tubo perde menos de 2% da pressão: o modo incompressível daria praticamente o mesmo resultado.',

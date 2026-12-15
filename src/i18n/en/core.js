@@ -381,7 +381,6 @@ PumpIt.i18n.add('en', {
       chokedJunction: 'Junction J{id} is choked: the flow through it is sonic and cannot exceed {m} kg/s.',
       highMach: 'Pipe P{id}: Mach {M}, above the design limit ({limit}).',
       highVelocity: 'Pipe P{id}: velocity of {V} m/s, above the design limit ({limit} m/s).',
-      branchGain: 'Junction J{id}: the gas leaves with {dP} kPa more stagnation pressure than it comes in with. The isothermal model holds one static pressure at a junction, and a gas that leaves faster than it came in gains that energy, which no junction without a machine gives; the flows of the network may be too high. The adiabatic model holds the stagnation pressure.',
       bothWays: 'Pipe P{id}: the gas could flow either way between the pressures of its ends, each way with the column of its own gas driving it; the direction found is one of two. A run in time keeps the direction of the step before.',
       compressorBelowOne: 'Compressor J{id}: pressure ratio {r}, below 1: the gas loses pressure in the machine.',
       adviceIncompressible: 'The whole flow stays below Mach 0.1 and every pipe loses less than 2% of its pressure: the incompressible mode would give practically the same result.',

@@ -1250,11 +1250,11 @@ console.log('\nThe extremes of a compressor');
   Object.assign(m.solution.time, { on: true, start: q(0, 'h'), stop: q(1, 'h'), step: q(10, 'min') });
   const r = TM.run(M.effective(m, 'base'));
   const X = r.extremes.pumps[2], o = r.totals.pumps[2];
-  check('92.559 kW and 24 818.65 m (G-45: the suction at its stagnation temperature; 92.432 kW and 24 786.07 m before), highest and lowest, at 0 h', r.ok && near(X.Pmax.v / 1e3, 92.559, 5e-4) && near(X.Pmin.v / 1e3, 92.559, 5e-4) && near(X.Hmax.v, 24818.65, 0.005) && near(X.Hmin.v, 24818.65, 0.005)
+  check('92.557 kW and 24 818.65 m (G-45: the suction at its stagnation temperature; 92.432 kW and 24 786.07 m before; 92.559 kW before G-53), highest and lowest, at 0 h', r.ok && near(X.Pmax.v / 1e3, 92.5574, 5e-4) && near(X.Pmin.v / 1e3, 92.5574, 5e-4) && near(X.Hmax.v, 24818.65, 0.005) && near(X.Hmin.v, 24818.65, 0.005)
     && X.Pmax.t === 0 && X.Hmax.t === 0 && X.gas, `${X.Pmax && X.Pmax.v} ${X.Hmax && X.Hmax.v}`);
   const Pg = r.series.pumps[2].Pgas;
   check('the same as the samples recorded', Pg.every((v) => near(v, X.Pmax.v, 1e-6)), `${Pg[0]}`);
-  check('1 h: 92.559 kWh given to the gas, no marker', near(o.E / 3.6e6, 92.559, 5e-4) && !o.noEff, `${o.E / 3.6e6}`);
+  check('1 h: 92.557 kWh given to the gas, no marker', near(o.E / 3.6e6, 92.5574, 5e-4) && !o.noEff, `${o.E / 3.6e6}`);
 }
 
 // Review of aca2807, case 1: a gas line whose valve closes at 0.5 h leaves its demand without supply; what it lacks is
@@ -1567,8 +1567,8 @@ console.log('\nThe velocity of a valve has the sign of the valve, whichever way 
 
 console.log('\nVelocity of a gas junction at the end of its inlet pipe (review of c3b3ec4, item C)');
 {
-  // airPlant with the downstream part 500 m lower and P1 of 300 mm: the gas speeds along P1, 3.22940 m/s where it
-  // leaves J1 and 3.05558 m/s where it reaches the compressor J2 (G-45). The condition reads the end at J2
+  // airPlant with the downstream part 500 m lower and P1 of 300 mm: the gas speeds along P1, 3.22935 m/s where it
+  // leaves J1 and 3.05554 m/s where it reaches the compressor J2 (G-45, G-53). The condition reads the end at J2
   const gasPlant = (threshold) => {
     const m = PumpIt.examples.get('airPlant').build();
     for (const j of m.junctions) if (j.id !== 1) j.elevation = q(-500, 'm');
@@ -1581,7 +1581,7 @@ console.log('\nVelocity of a gas junction at the end of its inlet pipe (review o
     return m;
   };
   const st = PumpIt.solver.run(M.effective(gasPlant(3.1), 'base')).pipes[1];
-  check('P1: 3.22940 m/s at J1 and 3.05558 m/s at J2', near(st.Vin, 3.22940, 1e-5) && near(st.Vout, 3.05558, 1e-5), f6(st.Vin) + ' / ' + f6(st.Vout));
+  check('P1: 3.22935 m/s at J1 and 3.05554 m/s at J2', near(st.Vin, 3.22935, 1e-5) && near(st.Vout, 3.05554, 1e-5), f6(st.Vin) + ' / ' + f6(st.Vout));
   const j5 = (r) => Array.from(r.series.junctions[5].m);
   const r31 = simulate(gasPlant(3.1)), r30 = simulate(gasPlant(3.0));
   check('threshold 3.1 m/s: no start, J5 at 0.143585 kg/s in all four samples (was 0.107688 from 0 s)',

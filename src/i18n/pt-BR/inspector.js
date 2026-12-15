@@ -240,6 +240,7 @@ PumpIt.i18n.add('pt-BR', {
       kInTitle: 'Fluxo chegando do tubo à junção',
       kNegative: 'um coeficiente de perda é zero ou mais',
       atPipeEnd: 'Com pressão estática, a pressão é a da ponta do próprio tubo: estes K ficam fora do cálculo.',
+      kInTank: 'Um tubo com K chegando 0 devolve a sua energia cinética ao tanque quando descarrega abaixo da superfície (acima dela, o líquido cai livremente e a perde). Uma descarga num tanque costuma perdê-la: K chegando = 1.',
       elevation: 'Cota',
       depth: 'Profundidade',
       kOutAria: 'K saindo para P{id}',

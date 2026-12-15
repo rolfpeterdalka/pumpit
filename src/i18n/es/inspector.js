@@ -240,6 +240,7 @@ PumpIt.i18n.add('es', {
       kInTitle: 'Flujo que llega de la tubería a la unión',
       kNegative: 'un coeficiente de pérdida es cero o más',
       atPipeEnd: 'Con presión estática, la presión es la del extremo de la propia tubería: estos K se dejan fuera del cálculo.',
+      kInTank: 'Una tubería con K llegando 0 devuelve su energía cinética al tanque cuando descarga por debajo de la superficie (por encima, el líquido cae libremente y la pierde). Una descarga en un tanque suele perderla: K llegando = 1.',
       elevation: 'Cota',
       depth: 'Profundidad',
       kOutAria: 'K saliendo hacia P{id}',
