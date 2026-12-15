@@ -66,6 +66,9 @@
         }
         r.choked = !!s0.choked;
         if (r.choked) r.xChoke = s0.dir > 0 ? P.L : 0;
+        // the isothermal model chokes at Mach 1/√k, not at the speed of sound (G-12): its texts say so (review of ba4ac5e,
+        // TODO: a subsonic outlet, Mach 0.845, was told it reached the speed of sound)
+        if (r.choked && cx.iso) r.chokeIso = true;
       } else if (!isolated && l.marched) {
         const s = Fw.pipeOut(cx, l.d, na, nb, m, true);
         if (s) { ea = full(s.P1, s.T1, s.M1, Math.abs(m) / A); eb = full(s.P2, s.T2, s.M2, Math.abs(m) / A); f = s.f; Re = s.Re; prof = s.prof || null; }
@@ -105,16 +108,22 @@
         }
         r.dPgrav = w;
       } else r.dPgrav = rhoMean * env.g * (zB - zA);
-      const Kd = l.d ? (m >= 0 ? l.d.K[0] : l.d.K[1]) * Fw.kFactor(l.d.lam[0], Re) : 0;
-      const fl2 = Number.isFinite(f) ? f * P.L / P.Dh : 0;
-      const loss = sg * (r.P0in - r.P0out) - sg * r.dPgrav;
-      r.dPfric = fl2 + Kd > 0 ? loss * fl2 / (fl2 + Kd) : 0;
-      r.dPfit = fl2 + Kd > 0 ? loss * Kd / (fl2 + Kd) : 0;
+      // A closed pipe, or one without flow, loses nothing: the difference between its ends is held, not lost (a closed pipe
+      // with K 1 at an end read the 100 kPa it held as a loss in its fittings, and its Crane correction divided by Re 0;
+      // review of f1e1e59, TODO). Its pressures and their signed difference stay.
+      if (P.closed || !(Math.abs(m) > 0)) { r.dPfric = 0; r.dPfit = 0; }
+      else {
+        const Kd = l.d ? (m >= 0 ? l.d.K[0] : l.d.K[1]) * Fw.kFactor(l.d.lam[0], Re) : 0;
+        const fl2 = Number.isFinite(f) ? f * P.L / P.Dh : 0;
+        const loss = sg * (r.P0in - r.P0out) - sg * r.dPgrav;
+        r.dPfric = fl2 + Kd > 0 ? loss * fl2 / (fl2 + Kd) : 0;
+        r.dPfit = fl2 + Kd > 0 ? loss * Kd / (fl2 + Kd) : 0;
+      }
       if (isolated) for (const k of NAN_KEYS) r[k] = NaN;
       pipes[p.id] = r;
       pipeEnds.set(p.id, { a: ea, b: eb, m, A });
       if (isolated || P.closed) continue;
-      if (r.choked) warn('critical', t('core.gas.chokedPipe', { id: p.id, m: fmtSI(Math.abs(m)) }), 'p:' + p.id);
+      if (r.choked) warn('critical', t(r.chokeIso ? 'core.gas.chokedPipeIso' : 'core.gas.chokedPipe', { id: p.id, m: fmtSI(Math.abs(m)), M: (1 / Math.sqrt(cx.k)).toFixed(4) }), 'p:' + p.id);
       const Mmax = Math.max(r.Min || 0, r.Mout || 0);
       if (!r.choked && Mmax > env.machLimit) warn('warning', t('core.gas.highMach', { id: p.id, M: Mmax.toFixed(3), limit: env.machLimit }), 'p:' + p.id);
       if (Math.abs(r.V) > env.velLimit) warn('caution', t('core.gas.highVelocity', { id: p.id, V: Math.abs(r.V).toFixed(1), limit: env.velLimit.toFixed(1) }), 'p:' + p.id);
@@ -137,7 +146,7 @@
     };
     // refuse(text): the solution is not valid (as in the incompressible results)
     const refused = [];
-    const shared = { prep, env, cx, links, st, mOf, nodeOf, pipeOf, warn, pumps, valves, res, refuse: (text) => refused.push(text) };
+    const shared = { prep, env, cx, links, st, mOf, nodeOf, pipeOf, warn, pumps, valves, res, tolRel: eff.solution.tolRel, refuse: (text) => refused.push(text) };
 
     // ---- junctions
     for (const j of eff.junctions) {

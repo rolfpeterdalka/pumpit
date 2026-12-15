@@ -439,14 +439,20 @@
     // temperature takes the efficiency the network used
     const valid = r.eta > 0 && r.eta <= 1 + 1e-12;
     r.etaInvalid = !Number.isFinite(r.eta) || (!valid && m > 0);
-    r.T0out = r.ratio > 1 ? su.T0 * Math.pow(r.ratio, (k - 1) / (k * el.etaUse(r.eta))) : su.T0;
-    r.Pgas = valid ? m * cx.cp * (r.T0out - su.T0) : NaN;
+    // A flow back through it is not heated (the network takes a ratio of temperatures of 1 then, T0ratio): its discharge
+    // temperature is that of the gas that comes in, and it gives the gas no energy. The heating applied to a negative flow
+    // read −2167.87 W, a credit no machine without a model of recovery gives (review of ba4ac5e, TODO)
+    r.T0out = r.ratio > 1 && m > 0 ? su.T0 * Math.pow(r.ratio, (k - 1) / (k * el.etaUse(r.eta))) : su.T0;
+    r.Pgas = valid ? Math.max(0, m) * cx.cp * (r.T0out - su.T0) : m > 0 ? NaN : 0;
     if (el.effCurve && !Number.isFinite(r.eta)) rc.warn('warning', t('junctions.pump.warn.effNoSpeed', { id: j.id }), 'j:' + j.id);
     else if (r.etaInvalid) rc.warn('warning', t('junctions.pump.warn.effRangeGas', { id: j.id, eta: (r.eta * 100).toFixed(2) }), 'j:' + j.id);
     bestEfficiency(r, el, sp, su.Q);
     if (jr.reversed) rc.warn('critical', t('junctions.pump.warn.reverse', { id: j.id }), 'j:' + j.id);
     if (el.curve && j.mode === 'curve' && su.Q / (el.N * el.s) > el.curve.xmax * 1.0001) rc.warn('warning', t('junctions.pump.warn.beyondCurve', { id: j.id }), 'j:' + j.id);
-    if (r.ratio < 1 && m > 0) rc.warn('warning', t('core.gas.compressorBelowOne', { id: j.id, r: r.ratio.toFixed(3) }), 'j:' + j.id);
+    // a ratio below 1 beyond the tolerance of the solution, shown with the digits that tell it from 1 (0.9999999999991 of a
+    // ratio fixed at 1 read "1.000 is below 1"; review of ba4ac5e, TODO)
+    const tolR = Math.max(1e-9, Number.isFinite(rc.tolRel) ? rc.tolRel : 1e-4);
+    if (r.ratio < 1 - tolR && m > 0) rc.warn('warning', t('core.gas.compressorBelowOne', { id: j.id, r: r.ratio.toFixed(Math.max(3, Math.ceil(-Math.log10(1 - r.ratio)) + 1)) }), 'j:' + j.id);
     rc.pumps[j.id] = r;
   }
 })(typeof window !== 'undefined' ? window : globalThis);

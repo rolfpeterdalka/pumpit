@@ -11,7 +11,9 @@
   const { t } = PumpIt.i18n;
 
   // the types the selector offers: those the page offers (a type of a module only with the module), and the current one
-  const TYPE_OPTIONS = (current) => PumpIt.junctionTypes.list().filter((def) => def.type === current || !def.offered || def.offered()).map((def) => [def.type, def.label]);
+  // the types the model can take: those offered, and in the compressible mode those it calculates (a check valve is not
+  // offered to a gas; review of ba4ac5e, TODO), with the current type always
+  const TYPE_OPTIONS = (current, gas) => PumpIt.junctionTypes.list().filter((def) => def.type === current || ((!def.offered || def.offered()) && (!gas || def.gas))).map((def) => [def.type, def.label]);
 
   I.panels.junction = (host, id) => {
     const key = 'j:' + id;
@@ -28,7 +30,7 @@
 
     const s0 = section(t('inspector.identification'));
     s0.appendChild(text(key, 'name', t('inspector.name')));
-    const ts = el('select', { id: 'jtype-' + id }, TYPE_OPTIONS(j.type).map(([val, l]) => `<option value="${val}"${val === j.type ? ' selected' : ''}>${F.esc(l)}</option>`).join(''));
+    const ts = el('select', { id: 'jtype-' + id }, TYPE_OPTIONS(j.type, M.isCompressible(app.eff())).map(([val, l]) => `<option value="${val}"${val === j.type ? ' selected' : ''}>${F.esc(l)}</option>`).join(''));
     ts.addEventListener('change', () => app.changeType(id, ts.value));
     const tf = el('div', { class: 'field' }); tf.innerHTML = `<label for="jtype-${id}">${t('inspector.junction.type')}</label>`;
     const tc = el('div', { class: 'ctl' }); tc.appendChild(ts); tf.appendChild(tc);

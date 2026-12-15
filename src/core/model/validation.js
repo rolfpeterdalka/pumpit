@@ -90,6 +90,9 @@
       miss.push(min === max ? t('core.checklist.junction.pipesExact', { n: min, has: n }) : t('core.checklist.junction.pipesRange', { min, max, has: n }));
     }
     if (!fin(j.elevation)) miss.push(t('core.checklist.junction.elevation'));
+    // a type the compressible mode does not calculate (a check valve): the checklist passed it and the gas solver refused
+    // it (review of ba4ac5e, TODO)
+    if (M.isCompressible(m) && !def.gas) miss.push(t('core.checklist.junction.gasType'));
     // temperature of the gas a source supplies (compressible mode, adiabatic model): empty, or above absolute zero
     if (fin(j.gasT) && !(PumpIt.units.toSI(j.gasT.value, j.gasT.unit, 'temperature') > 0)) miss.push(t('core.checklist.junction.gasT'));
     if (!def.multi && n === 2) {

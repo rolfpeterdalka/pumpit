@@ -1915,5 +1915,61 @@ if (PumpIt) {
   const r51 = run(ch);
   ok('ba4ac5e-51 a vertical pipe at 500 and 495 kPa(a) with hot gas below and cold above warns that the gas could flow either way', r51.ok && r51.warnings.some((w) => w.obj === 'p:1' && /either way/.test(w.text)));
 }
+// the TODO items of the compressible mode (15 December 2026)
+{
+  const M = PumpIt.model, q = M.q;
+  const airF = () => Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') });
+  const net = (mode, js, ps) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: airF() });
+    for (const [type, id, props] of js) m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(0, 'm') }, props));
+    for (const [id, a, b, L, dmm] of ps) { const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(dmm, 'mm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); }
+    return m;
+  };
+  const run = (m) => PumpIt.solver.run(M.effective(m, 'base'));
+  const stag = (id, kPa, more = {}) => ['pressure', id, Object.assign({ P: q(kPa, 'kPa(a)'), ptype: 'stagnation' }, more)];
+
+  // a closed pipe holds its difference: no loss of friction or of fittings, with K at its ends and both corrections
+  const rowsC = [];
+  let goodC = true;
+  for (const lam of ['craneFt', 'none']) for (const K of [0, 1, 5]) for (const rev of [false, true]) {
+    const m = net('adiabatic', [stag(1, rev ? 400 : 500, { pipeK: { 1: { kIn: K, kOut: K } } }), stag(2, rev ? 500 : 400)], [[1, 1, 2, 10, 100]]);
+    m.system.laminarK = lam; m.pipes[0].closed = true;
+    const r = run(m), p = r.pipes[1];
+    const good = r.ok && p.m === 0 && p.dPfric === 0 && p.dPfit === 0 && Math.abs(p.dP0 - (rev ? -100e3 : 100e3)) < 1e-6;
+    goodC = goodC && good;
+    if (!good) rowsC.push(`${lam} K${K} ${rev}: ${p.dPfric} ${p.dPfit} ${p.dP0}`);
+  }
+  ok('TODO a closed gas pipe between 500 and 400 kPa(a) loses nothing in friction or fittings (K 0, 1, 5; both ways; both corrections) and keeps its difference of 100 kPa', goodC, rowsC.join('; '));
+
+  // a check valve is not calculated in the compressible mode: the checklist says so
+  const cv = net('adiabatic', [stag(1, 500), ['check', 2, { lossModel: 'K', K: 2 }], stag(3, 400)], [[1, 1, 2, 10, 100], [2, 2, 3, 10, 100]]);
+  const vg = M.validate(M.effective(cv, 'base'));
+  cv.system.regime = 'incompressible';
+  cv.system.fluid = { kind: 'user', name: 'water', rho: q(998.2, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.34, 'kPa(a)') };
+  const vl = M.validate(M.effective(cv, 'base'));
+  ok('TODO a check valve in a gas network is an item of the checklist; in a liquid it is not', !vg.ok && JSON.stringify([...vg.undef]).includes('compressible mode calculates') && vl.ok, JSON.stringify([...vg.undef]));
+
+  // a compressor at a fixed ratio of 1 is not told it loses pressure
+  const r1 = run(net('isothermal', [stag(1, 500), ['pump', 2, { mode: 'ratio', ratio: 1, state: 'on', etaGas: 75, speed: 100, nPumps: 1 }], stag(3, 499)], [[1, 1, 2, 10, 100], [2, 2, 3, 10, 100]]));
+  const r09 = run(net('isothermal', [stag(1, 500), ['pump', 2, { mode: 'ratio', ratio: 0.99, state: 'on', etaGas: 75, speed: 100, nPumps: 1 }], stag(3, 480)], [[1, 1, 2, 10, 100], [2, 2, 3, 10, 100]]));
+  const below = (r) => r.warnings.some((w) => w.obj === 'j:2' && /below 1/.test(w.text));
+  ok('TODO a compressor at a fixed ratio of 1 gives no warning of a ratio below 1; at 0.99 it does', r1.ok && !below(r1) && r09.ok && below(r09), `${r1.pumps[2].ratio} ${r09.pumps[2].ratio}`);
+
+  // a compressor whose flow goes back through it gives the gas no energy and does not heat it
+  const comp = (dir) => net('adiabatic', [stag(1, 300), ['pump', 2, { mode: 'ratio', ratio: 1.2, state: 'on', etaGas: 75, speed: 100, nPumps: 1 }], ['flow', 3, { Q: q(0.1, 'kg/s'), dir, gasT: q(300, 'K') }]], [[1, 1, 2, 10, 100], [2, 2, 3, 10, 100]]);
+  const fwd = run(comp('out')), back = run(comp('in'));
+  const pf = fwd.pumps[2], pb = back.pumps[2];
+  ok('TODO a compressor at a ratio of 1.2: forward it heats the gas and takes power; with the withdrawal turned into an injection it gives no energy, the gas leaves as it came, and the reversal is critical',
+    pf.Pgas > 0 && pf.T0out > 300.5 && pb.Pgas === 0 && Math.abs(pb.T0out - pb.T0in) < 1e-9 && back.warnings.some((w) => w.obj === 'j:2' && w.level === 'critical'), `${pf.Pgas.toFixed(3)} W ${pf.T0out.toFixed(3)} K | ${pb.Pgas} W ${pb.T0in.toFixed(3)} → ${pb.T0out.toFixed(3)} K`);
+
+  // the choke of the isothermal model names its limit, Mach 1/√k, and not the speed of sound
+  const chk = (mode) => run(net(mode, [stag(1, 500), stag(2, 100)], [[1, 1, 2, 10, 100]]));
+  const ci = chk('isothermal'), ca = chk('adiabatic');
+  const text = (r) => (r.warnings.find((w) => w.obj === 'p:1' && /choked/.test(w.text)) || {}).text || '';
+  ok('TODO the isothermal choke names Mach 1/√k = 0.8452 and the pipe says so; the adiabatic one keeps the speed of sound',
+    ci.pipes[1].chokeIso === true && /1\/√k = 0\.8452/.test(text(ci)) && !/speed of sound at the outlet/.test(text(ci)) && !ca.pipes[1].chokeIso && /speed of sound/.test(text(ca)), `${text(ci)} | ${text(ca)}`);
+}
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

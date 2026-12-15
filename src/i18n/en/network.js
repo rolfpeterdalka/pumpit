@@ -96,6 +96,7 @@ PumpIt.i18n.add('en', {
     },
     info: {
       chokedPipe: 'choked (sonic at the outlet)',
+      chokedPipeIso: 'choked (isothermal limit, Mach 1/√k, at the outlet)',
       chokedJunction: 'choked (sonic flow)',
       massFlow: 'Mass flow',
       flowInlet: 'Flow at the inlet',

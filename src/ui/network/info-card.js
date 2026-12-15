@@ -39,7 +39,7 @@
         if (r.isolated) { add(tx('situation'), tx('isolatedPipe')); return { title, sub, rows }; }
         if (gas) {
           // a gas: mass flow, Mach number, both pressures and the temperature at each end, the choking
-          if (r.choked) add(tx('situation'), tx('chokedPipe'), true);
+          if (r.choked) add(tx('situation'), tx(r.chokeIso ? 'chokedPipeIso' : 'chokedPipe'), true);
           add(tx('massFlow'), out(Math.abs(r.m), 'massFlow'), true);
           add(tx('flowInlet'), out(Math.abs(r.Q), 'volFlow'));
           add(tx('velocity'), out(Math.abs(r.V), 'velocity'), true);

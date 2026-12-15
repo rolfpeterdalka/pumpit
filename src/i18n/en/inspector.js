@@ -184,6 +184,7 @@ PumpIt.i18n.add('en', {
       isolated: 'Isolated section: zero flow.',
       quick: {
         choked: 'Choked: the gas reaches the speed of sound at the outlet of this pipe.',
+        chokedIso: 'Choked: the gas reaches the limit of the isothermal model, Mach 1/√k, at the outlet of this pipe.',
         massFlow: 'Mass flow',
         gasFlow: 'Flow at the inlet · normal',
         velocityInOut: 'Velocity in / out',

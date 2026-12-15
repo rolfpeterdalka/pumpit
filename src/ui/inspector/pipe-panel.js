@@ -137,7 +137,7 @@
   // temperature; the choking, when there is one
   function gasQuickResults(s, r, res) {
     const both = (a, b, cat) => `${I.out(a, cat)} / ${F.fmt(F.conv(b, cat, app.outUnit('insp', cat), { patm: res.patm }))}`;
-    if (r.choked) s.appendChild(el('div', { class: 'missing' }, F.esc(tx('quick.choked'))));
+    if (r.choked) s.appendChild(el('div', { class: 'missing' }, F.esc(tx(r.chokeIso ? 'quick.chokedIso' : 'quick.choked'))));
     s.appendChild(readout(tx('quick.massFlow'), I.out(r.m, 'massFlow')));
     s.appendChild(readout(tx('quick.gasFlow'), `${I.out(r.Q, 'volFlow')} · ${I.out(r.QN, 'normFlow')}`));
     s.appendChild(readout(tx('quick.velocityInOut'), both(Math.abs(r.Vin), Math.abs(r.Vout), 'velocity')));

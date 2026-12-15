@@ -184,6 +184,7 @@ PumpIt.i18n.add('es', {
       isolated: 'Tramo aislado: caudal cero.',
       quick: {
         choked: 'Bloqueada: el gas alcanza la velocidad del sonido a la salida de esta tubería.',
+        chokedIso: 'Bloqueada: el gas alcanza el límite del modelo isotérmico, Mach 1/√k, a la salida de esta tubería.',
         massFlow: 'Caudal másico',
         gasFlow: 'Caudal a la entrada · normal',
         velocityInOut: 'Velocidad entrada / salida',

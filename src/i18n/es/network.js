@@ -95,6 +95,7 @@ PumpIt.i18n.add('es', {
     },
     info: {
       chokedPipe: 'bloqueada (sónico a la salida)',
+      chokedPipeIso: 'bloqueada (límite isotérmico, Mach 1/√k, a la salida)',
       chokedJunction: 'bloqueada (flujo sónico)',
       massFlow: 'Caudal másico',
       flowInlet: 'Caudal a la entrada',
