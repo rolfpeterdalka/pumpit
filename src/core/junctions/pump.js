@@ -91,6 +91,9 @@
   // the highest speed down, then over the whole range, and its residual is checked.
   function speedFor(curve, Qn, Hs) {
     const LO = 0.01, HI = 3;
+    // no flow or no head to meet (a side without a reference of pressure): no speed to infer. The search failed and gave
+    // its lower limit, 1 %, which an event on the speed read as a measurement (item 82 of the review of ba4ac5e)
+    if (!Number.isFinite(Qn) || !Number.isFinite(Hs)) return { s: NaN, status: 'unknown' };
     const f = (sp) => sp * sp * H.evalCurve(curve, Qn / sp) - Hs;
     const root = (a, b) => {
       if (!(b > a)) return NaN;
@@ -150,6 +153,7 @@
       s = c.s; r.control = c.status;
       if (c.status === 'high') warn('warning', t('junctions.pump.warn.speedTooHigh', { id: j.id }), 'j:' + j.id);
       if (c.status === 'low') warn('warning', t('junctions.pump.warn.speedTooLow', { id: j.id }), 'j:' + j.id);
+      if (c.status === 'unknown') warn('warning', t('junctions.pump.warn.speedUnknown', { id: j.id }), 'j:' + j.id);
       r.speed = s * 100;
     }
     const Qs = Number.isFinite(s) ? Q / (el.N * s) : NaN; // equivalent flow per pump on the 100% curve
@@ -423,6 +427,7 @@
       sp = c.s;
       if (c.status === 'high') rc.warn('warning', t('junctions.pump.warn.speedTooHigh', { id: j.id }), 'j:' + j.id);
       if (c.status === 'low') rc.warn('warning', t('junctions.pump.warn.speedTooLow', { id: j.id }), 'j:' + j.id);
+      if (c.status === 'unknown') rc.warn('warning', t('junctions.pump.warn.speedUnknown', { id: j.id }), 'j:' + j.id);
       r.speed = sp * 100;
     } else if (j.mode === 'fixedFlow' || j.mode === 'ratio') r.speed = NaN;
     r.eta = el.etaAt(su.Q, sp);

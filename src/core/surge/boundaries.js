@@ -293,6 +293,11 @@
       // Ps: the static pressure of the junction, which the drawing writes beside it (§10.3): the imposed one of a static
       // boundary, otherwise that of the pipe the liquid comes in by, as the steady results give it (a reservoir: at rest)
       fields: ['P', 'net'].concat(hasV ? ['V'] : [], hasPs ? ['Ps'] : []),
+      // the shape and the levels of the ports as the copy of the junction gives them (after the test step)
+      reset() {
+        shape = nodeShape(net, jc, def);
+        for (const pt of ports) { pt.zJoint = undefined; level(net, pt, shape.node.z, shape.node.isRes); }
+      },
       input(jt, v) {
         jt.q.apply(jc, v);
         shape = nodeShape(net, jc, def);
@@ -458,6 +463,9 @@
       // the elevation of the pressure P of a reservoir at this time: its level, which a table may move (review of d7189cc,
       // item 3)
       zAt: shape.node.isRes ? () => shape.node.z : undefined,
+      // a joint of two pipes with nothing of its own: a free node without demand, discharges, losses or a step of
+      // elevation at its ends, nor a table (W-71)
+      plain: () => ports.length === 2 && shape.node.kind === 'free' && !shape.node.demand && !shape.ext.length && ports.every((pt) => !MOC().hasLoss(pt) && pt.hz === 0) && !PumpIt.surge.inputs.active(j),
       values(o) {
         o[0] = b.st.P; o[1] = -b.st.net;
         if (hasV) o[2] = b.st.V;
@@ -627,9 +635,11 @@
       if (stt === 'open') return 1;
       // the Cv of the loss along the flow, as the steady state (flowCv): a valve drawn against the flow has its opening
       // too, which read 100 % before (review of b26d626, item 21). No loss along the flow: the valve cannot hold its
-      // drop but fully open
+      // drop but fully open. The Cv of its characteristic takes off the laminar correction of the K values, as the steady
+      // state does and as lawAtOpening puts it back (the opening of the Cv found was 2.4 % where the steady state gives
+      // 13.3 %, and a largest speed cut the flow by 94 %; item 22 of the review of ba4ac5e)
       const Cv = PumpIt.junctionTypes.shared.flowCv(m, dP, rho);
-      if (Number.isFinite(Cv)) return s.openingOf(jc, Cv);
+      if (Number.isFinite(Cv)) return s.openingOf(jc, lk.lamAt && m !== 0 ? Cv * Math.sqrt(lk.lamAt(m)) : Cv);
       return Math.abs(m) > 0 ? 1 : NaN;
     };
     // the law at an opening: a fixed valve of the Cv of its characteristic, built as a valve by its Cv is (a K at the area
@@ -659,6 +669,7 @@
       st: { m: m0, P1: row0.P0in, P2: row0.P0out, V1: 0, V2: 0, state, value: NaN, x: track ? openingAsked(m0, row0.P0in - row0.P0out, state) : NaN },
       nx: null,
       fields: ['P1', 'P2', 'm'].concat(track ? ['x'] : []),
+      reset() { lk = elementShape(net, jc, def, pr.in.id, pr.out.id); b.restart = false; },
       input(jt, v) {
         if (v === b.lastInput) return;
         b.lastInput = v;
@@ -723,7 +734,10 @@
       values(o) { o[0] = b.st.P1; o[1] = b.st.P2; o[2] = b.st.m; if (track) o[3] = 100 * b.st.x; },
       row() {
         const st = b.st, r = net.env.rho;
-        const vel = (pt) => (pt ? Math.abs((pt.pipe.mU[pt.i] + pt.pipe.mD[pt.i]) / 2) / (r * pt.pipe.A) : 0);
+        // the static pressure of a side with the flow through the device, as its series records Ps1 (W-62): the mean of
+        // the two flows of a station in a cavity took 2.3 kPa off a closed valve, and an event below 2 kPa fired where
+        // the series never went under 2.340 kPa (item 26 of the review of ba4ac5e)
+        const vel = (pt) => (pt ? Math.abs(st.m) / (r * pt.pipe.A) : 0);
         const Vi = vel(pin), Vo = vel(pout);
         const jr = { P0in: st.P1, P0out: st.P2, Pin: st.P1 - r * Vi * Vi / 2, Pout: st.P2 - r * Vo * Vo / 2, m: st.m, Q: st.m / r };
         const out = { junction: jr };
@@ -754,6 +768,6 @@
   }
 
   PumpIt.surge = Object.assign(PumpIt.surge || {}, {
-    boundaries: { REL, root: solveRoot, bracketRoot, gasRoot, builder, nodeShape, elementShape, attach, level, portQ, dryCavity, extFlow, nodeBoundary, elementSolve, elementStep, elementWrite, elementPorts, elementBoundary, make },
+    boundaries: { REL, root: solveRoot, bracketRoot, gasRoot, builder, nodeShape, elementShape, attach, level, portQ, sideP, dryCavity, extFlow, nodeBoundary, elementSolve, elementStep, elementWrite, elementPorts, elementBoundary, make },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

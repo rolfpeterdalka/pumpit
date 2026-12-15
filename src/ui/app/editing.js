@@ -192,7 +192,11 @@
     M.swapEnds(p);
     // the bends go from the start to the end of the pipe, and each follows the start (a) or the end (b)
     if (p.bends3) p.bends3 = p.bends3.reverse().map(({ ref, d }) => ({ ref: [...ref].map((c) => (c === 'a' ? 'b' : 'a')).join(''), d }));
+    // the conditions on the pressure at its ends and the force sets along it keep their physical point, and say so
+    // (items 60 and 62 of the review of ba4ac5e)
+    const moved = M.reverseRefs(app.model, id);
     app.changed();
+    if (moved) toast(t('app.edit.reversedRefs', { id, n: moved }));
   };
 
   // ------------------------------------------------------------ ends of pipes (docs/pipe-ends.md)

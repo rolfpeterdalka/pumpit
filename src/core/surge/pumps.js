@@ -114,10 +114,17 @@
 
   // the best efficiency point at the rated speed (the reference 'bep'): the largest efficiency over the range of the
   // efficiency data (its curve), or of the curve of power (ρg·Q·H1/P1). → { Q (per pump, m³/s), eta } or null
+  // where the best efficiency of a pump comes from: its curve of efficiency when it has one with two points above zero,
+  // otherwise its curves of head and of shaft power (the inspector names it and shows that curve: item 28 of the review
+  // of ba4ac5e)
+  function bepSource(j) {
+    const ef = j.eff;
+    return ef && Array.isArray(ef.x) && Array.isArray(ef.y) && ef.x.length >= 2 && ef.x.length === ef.y.length && ef.x.every(Number.isFinite) && ef.y.every(Number.isFinite) && U.has('volFlow', ef.xUnit) && ef.y.filter((y) => y > 0).length >= 2 ? 'eff' : 'power';
+  }
   function bepOf(j, headCurve, rho, g) {
     const ef = j.eff;
     let eta = null, lo = NaN, hi = NaN;
-    if (ef && Array.isArray(ef.x) && ef.x.length >= 2 && ef.x.length === ef.y.length && ef.x.every(Number.isFinite) && ef.y.every(Number.isFinite) && U.has('volFlow', ef.xUnit) && ef.y.filter((y) => y > 0).length >= 2) {
+    if (bepSource(j) === 'eff') {
       const xs = ef.x.map((x) => U.toSI(x, ef.xUnit, 'volFlow'));
       let c;
       try { c = H.makeCurve(xs, ef.y.map((y) => y / 100), ef.fit || '2'); } catch (e) { return null; } // a curve that cannot be fitted: no best point
@@ -295,7 +302,9 @@
     const rotorHead = () => {
       const st = b.st;
       if (sizing) return j.fixedFlow && j.fixedFlow.value > 0 ? (st.P2 - st.P1) / (rho * g) : 0;
-      if (!turning() || !(st.s > 0)) return 0;
+      // a machine turning backwards with its four-quadrant data still holds the head of its law (the reading was 0 below
+      // zero speed, and a condition on a head under 1 m fired at 20 m; item 25 of the review of ba4ac5e); stopped, none
+      if (!turning() || !(st.s > 0 || (four && st.s < 0))) return 0;
       return (st.check === 'shut' ? gain(0, st.s) : st.P2 - st.P1) / (rho * g);
     };
 
@@ -347,6 +356,7 @@
       st: st0, nx: null,
       fields: ['P1', 'P2', 'm', 's', 'dH', 'T'],
       input(jt, v) { if (jt.what === 'speed') sTable = v / 100; },
+      reset() { sTable = NaN; },
       // the data of the junction holds a trip, a start or a table of speed: without the four-quadrant data the pump lets
       // no flow back from the beginning of the run (a trip or a start)
       prepare(jt) {
@@ -449,7 +459,9 @@
       },
       row() {
         const st = b.st;
-        const vel = (pt) => (pt ? Math.abs((pt.pipe.mU[pt.i] + pt.pipe.mD[pt.i]) / 2) / (rho * pt.pipe.A) : 0);
+        // (the static pressures with the flow through the pump, as the device of two ports: item 26 of the review of
+        // ba4ac5e)
+        const vel = (pt) => (pt ? Math.abs(st.m) / (rho * pt.pipe.A) : 0);
         const Vi = vel(pin), Vo = vel(pout);
         return {
           junction: { P0in: st.P1, P0out: st.P2, Pin: st.P1 - rho * Vi * Vi / 2, Pout: st.P2 - rho * Vo * Vo / 2, m: st.m, Q: st.m / rho },
@@ -464,6 +476,6 @@
   }
 
   PumpIt.surge = Object.assign(PumpIt.surge || {}, {
-    pumps: { S_MIN, FOUR_REFS, FOUR_MIN_POINTS, powerCurve, hasPower, motorCurve, fourOn, suterTable, thetaOf, bepOf, validate, boundary },
+    pumps: { S_MIN, FOUR_REFS, FOUR_MIN_POINTS, powerCurve, hasPower, motorCurve, fourOn, suterTable, thetaOf, bepSource, bepOf, validate, boundary },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -111,6 +111,19 @@
   const timeOk = (x) => isQty(x) && Number.isFinite(x.value) && U.has('time', x.unit);
   const sec = (x) => U.toSI(x.value, x.unit, 'time');
 
+  // a condition on the pressure of an infinite pipe with two pipes or more (§6.5): each end lets its waves out on its own,
+  // so the junction has no pressure of its own in the transient and the end of one of its pipes says which (the first
+  // pipe drawn answered for all, and the order of drawing decided an event; item 23 of the review of ba4ac5e)
+  const multiInfinite = (eff, j) => j.surgeSpecial === 'infinitePipe' && (j.type === 'pressure' || j.type === 'flow') && M.pipesAt(eff, j.id).length > 1;
+  function infiniteSides(c, eff) {
+    if (!c || (c.q !== 'pStatic' && c.q !== 'pStag')) return false;
+    return [c.obj, E().hasSecond(c) ? c.obj2 : null].some((key) => {
+      const ob = typeof key === 'string' ? E().objectOf(eff, key) : null;
+      return !!(ob && ob.kind === 'j' && multiInfinite(eff, ob.o));
+    });
+  }
+  const namedSides = (eff, name) => (E().reach(eff, name) || []).some((n) => { const e = E().findNamed(eff, n); return !!(e && e.op === undefined && infiniteSides(e.cond, eff)); });
+
   // what is missing in the time data of the water hammer of a junction, as keys under surge.checklist (an empty list:
   // complete). The conditions of the events are those of the time simulation (their texts too)
   function checkData(j, eff) {
@@ -120,7 +133,10 @@
     const when = Array.isArray(d.when) ? d.when : [];
     const conds = (n) => {
       if (when.length < n) out.push('data.conditions');
-      for (let i = 0; i < n && i < when.length; i++) for (const k of E().check(when[i], eff)) out.push('condition.' + k);
+      for (let i = 0; i < n && i < when.length; i++) {
+        for (const k of E().check(when[i], eff)) out.push('condition.' + k);
+        if (infiniteSides(when[i], eff)) out.push('data.infiniteSides');
+      }
     };
     if (qt.noTable) {
       // a trip or a start: by the clock at a time, or at an event
@@ -128,6 +144,7 @@
       if (d.start === 'time' && !(timeOk(d.at) && sec(d.at) >= 0)) out.push('data.tripAt');
       if (d.start === 'single') conds(1);
       if (d.start === 'combined' && !E().namedOk(eff, d.combined)) out.push('data.combined');
+      if (d.start === 'combined' && namedSides(eff, d.combined)) out.push('data.infiniteSides');
       return [...new Set(out)];
     }
     if (!BASES.includes(d.basis)) out.push('data.basis');
@@ -137,6 +154,7 @@
     const nE = E().EVENTS[d.start], nT = E().TABLES[d.start];
     conds(nE);
     if (d.start === 'combined' && !E().namedOk(eff, d.combined)) out.push('data.combined');
+    if (d.start === 'combined' && namedSides(eff, d.combined)) out.push('data.infiniteSides');
     const tables = Array.isArray(d.tables) ? d.tables : [];
     if (tables.length < nT) { out.push('data.tables'); return [...new Set(out)]; }
     let complete = true;

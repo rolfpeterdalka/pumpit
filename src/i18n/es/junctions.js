@@ -135,6 +135,7 @@ PumpIt.i18n.add('es', {
         fixedReverse: 'Reflujo en la bomba J{id}.',
         speedTooHigh: 'Bomba J{id}: ni al 300% de la velocidad la curva alcanza la altura requerida.',
         speedTooLow: 'Bomba J{id}: velocidad requerida por debajo del 1% de la nominal.',
+        speedUnknown: 'Bomba J{id}: sin altura o caudal que controlar, su velocidad no se conoce.',
         reverse: 'Reflujo en la bomba J{id}: la altura no puede predecirse con la curva.',
         beyondCurve: 'Bomba J{id} operando más allá del final de la curva indicada.',
         npshrRange: 'Bomba J{id}: la curva de NPSH requerido ajustada da {required} m con {flow} m³/h, por debajo de cero. Los puntos introducidos son cero o más: revise el ajuste (la interpolación lineal sigue los puntos). El NPSH disponible no se compara con ella.',

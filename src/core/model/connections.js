@@ -80,6 +80,70 @@
     if (down) p.loose.up = down;
   }
 
+  // The references to the ends of a pipe just reversed keep their physical point: a condition that reads the pressure
+  // or the grade line at one of its ends takes the other end, and a force set of the water hammer takes its distance
+  // from the new up end, L − x with the length of the pipe in the scenario of the set; quantities with a sense (flows,
+  // velocities) keep theirs. In the base, in the overrides of the scenarios and in the named events. → how many moved.
+  // (The reversal moved a force from the discharge to the reservoir, 466 kN of swing read as 16 N, item 60 of the review
+  // of ba4ac5e, and a sensor of pressure to the other end, which cancelled a closure and hid a peak of 1.2 MPa, item 62)
+  const END_READS = new Set(['pStatic', 'pStag', 'hgl', 'egl']);
+  const swapSide = (e) => (e === 'in' ? 'out' : e === 'out' ? 'in' : e);
+  function reverseRefs(m, pid) {
+    const key = 'p:' + pid;
+    let n = 0;
+    const reads = (c, side) => !!c && typeof c === 'object' && END_READS.has(c.q) && c[side === 'end' ? 'obj' : 'obj2'] === key;
+    const cond = (c) => {
+      for (const side of ['end', 'end2']) if (reads(c, side) && (c[side] === 'in' || c[side] === 'out')) { c[side] = swapSide(c[side]); n++; }
+    };
+    const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { cond(v); for (const k of Object.keys(v)) walk(v[k]); } };
+    // a distance along the pipe, mirrored on its length (SI) in the unit it was given
+    const mirror = (x, L) => {
+      if (!(x && typeof x === 'object' && Number.isFinite(x.value) && U.has('length', x.unit) && L > 0)) return x;
+      const Lu = U.fromSI(L, x.unit, 'length'), v = Lu - x.value;
+      n++;
+      return { value: Math.abs(v) <= 1e-12 * Lu ? 0 : +v.toPrecision(14), unit: x.unit };
+    };
+    const point = (o, L) => { if (o && typeof o === 'object' && o.pipe === pid && 'x' in o) o.x = mirror(o.x, L); };
+    const sets = (v, L) => { for (const fs of Array.isArray(v) ? v : []) if (fs && typeof fs === 'object') { point(fs.a, L); point(fs.b, L); } };
+    const lengthIn = (eff) => {
+      const p = eff.pipes.find((x) => x.id === pid);
+      return p && p.length && Number.isFinite(p.length.value) && U.has('length', p.length.unit) ? U.toSI(p.length.value, p.length.unit, 'length') : NaN;
+    };
+    // the scenarios first, read against the model as it is (their lengths, and the objects of the conditions and sets
+    // whose single fields they change)
+    const scen = m.scenarios && Array.isArray(m.scenarios.list) ? m.scenarios.list : [];
+    for (const sc of scen) {
+      if (!sc || !sc.overrides || typeof sc.overrides !== 'object') continue;
+      let eff = null;
+      const effOf = () => eff || (eff = M.effective(m, sc.id));
+      for (const k of Object.keys(sc.overrides)) {
+        const [objKey, path] = k.split('|');
+        const v = sc.overrides[k];
+        if (objKey.startsWith('j:') && /^(time|surge)(\.|$)/.test(path)) {
+          const leaf = path.match(/^(.*)\.(end2?)$/);
+          if (leaf) {
+            const j = M.getObj(effOf(), objKey), c = j ? M.getPath(j, leaf[1]) : null;
+            if (reads(c, leaf[2]) && (v === 'in' || v === 'out')) { sc.overrides[k] = swapSide(v); n++; }
+          } else walk(v);
+        } else if (objKey === 'sol' && /^surge(\.forces|$)/.test(path)) {
+          const L = lengthIn(effOf());
+          if (path === 'surge') sets(v && v.forces, L);
+          else if (path === 'surge.forces') sets(v, L);
+          else if (/^surge\.forces\.\d+$/.test(path)) sets([v], L);
+          else if (/^surge\.forces\.\d+\.[ab]$/.test(path)) point(v, L);
+          else if (/^surge\.forces\.\d+\.[ab]\.x$/.test(path)) {
+            const o = M.getPath(effOf().solution, path.slice(0, -2));
+            if (o && o.pipe === pid) sc.overrides[k] = mirror(v, L);
+          }
+        }
+      }
+    }
+    for (const j of m.junctions) { walk(j.time); walk(j.surge); }
+    walk(m.events);
+    if (m.solution && m.solution.surge) sets(m.solution.surge.forces, lengthIn(m));
+    return n;
+  }
+
   // Ends of a loaded model: an end tied to a junction that is not in the model becomes loose, and every loose end gets
   // a spot (the one it had, or one next to the other end); the spots of connected ends are dropped.
   function normalizeEnds(m) {
@@ -150,5 +214,5 @@
   }
   const scenarioTreeText = (d) => PumpIt.i18n.t('core.model.scenarioTree.' + d.what, { id: d.id, parent: d.parent });
 
-  Object.assign(M, { PIPE_ENDS, otherEnd, LOOSE_GAP, isLoose, junctionOf, endPoint, spotNear, loosenEnd, connectEnd, swapEnds, normalizeEnds, idsWellFormed, duplicateIds, duplicateText, scenarioTreeIssues, scenarioTreeText });
+  Object.assign(M, { PIPE_ENDS, otherEnd, LOOSE_GAP, isLoose, junctionOf, endPoint, spotNear, loosenEnd, connectEnd, swapEnds, reverseRefs, normalizeEnds, idsWellFormed, duplicateIds, duplicateText, scenarioTreeIssues, scenarioTreeText });
 })(typeof window !== 'undefined' ? window : globalThis);

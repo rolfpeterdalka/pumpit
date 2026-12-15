@@ -11,6 +11,16 @@
   // the four-quadrant data of a pump in the water hammer (phase G3, decisions G3-01 to G3-03): in use or not, the reference
   // point (the steady state of the pump, its best efficiency, or one typed), and the table of the curves of Suter WH and
   // WB against θ, from 0 to 360°. Turning it on the first time brings new data, without a table
+  // the curve of shaft power of a pump, or a button that adds one
+  function powerEditor(s, key, j, curveEditor, sx) {
+    if (j.power && Array.isArray(j.power.x)) {
+      s.after(curveEditor(key, 'power', sx('power'), { xCat: 'volFlow', yCat: 'power', yName: sx('powerY'), min: 2 }));
+      return;
+    }
+    const b = PumpIt.ui.dom.el('button', { class: 'btn small', type: 'button' }, F.esc(sx('addPower')));
+    b.addEventListener('click', () => PumpIt.app.setVal(key, 'power', { x: [], y: [], xUnit: 'm³/h', yUnit: 'kW', fit: '2' }));
+    s.appendChild(b);
+  }
   const newFour = () => ({ use: true, ref: 'steady', theta: [], wh: [], wb: [], Q: { value: null, unit: 'm³/h' }, H: { value: null, unit: 'm' }, N: { value: null, unit: 'rpm' }, P: { value: null, unit: 'kW' } });
   function fourBlock(s, key, j, f) {
     const sx = (k, p) => t('surge.junction.pump.' + k, p);
@@ -120,6 +130,14 @@
         const fq = j.fourQuad;
         if (fourable && fq && fq.use && fq.ref && fq.ref !== 'steady') s.appendChild(f.qty(key, 'rpm', sx('rpm'), 'rotation', { info: sx('rpmFourHint') }));
         if (fourable) fourBlock(s, key, j, f);
+        // a reference at the best efficiency names where it comes from, and its curve of power when that is it: the curve
+        // was out of reach in a controlled mode, though it set the scale of the four-quadrant data (item 28 of the review
+        // of ba4ac5e)
+        if (fourable && fq && fq.use && fq.ref === 'bep') {
+          const src = PumpIt.surge.pumps.bepSource(j);
+          s.appendChild(f.hint(F.esc(sx(src === 'eff' ? 'bepFromEff' : 'bepFromPower'))));
+          if (src === 'power') powerEditor(s, key, j, curveEditor, sx);
+        }
         return;
       }
       s.appendChild(f.qty(key, 'inertia', sx('inertia'), 'inertia', { info: sx('inertiaHint') }));
@@ -142,14 +160,9 @@
         s.appendChild(box);
       }
       fourBlock(s, key, j, f);
-      if (j.power && Array.isArray(j.power.x)) {
-        s.after(curveEditor(key, 'power', sx('power'), { xCat: 'volFlow', yCat: 'power', yName: sx('powerY'), min: 2 }));
-        return;
-      }
+      if (j.power && Array.isArray(j.power.x)) { powerEditor(s, key, j, curveEditor, sx); return; }
       s.appendChild(f.hint(F.esc(sx('powerFromEff'))));
-      const b = PumpIt.ui.dom.el('button', { class: 'btn small', type: 'button' }, F.esc(sx('addPower')));
-      b.addEventListener('click', () => PumpIt.app.setVal(key, 'power', { x: [], y: [], xUnit: 'm³/h', yUnit: 'kW', fit: '2' }));
-      s.appendChild(b);
+      powerEditor(s, key, j, curveEditor, sx);
     },
 
     summary: (j, q) => {

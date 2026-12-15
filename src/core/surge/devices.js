@@ -390,6 +390,7 @@
       nx: null,
       fields: ['P', 'mr', 'x', 'Ps'],
       input(jt, v) { if (jt.what === 'open') pilot = Math.min(1, Math.max(0, v / 100)); },
+      reset() { pilot = piloted ? 0 : NaN; },
       solve(S) {
         const st = b.st, dt = S.dt;
         const lo = Math.max(0, st.x - rate * dt), hi = Math.min(1, st.x + rate * dt);
@@ -539,46 +540,63 @@
   // ignored in the transient
   function infinitePipe(j, ctx) {
     const { net } = ctx;
+    const jc = M.clone(j);
     const ports = [];
     for (const p of M.pipesAt(net.eff, j.id)) { const pt = ctx.portOf(p.id, j.id); if (pt) ports.push(pt); }
+    // the junction side of each end, its loss (none at an imposed static pressure) and its elevation, as a junction joins
+    // its pipes; the characteristic of the end stays at the station, where the steady state gives it
+    const zj = net.si(jc.elevation, 'length');
+    for (const pt of ports) ctx.attach(net, pt, jc, zj, false);
     const ends = ports.map((pt) => {
       const p = pt.pipe;
       if (p.n < 2) throw new Error(t('surge.error.infiniteSections', { id: j.id, pid: p.id }));
       const [q0] = MOC().portOld(pt);
       return { pt, P0: p.P[pt.i], q0, B: p.B };
     });
+    const staticType = jc.type === 'pressure' && jc.ptype === 'static';
     const b = {
-      jid: j.id, j, jc: M.clone(j), def: ctx.def, ports, kind: 'infinitePipe',
-      st: { P: ends.length ? ends[0].P0 : NaN, net: ends.reduce((s, e) => s + e.q0, 0) },
+      jid: j.id, j, jc, def: ctx.def, ports, kind: 'infinitePipe',
+      // the stations of its ends: their pressures and the flows into the junction
+      st: { P: ends.map((e) => e.P0), q: ends.map((e) => e.q0), net: ends.reduce((s, e) => s + e.q0, 0) },
       nx: null,
       fields: ['P', 'net', 'Ps'],
       input() {},
       solve(S) {
-        let P = NaN, into = 0;
+        const P = [], qs = [];
+        let into = 0;
         for (const e of ends) {
           const pt = e.pt, Ce = e.P0 - e.B * e.q0;
           const q = (pt.C - Ce) / (pt.B + e.B);
           const Pe = Ce + e.B * q;
           MOC().portSet(pt, Pe, q, q, 0);
-          if (!Number.isFinite(P)) P = Pe;
+          P.push(Pe); qs.push(q);
           into += q;
           // the vapour pressure on the basis of the cavities: with the static basis, the static pressure of the end, with
           // the flow of the step (review of b26d626, item 24)
           const Pb = S.cv.staticBasis ? Pe - q * q / (2 * pt.pipe.rho * pt.pipe.A * pt.pipe.A) : Pe;
           if (S.cv.on && !S.test && Pb < S.cv.Pv) net.warnOnce('warning', 'surge.warn.infiniteCavity', { id: j.id, t: S.t }, 'j:' + j.id);
         }
-        b.nx = { P, net: into };
+        b.nx = { P, q: qs, net: into };
       },
       commit() { b.st = b.nx; },
       stateName: () => undefined,
-      values(o) { o[0] = b.st.P; o[1] = -b.st.net; o[2] = nodeStatic(net, ports, b.st.P); },
-      // an imposed static pressure: on both sides the static pressure of its pipe, as the steady results give it (review
-      // of b96997b, item 2)
+      // the readings of the junction, the same for its series and for the conditions of events. With one pipe, the
+      // junction side of its end, the station less the loss of the end in the sense of the flow (the station was read as
+      // the junction: an outlet K of 5 gave 750.450 kPa for 1000 kPa at 0 s, and an event fired before any wave; item 24
+      // of the review of ba4ac5e), and for an imposed static pressure on both sides the static pressure of its pipe, as
+      // the steady results give it (review of b96997b, item 2; the series took the stagnation pressure of a source as its
+      // static one, 50 kPa above at 10 m/s; item 27). With two pipes or more each end lets its waves out on its own and
+      // the junction has no pressure of its own: none is recorded, and a condition on it is a checklist item (the first
+      // pipe answered for all, so the order the pipes were drawn in decided an event; item 23)
       row() {
-        const r = nodeRow(net, ports, b.st.P, -b.st.net);
-        if (b.jc.type === 'pressure' && b.jc.ptype === 'static') r.junction.Pin = r.junction.Pout = Math.min(r.junction.Pin, r.junction.Pout);
+        const st = b.st;
+        if (ends.length !== 1) return { junction: { P0in: NaN, P0out: NaN, Pin: NaN, Pout: NaN, m: Math.abs(st.net), net: -st.net } };
+        const Pj = BD().sideP(ends[0].pt, st.P[0], st.q[0]);
+        const r = nodeRow(net, ports, Pj, -st.net);
+        if (staticType) r.junction.Pin = r.junction.Pout = Math.min(r.junction.Pin, r.junction.Pout);
         return r;
       },
+      values(o) { const r = b.row().junction; o[0] = r.P0in; o[1] = -b.st.net; o[2] = r.Pin; },
     };
     return b;
   }
@@ -590,6 +608,7 @@
   // tank. A closed tank holds its gas over the liquid, P·Vg^n = C between its relief and vent pressures
   function finiteReservoir(j, ctx) {
     const { net } = ctx;
+    const SHUT = 1e-9; // an end this far below the surface or above it draws no liquid from the tank (W-60)
     const env = net.env, rho = env.rho, si = net.si, sc = net.mScale;
     const jc = M.clone(j);
     const T = TK().prepare(jc, net.eff, si);
@@ -628,7 +647,7 @@
             BD().level(net, pt, zs, true);
             if (cav.has(pt)) { if (write) BD().dryCavity(pt, S, true); continue; }
             let q = given && given.has(pt) ? given.get(pt) : BD().portQ(pt, Ps, sc).q;
-            const shut = !(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - 1e-9;
+            const shut = !(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - SHUT;
             if (shut) q = 0; // uncovered: no liquid from the tank
             if (write && !(shut && BD().dryCavity(pt, S, true))) MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
             s += q;
@@ -642,23 +661,29 @@
         let V = r.x, mode = 'normal', over = st.over, deficit = st.deficit;
         if (V > T.Vmax) { mode = 'full'; V = T.Vmax; }
         else if (V < 0) { mode = 'empty'; V = 0; }
-        // the surface uncovers a port within the step: the flows jump there, and the volume stops at the level of the port
-        // with a residual. The port then gives the rest of the volume of the step (the trapezoid), at the pressure of its
-        // characteristic, and none from the next step on (review of b26d626, item 36)
+        // the surface uncovers ports that draw from the tank within the step: the flows jump where they close (SHUT above
+        // their ends, as flows shuts them), the root lands there, and the volume stops at that level. Those ports give the
+        // rest of the volume of the step (the trapezoid), shared in proportion to what each would draw at that level and
+        // within it, and none from the next step on (review of b26d626, item 36). A port that feeds the tank keeps its
+        // flow, the ports are taken by their volume over the bottom within the resolution of the root, and the balance is
+        // made whatever the size of the tank: an even share held a port drawing 9 L/s to the flow of one drawing 1 L/s and
+        // lost 17 % of the volume of the step, and a feed at the same level was shut (item 30 of the review of ba4ac5e); the
+        // elevations were compared within 1e-6 of their absolute value, 1.5 mm at 1500 m, which took a port still under
+        // the surface (item 31); a residual under 1e-7 of the volume of the tank went unreconciled, 25 mL in 250 m³ (item 42)
         let given = null;
-        const vtol = 1e-7 * Math.max(T.Vmax, 1e-6);
-        if (!S.test && mode === 'normal' && Math.abs(V - st.V - k2 * (flows(V, false).s + st.q)) > vtol) {
-          const zs = levelOfV(V);
-          const sw = ports.filter((pt) => Math.abs(pt.zEnd - zs) <= 1e-6 * Math.max(1, Math.abs(zs)));
+        if (!S.test && mode === 'normal') {
+          const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
+          const band = 1e-9 * Math.max(T.Vmax, 1e-6);
+          const jumpV = (pt) => volumeAt(T, Math.min(T.H, Math.max(0, pt.zEnd + SHUT - T.zb)));
+          const drawAt = (pt, Vj) => { BD().level(net, pt, levelOfV(Vj), true); return Math.min(0, BD().portQ(pt, Ps, sc).q); };
+          const sw = ports.filter((pt) => !cav.has(pt) && Math.abs(jumpV(pt) - V) <= band && drawAt(pt, jumpV(pt)) < 0);
           if (sw.length) {
+            V = Math.max(...sw.map(jumpV));
             given = new Map(sw.map((pt) => [pt, 0]));
             const rest = (V - st.V) / k2 - st.q - flows(V, false, given).s;
-            const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
-            for (const pt of sw) {
-              BD().level(net, pt, zs, true);
-              const qDraw = Math.min(0, BD().portQ(pt, Ps, sc).q);
-              given.set(pt, Math.min(0, Math.max(qDraw, rest / sw.length)));
-            }
+            const cap = sw.map((pt) => drawAt(pt, V)), total = cap.reduce((a, x) => a + x, 0);
+            const share = total < 0 ? Math.min(1, Math.max(0, rest / total)) : 0;
+            sw.forEach((pt, i) => given.set(pt, cap[i] * share));
           }
         }
         const f = flows(V, true, given);

@@ -290,6 +290,8 @@ PumpIt.i18n.add('es', {
         powerY: 'Potencia',
         powerFromEff: 'Sin una curva de potencia, la parada o el arranque toma la potencia en el eje de las curvas de altura y de rendimiento.',
         addPower: 'Añadir una curva de potencia',
+        bepFromEff: 'El mejor rendimiento viene de la curva de rendimiento de la bomba.',
+        bepFromPower: 'Sin una curva de rendimiento, el mejor rendimiento viene de las curvas de altura y de potencia en el eje (abajo).',
         motor: 'Par del motor',
         motorHint: 'El par del motor según su velocidad, de su hoja de datos: el par de arranque en 0 %, en general un pico cerca de la velocidad nominal, y cero a la velocidad síncrona. Entre los puntos va en línea recta; después del último punto mantiene el último par.',
         motorSpeed: 'Velocidad (% de la nominal)',
@@ -594,6 +596,7 @@ PumpIt.i18n.add('es', {
         specialStart: 'datos del golpe de ariete: cerrada por su condición especial, la primera tabla empieza cerrada',
         range: 'datos del golpe de ariete: una apertura entre 0 y 100 %',
         noSteady: 'datos del golpe de ariete: un valor permanente de la magnitud de la tabla',
+        infiniteSides: 'datos del golpe de ariete: una condición sobre la presión de un tubo infinito con dos tubos o más lee el extremo de uno de sus tubos',
       },
       pump: {
         mode: 'golpe de ariete: una tabla o una parada necesita la bomba en marcha sobre su curva (con los datos de cuatro cuadrantes, una tabla de velocidad también puede arrancarla desde el reposo)',

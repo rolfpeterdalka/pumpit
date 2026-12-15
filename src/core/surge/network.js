@@ -19,6 +19,7 @@
   const REFINE = 1e-10;
   const ZERO_FLOW = 1e-6; // a pipe below this fraction of the largest steady flow has no steady loss to take R from
   const REST_V = 1e-9; // m/s: a steady velocity below this is at rest, whatever the largest flow
+  const LOSS_OWN = 1e-6; // a steady loss of a pipe above this fraction of its pressure is its own, whatever the largest flow
 
   // Colebrook in its original form, as PumpIt.hyd.colebrook (src/core/hydraulics/friction.js) gives it, by Newton's method
   // from x0 = 1/√f near the root (a few steps where the fixed point of the steady solver takes tens): → 1/√f
@@ -205,7 +206,12 @@
       let R, Rk; // of the whole pipe, and of its fittings alone
       // (at rest also below a velocity of 1e-9 m/s: a network all at rest took the rounding of its steady state, 6e-41 kg/s,
       // as its largest flow, and a K with the laminar correction then gave R = 4e40; item 4 of the review of f1e1e59)
-      const moving = Math.abs(m0) > ZERO_FLOW * mRef && Math.abs(m0) > REST_V * env.rho * A;
+      // A flow under 1e-6 of the largest one still moves when its own steady loss is one to rely on, at least 1e-6 of the
+      // pressure of the pipe: a laminar line of 0.5 g/s at 0.64 m/s took the friction of its roughness beside a circuit
+      // of 510 kg/s, its far end started 164 kPa off its steady pressure, and an event closed it (item 43 of the review of
+      // ba4ac5e, decision W-04)
+      const lossOwn = Math.abs(x.r.dPfric + x.r.dPfit) > LOSS_OWN * Math.max(Math.abs(x.r.P0in), Math.abs(x.r.P0out));
+      const moving = (Math.abs(m0) > ZERO_FLOW * mRef || lossOwn) && Math.abs(m0) > REST_V * env.rho * A;
       if (moving) {
         R = (x.r.dPfric + x.r.dPfit) / (m0 * Math.abs(m0));
         Rk = x.r.dPfit / (m0 * Math.abs(m0));
@@ -286,6 +292,15 @@
       const claimed = new Set();
       for (const b of net.boundaries) for (const pt of b.ports) claimed.add(pt);
       for (const p of pipes.values()) for (const pt of [p.up, p.down]) if (!claimed.has(pt)) SG().moc.gasNone(p, pt.i);
+    }
+    // the joints of two alike pipes with the friction of Brunone (the same area and coefficient) that are a station of one
+    // pipe: the term of that station takes the neighbours on both sides (decision W-71)
+    const alike = (x, y) => Math.abs(x - y) <= 1e-9 * Math.max(Math.abs(x), Math.abs(y));
+    net.joints = [];
+    for (const b of net.boundaries) {
+      if (b.kind !== 'node' || !b.plain || !b.plain()) continue;
+      const [pa, pb] = b.ports;
+      if (pa.pipe.dPB && pb.pipe.dPB && alike(pa.pipe.A, pb.pipe.A) && alike(pa.pipe.cB, pb.pipe.cB)) net.joints.push([pa, pb]);
     }
     return { errors: [], warnings, net };
   }

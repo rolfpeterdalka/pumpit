@@ -2346,5 +2346,265 @@ console.log('\nReview of ba4ac5e');
   const text = JSON.stringify([...M.validate(M.effective(m, 'base')).undef]);
   check('ba4ac5e-20 the rated speed of a four-quadrant reference is asked for as such', /four-quadrant reference/.test(text) && !/trip or start/.test(text), text);
 }
+console.log('\nReview of ba4ac5e (continuation), block E: the water hammer');
+const stepCut = (start, when) => ({ use: true, what: 'Q', basis: 'relative', start, when, tables: [{ t: [0, 0.001], v: [100, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' });
+const eventTimes = (r) => r.log.filter((l) => l.kind === 'event').map((l) => l.t);
+{
+  // item 22: a flow control valve with a largest speed asks for the opening of the steady state with the laminar
+  // correction of its K, as an ordinary valve at that opening
+  const line = (lam, fcv, open) => {
+    const m = base();
+    m.system.fluid.mu = q(100, 'mPa·s');
+    m.system.laminarK = lam;
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    if (fcv) J(m, 'control', 2, { ctype: 'FCV', setQ: q(1, 'L/s'), kOpen: 0, char: 'linear', CvMax: 100, alwaysControl: false, failAction: 'close', surgeControl: 'ideal', surgeRate: 1,
+      surge: { use: true, what: 'set', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.02, 0.5], v: [1, 2, 2], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' } });
+    else J(m, 'valve', 2, { lossModel: 'opening', char: 'linear', CvMax: 100, open,
+      surge: { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.02, 0.5], v: [open, open + 0.01, open + 0.01], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.1);
+    return m;
+  };
+  for (const lam of ['craneFt', 'none']) {
+    const r = simulate(line(lam, true)), x0 = r.junctions[2].series.x[0], open = r.steady.valves[2].open;
+    const v = simulate(line(lam, false, x0));
+    const mF = r.junctions[2].series.m, mV = v.junctions[2].series.m;
+    check(`ba4ac5e-22 ${lam}: the flow control valve starts at the opening of its steady state (${lam === 'craneFt' ? '13.335783' : '2.403241'} %) and moves as a valve at that opening`,
+      Math.abs(x0 - open) < 1e-9 && Math.abs(x0 - (lam === 'craneFt' ? 13.335783 : 2.403241)) < 1e-6 && [0, 1, 2].every((i) => Math.abs(mF[i] - mV[i]) < 1e-9) && Math.abs(r.junctions[2].series.x[2] - x0 - 0.01) < 1e-9,
+      `${x0.toFixed(6)} % (${open.toFixed(6)}), ${mF[2].toFixed(6)} / ${mV[2].toFixed(6)} kg/s at 0.02 s`);
+  }
+}
+{
+  // item 23: an infinite pipe with two pipes has no pressure of its own: a condition on it is a checklist item, and the
+  // end of each pipe decides alone, whichever pipe was drawn first
+  const net = (first, cond) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(2000, 'kPa(a)'), ptype: 'stagnation', surgeSpecial: 'infinitePipe' });
+    J(m, 'flow', 2, { Q: q(5, 'L/s'), dir: 'out', surge: stepCut('time', []) });
+    J(m, 'flow', 3, { Q: q(5, 'L/s'), dir: 'out', surge: stepCut('single', [cond]) });
+    if (first === 2) { pipe(m, 1, 1, 2, 100, 0.1, 0, 1000); pipe(m, 2, 1, 3, 100, 0.1, 0, 1000); } else { pipe(m, 2, 1, 3, 100, 0.1, 0, 1000); pipe(m, 1, 1, 2, 100, 0.1, 0, 1000); }
+    control(m, 0.01, 0.5);
+    return m;
+  };
+  const onJ1 = { q: 'pStag', obj: 'j:1', end: 'in', op: '>', value: q(2300, 'kPa(a)') };
+  const refused = [2, 3].every((first) => JSON.stringify([...M.validate(M.effective(net(first, onJ1), 'base')).undef]).includes('infinite pipe with two pipes'));
+  const fires = (pid) => [2, 3].map((first) => { const r = simulate(net(first, { q: 'pStag', obj: 'p:' + pid, end: 'in', op: '>', value: q(2300, 'kPa(a)') })); return eventTimes(r).join(','); });
+  const r = simulate(net(2, { q: 'time', op: '>', value: q(1, 's') }));
+  check('ba4ac5e-23 a condition on the pressure of an infinite pipe with two pipes is refused; the end of P1 fires at 0.11 s, that of P2 never, in both orders; the junction records no pressure',
+    refused && fires(1).every((s) => s === '0.11') && fires(2).every((s) => s === '') && r.junctions[1].series.P.every((v) => Number.isNaN(v)), `${refused} ${fires(1)} ${fires(2)}`);
+}
+{
+  // item 24: the junction side of an infinite pipe with an outlet K: 1000 kPa at the junction, 750.450 kPa at the pipe
+  const net = (special, cond) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(1000, 'kPa(a)'), ptype: 'stagnation', surgeSpecial: special, pipeK: { 1: { kOut: 5, kIn: 0 } } });
+    J(m, 'flow', 2, { Q: q(78.53981634, 'L/s'), dir: 'out', surge: stepCut('single', [cond]) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    control(m, 0.01, 0.5);
+    return m;
+  };
+  const atJ = { q: 'pStag', obj: 'j:1', end: 'out', op: '<', value: q(900, 'kPa(a)') }, atP = { q: 'pStag', obj: 'p:1', end: 'in', op: '<', value: q(900, 'kPa(a)') };
+  const rows = ['none', 'infinitePipe'].map((sp) => [simulate(net(sp, atJ)), simulate(net(sp, atP))]);
+  check('ba4ac5e-24 an infinite pipe reads its junction beyond the K of the end: 1000 kPa at J1 and 750.450 kPa at P1 at 0 s; only the sensor on the pipe fires, as without the condition',
+    rows.every(([a, b]) => Math.abs(kPa(a.junctions[1].series.P[0]) - 1000) < 1e-6 && Math.abs(kPa(seriesOf(a, 1, 0, 'P')[0]) - 750.45) < 1e-3 && eventTimes(a).length === 0 && eventTimes(b).join() === '0'),
+    rows.map(([a, b]) => `${f3(kPa(a.junctions[1].series.P[0]))} ${eventTimes(a).length}/${eventTimes(b).join()}`).join(' | '));
+}
+{
+  // item 25: a pump turning backwards in four quadrants holds the head of its law; a condition on a head under 1 m stays
+  // false as the series says
+  const m = t8x('on', 'trip', fourQ('steady'), null, 30);
+  const tableJ3 = (cond) => ({ use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [cond], tables: [{ t: [0, 1, 2], v: [500, 650, 650], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'linear' });
+  m.junctions.find((j) => j.id === 3).surge = tableJ3({ q: 'pumpHead', obj: 'j:2', op: '<', value: q(1, 'm') });
+  const a = simulate(m);
+  m.junctions.find((j) => j.id === 3).surge = tableJ3({ q: 'time', op: '>', value: q(35, 's') });
+  const b = simulate(m);
+  const same = ['P', 'mU'].every((f) => seriesOf(a, 2, 0, f).every((x, i) => x === seriesOf(b, 2, 0, f)[i]));
+  check('ba4ac5e-25 a trip in four quadrants: the head stays above 11.6 m through the reverse speed and no event fires (567.862 kPa at most, −101.063 kg/s at 30 s)',
+    same && Math.min(...a.junctions[2].series.dH) > 11.6 && Math.abs(kPa(Math.max(...seriesOf(a, 2, 0, 'P'))) - 567.862) < 1e-3, `${same} ${Math.min(...a.junctions[2].series.dH).toFixed(3)} m`);
+}
+{
+  // item 26: the static pressure beside a closed valve takes the flow through it, as its series Ps1
+  const net = (lim, rev) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(300, 'kPa(a)'), surge: { use: true, what: 'surfP', basis: 'absolute', start: 'single', when: [{ q: 'pStatic', obj: 'j:2', end: rev ? 'out' : 'in', op: '<', value: q(lim, 'kPa(a)') }], tables: [{ t: [0, 0.02, 0.5], v: [300, 500, 500], tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'linear' } });
+    J(m, 'valve', 2, { lossModel: 'opening', char: 'linear', CvMax: 200, open: 100, surge: { use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.01, 0.2], v: [100, 0, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(400, 'kPa(a)') });
+    if (rev) { pipe(m, 1, 3, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 1, 100, 0.1, 0.02, 1000); } else { pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000); }
+    control(m, 0.005, 0.5);
+    return m;
+  };
+  const runs = [false, true].flatMap((rev) => [2, 1.5].map((lim) => simulate(net(lim, rev))));
+  const end = (r, pid, st) => seriesOf(r, pid, st, 'mU')[r.times.length - 1];
+  check('ba4ac5e-26 a valve shut against a cavity: no event below 2 kPa(a) where Ps1 never goes under 2.340 kPa(a), in both drawings; the flow ends as without the event (−6.032667 kg/s)',
+    runs.every((r) => eventTimes(r).length === 0 && Math.min(...r.junctions[2].series.Ps1) >= 2339.99) && Math.abs(end(runs[0], 1, 0) - end(runs[1], 1, 0)) < 1e-12 && Math.abs(end(runs[0], 1, 0) + 6.032667) < 1e-6,
+    runs.map((r) => eventTimes(r).length).join(',') + ` ${end(runs[0], 1, 0).toFixed(6)}`);
+}
+{
+  // item 27: the static pressure of an infinite pipe of an imposed static pressure is that pressure, both ways
+  const net = (special, rev) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'static', surgeSpecial: special });
+    J(m, 'flow', 2, { Q: q(78.53981634, 'L/s'), dir: 'out' });
+    if (rev) pipe(m, 1, 2, 1, 100, 0.1, 0, 1000); else pipe(m, 1, 1, 2, 100, 0.1, 0, 1000);
+    control(m, 0.01, 0.5);
+    return m;
+  };
+  const rows = [false, true].map((rev) => simulate(net('infinitePipe', rev)));
+  check('ba4ac5e-27 an infinite pipe of a static pressure of 300 kPa(a) records 300 kPa(a) static at every step and in its extremes, 349.910 kPa(a) of stagnation, both ways',
+    rows.every((r) => r.junctions[1].series.Ps.every((v) => Math.abs(kPa(v) - 300) < 1e-6) && Math.abs(kPa(r.extremes.junctions[1].Ps.max) - 300) < 1e-6 && Math.abs(kPa(r.junctions[1].series.P[10]) - 349.91) < 1e-3),
+    rows.map((r) => `${f3(kPa(r.extremes.junctions[1].Ps.min))}–${f3(kPa(r.extremes.junctions[1].Ps.max))}`).join(' '));
+}
+{
+  // item 29: the test step leaves the shape of an imposed static pressure as the steady state had it
+  const net = (v, obj) => {
+    const m = base();
+    J(m, 'pressure', 1, { P: q(3000, 'kPa(a)'), ptype: 'static', surge: { use: true, what: 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t: [0, 0.01, 0.4], v, tUnit: 's', vUnit: 'kPa(a)' }], repeat: false, interp: 'step' } });
+    J(m, 'flow', 2, { Q: q(10, 'L/s'), dir: 'out', surge: stepCut('single', [{ q: 'pStatic', obj, end: obj === 'j:1' ? 'out' : 'in', op: '>', value: q(3000.5, 'kPa(a)') }]) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.4);
+    return m;
+  };
+  const a = simulate(net([3001, 3000, 3000], 'j:1')), b = simulate(net([3001, 3000, 3000], 'p:1'));
+  const c = simulate(net([3000, 3001, 3001], 'j:1'));
+  const same = seriesOf(a, 1, 10, 'P').every((x, i) => x === seriesOf(b, 1, 10, 'P')[i]);
+  check('ba4ac5e-29 a table at 3001 kPa(a) at 0 s: 3000 kPa(a) static at J1 at 0 s, no cut on either sensor and the same series; above at 0.01 s it cuts there',
+    Math.abs(kPa(a.junctions[1].series.Ps[0]) - 3000) < 1e-9 && !eventTimes(a).length && !eventTimes(b).length && same && eventTimes(c).join() === '0.01', `${f3(kPa(a.junctions[1].series.Ps[0]))} ${eventTimes(c)}`);
+}
+// items 30 and 31: a finite reservoir with two connections at its side, each to an outflow
+const tank2 = (Qs, dz = 0, z2 = 1, first = 1) => {
+  const m = base();
+  J(m, 'reservoir', 1, { elevation: q(1 + dz, 'm'), liquidElev: q(1.0145 + dz, 'm'), surfP: q(3000, 'kPa(a)'), pipeK: { 1: { elev: q(1 + dz, 'm'), in: 0, out: 0 }, 2: { elev: q(z2 + dz, 'm'), in: 0, out: 0 } },
+    tank: { model: 'open', bottom: q(dz, 'm'), height: q(2, 'm'), shape: 'constant', area: q(0.02, 'm²') } });
+  J(m, 'flow', 2, { elevation: q(1 + dz, 'm'), Q: q(Math.abs(Qs[0]), 'L/s'), dir: Qs[0] >= 0 ? 'out' : 'in', pipeK: {} });
+  J(m, 'flow', 3, { elevation: q(z2 + dz, 'm'), Q: q(Math.abs(Qs[1]), 'L/s'), dir: Qs[1] >= 0 ? 'out' : 'in', pipeK: {} });
+  const mk = [() => pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000), () => pipe(m, 2, 1, 3, 100, 0.1, 0.02, 1000)];
+  if (first === 1) { mk[0](); mk[1](); } else { mk[1](); mk[0](); }
+  control(m, 0.01, 0.4, { cavitation: 'none' });
+  return m;
+};
+const worstStep = (r, area) => {
+  const o = r.junctions[1], L = o.series.level, N = o.series.net;
+  let w = 0;
+  for (let i = 1; i < r.times.length; i++) w = Math.max(w, Math.abs((L[i - 1] - L[i]) * area - (N[i - 1] + N[i]) / 2 / 998.2 * 0.01));
+  return w;
+};
+{
+  const cases = [[9, 1], [5, 5], [12, -2]].flatMap((Qs) => [1, 2].map((first) => ({ Qs, first, r: simulate(tank2(Qs, 0, 1, first)) })));
+  const i3 = (r) => idx(r, 0.03);
+  check('ba4ac5e-30 two connections at the level of the surface: every step keeps the trapezoid within 1e-9 m³, 7.9902 kg/s out at 0.03 s, a feed of 2 L/s keeps flowing, either pipe drawn first',
+    cases.every(({ r }) => worstStep(r, 0.02) < 1e-9 && Math.abs(r.junctions[1].series.net[i3(r)] - 7.9902) < 1e-4)
+      && cases.filter((c) => c.Qs[1] < 0).every(({ r }) => seriesOf(r, 2, 0, 'mU')[i3(r)] < -1.99 && Math.abs(kPa(seriesOf(r, 2, 0, 'P')[i3(r)]) - 3000) < 1e-3),
+    cases.map(({ Qs, first, r }) => `${Qs}/${first}: ${(worstStep(r, 0.02) * 1e6).toExponential(1)} mL`).join(' '));
+  const [lo, hi] = [0, 1500].map((dz) => simulate(tank2([5, 5], dz, 0.999)));
+  let dP = 0, dm = 0;
+  for (const pid of [1, 2]) for (const f of ['P', 'mU', 'mD']) {
+    const a = lo.pipes[pid].series[f], b = hi.pipes[pid].series[f];
+    for (let s = 0; s < a.length; s++) for (let i = 0; i < a[s].length; i++) { const d = Math.abs(a[s][i] - b[s][i]); if (f === 'P') dP = Math.max(dP, d); else dm = Math.max(dm, d); }
+  }
+  const i = idx(lo, 0.03);
+  check('ba4ac5e-31 the same tank 1500 m higher gives the same flows and pressures within 1 Pa; at 0.03 s 3.000319 and 4.989886 kg/s, the lower connection still under the surface',
+    dP < 1 && dm < 1e-9 && Math.abs(seriesOf(lo, 1, 0, 'mU')[i] - 3.000319) < 1e-6 && Math.abs(seriesOf(lo, 2, 0, 'mU')[i] - 4.989886) < 1e-6, `${dP.toExponential(1)} Pa, ${seriesOf(hi, 1, 0, 'mU')[i].toFixed(6)} ${seriesOf(hi, 2, 0, 'mU')[i].toFixed(6)}`);
+}
+{
+  // item 42: a tall open tank reconciles the step in which the surface reaches its connection, whatever its height
+  const runs = [2, 4, 5, 6, 10].map((H) => {
+    const m = tankNet(false, 50.075, 1.001, 5.05);
+    m.junctions[0].tank.height = q(H, 'm');
+    const r = simulate(m), i = idx(r, 5.01), L = r.junctions[1].series.level, N = r.junctions[1].series.net;
+    return { P: kPa(seriesOf(r, 1, 0, 'P')[i]), m: N[i], res: Math.abs((L[i - 1] - L[i]) * 50.075 - (N[i - 1] + N[i]) / 2 / 998.2 * 0.01) };
+  });
+  check('ba4ac5e-42 heights of 2, 4, 5, 6 and 10 m: 2362.639 kPa(a) at the end of P1 at 5.01 s within 0.1 kPa, 4.98254 kg/s, the step balanced within 0.001 mL',
+    runs.every((x) => Math.abs(x.P - 2362.639) < 0.1 && Math.abs(x.P - runs[0].P) < 1e-6 && Math.abs(x.m - 4.98254) < 1e-5 && x.res < 1e-9), runs.map((x) => `${f3(x.P)} ${x.m.toFixed(6)} ${(x.res * 1e6).toExponential(1)}`).join(' | '));
+}
+{
+  // item 43: a laminar line of 0.5 g/s beside a circuit of 510 kg/s keeps its own steady loss (W-04)
+  const net = (Q4, rev, fric, other, ev) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.0005, 'L/s'), dir: 'out', surge: ev ? stepCut('single', [{ q: 'pStag', obj: 'p:1', end: rev ? 'in' : 'out', op: '>', value: q(1900, 'kPa(a)') }]) : null });
+    const p1 = rev ? pipe(m, 1, 2, 1, 10, 0.001, 0, 1000) : pipe(m, 1, 1, 2, 10, 0.001, 0, 1000);
+    p1.friction = { model: 'roughness', eps: q(0.001, 'mm') };
+    if (other) { J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') }); J(m, 'flow', 4, { Q: q(Q4, 'L/s'), dir: 'out' }); pipe(m, 3, 3, 4, 10, 1, 0.02, 1000); }
+    control(m, 0.001, 0.1, { cavitation: 'none', friction: fric });
+    return m;
+  };
+  const out = [];
+  for (const fric of ['steady', 'variable']) for (const rev of [false, true]) for (const [Q4, other] of [[490, true], [510, true], [0, false]]) {
+    const r = simulate(net(Q4, rev, fric, other, true)), Pend = seriesOf(r, 1, rev ? 0 : 10, 'P');
+    out.push({ ok: Math.abs(kPa(r.junctions[2].series.P[0]) - 1796.282) < 0.01 && Pend.every((v) => Math.abs(kPa(v) - 1796.282) < 0.01) && !eventTimes(r).length && !r.warnings.some((w) => w.key === 'surge.warn.zeroFlow'), d: `${fric}/${rev}/${Q4}: ${f3(kPa(Math.max(...Pend)))}` });
+  }
+  check('ba4ac5e-43 the end of the laminar line stays at 1796.282 kPa(a) with and without the other circuit, both ways and both frictions, with no event nor information of zero flow',
+    out.every((x) => x.ok), out.filter((x) => !x.ok).map((x) => x.d).join(' | ') || `${out.length} runs`);
+}
+{
+  // item 58: the friction of Brunone at joints of two alike pipes is that of one pipe
+  const line = (n, cav, flips = []) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'flow', 100, { Q: q(0.19634954084936207, 'm³/s'), dir: 'out', surge: closure() });
+    const ids = [1];
+    for (let i = 1; i < n; i++) { J(m, 'branch', 10 + i, {}); ids.push(10 + i); }
+    ids.push(100);
+    for (let i = 0; i < n; i++) (flips.includes(i) ? pipe(m, i + 1, ids[i + 1], ids[i], 1200 / n, 0.5, 0.02, 1200) : pipe(m, i + 1, ids[i], ids[i + 1], 1200 / n, 0.5, 0.02, 1200)).surge.k = 0.03;
+    control(m, 0.1, 10, { friction: 'brunone', cavitation: cav, psi: 0.95, cavBasis: 'stagnation' });
+    return m;
+  };
+  for (const [cav, peak] of [['dvcm', 3337.997], ['dgcm', 3071.685]]) {
+    const one = simulate(line(1, cav)).junctions[100].series.P;
+    const top = (s) => { let b = -Infinity, at = -1; s.forEach((v, i) => { if (v > b) { b = v; at = i; } }); return [b, at]; };
+    const rows = [[2, []], [5, []], [5, [1, 3]]].map(([n, flips]) => { const s = simulate(line(n, cav, flips)).junctions[100].series.P; return { n, flips, d: Math.max(...s.map((v, i) => Math.abs(v - one[i]))), at: top(s)[1] }; });
+    check(`ba4ac5e-58 ${cav}: one, two and five pipes (two of them reversed) give the same series at J2 within 0.01 kPa, peak ${peak} kPa(a) at 5.9 s`,
+      Math.abs(kPa(top(one)[0]) - peak) < 1e-3 && near(top(one)[1] * 0.1, 5.9, 1e-9) && rows.every((x) => x.d < 10 && x.at === top(one)[1]), rows.map((x) => `${x.n}${x.flips.length ? 'r' : ''}: ${x.d.toExponential(1)} Pa`).join(' '));
+  }
+}
+{
+  // items 59, 60 and 62: a line drawn from the reservoir or from the discharge, reversed with its references
+  const line = (p0, D, Q, fric, cav, flip) => {
+    const m = base();
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(p0, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(Q, 'm³/s'), dir: 'out', surge: closure() });
+    if (flip) pipe(m, 1, 2, 1, 1200, D, 0.02, 1200); else pipe(m, 1, 1, 2, 1200, D, 0.02, 1200);
+    control(m, 0.1, 10, { friction: fric, cavitation: cav, psi: 0.5, cavBasis: 'stagnation' });
+    return m;
+  };
+  const reverse = (m) => { M.swapEnds(m.pipes[0]); return M.reverseRefs(m, m.pipes[0].id); };
+  const seg = (flip) => [{ name: 'F', kind: 'segment', a: { pipe: 1, x: q(flip ? 1200 : 0, 'm') }, b: { pipe: 1, x: q(flip ? 0 : 1200, 'm') }, ambient: 'atm' }];
+  const res = ['variable', 'brunone'].map((fric) => [false, true].map((flip) => {
+    const m = line(5000, 0.1, area(0.1) * 2, fric, 'none', flip);
+    m.pipes[0].friction = { model: 'roughness', eps: q(0.05, 'mm') };
+    m.solution.surge.forces = seg(flip);
+    return simulate(m).forces[0];
+  }));
+  check('ba4ac5e-59 a segment with a friction that varies: the same forces whichever end the pipe is drawn from, 18.895579 kN at most and −15.748780 kN at least',
+    res.every(([a, b]) => a.series.every((v, i) => Math.abs(v - b.series[i]) < 0.01)) && Math.abs(res[0][0].max / 1e3 - 18.895579) < 1e-6 && Math.abs(res[0][0].min / 1e3 + 15.74878) < 1e-6,
+    res.map(([a, b]) => `${(a.max / 1e3).toFixed(6)}/${(b.max / 1e3).toFixed(6)}`).join(' '));
+  const m60 = line(2000, 0.5, 0.196349540849, 'steady', 'dvcm', false);
+  m60.solution.surge.forces = [{ name: 'J2', kind: 'point', a: { pipe: 1, x: q(1200, 'm') }, ambient: 'atm' }];
+  const swing = () => { const f = simulate(m60).forces[0]; return [(f.max - f.min) / 1e3, f.a.i]; };
+  const s0 = swing(), n1 = reverse(m60), s1 = swing(), n2 = reverse(m60), s2 = swing();
+  check('ba4ac5e-60 a force at J2 stays at J2 through a reversal and back (station 10 → 0 → 10, 466.291 kN of swing)',
+    n1 === 1 && n2 === 1 && [s0, s1, s2].every(([w]) => Math.abs(w - 466.291) < 1e-3) && s0[1] === 10 && s1[1] === 0 && s2[1] === 10, [s0, s1, s2].map(([w, i]) => `${w.toFixed(3)} kN at ${i}`).join(', '));
+  const m62 = line(2000, 0.5, 0.19634954, 'steady', 'dvcm', false);
+  m62.junctions[1].surge = Object.assign(closure(), { start: 'single', when: [{ q: 'pStag', obj: 'p:1', end: 'out', op: '<', value: q(1990, 'kPa(a)') }] });
+  const peak = () => { const r = simulate(m62); return [kPa(Math.max(...r.junctions[2].series.P)), eventTimes(r).length]; };
+  const p0 = peak(), k1 = reverse(m62), p1 = peak();
+  check('ba4ac5e-62 a sensor of pressure at the end beside J2 stays there through a reversal: the closure fires and J2 peaks at 3197.818 kPa(a)',
+    k1 === 1 && m62.junctions[1].surge.when[0].end === 'in' && [p0, p1].every(([p, e]) => Math.abs(p - 3197.818) < 0.01 && e === 1), `${f3(p0[0])} ${f3(p1[0])}`);
+  // a scenario with its own length and its own force set, and a condition whose end only the scenario changes
+  const m = line(2000, 0.5, 0.196349540849, 'steady', 'none', false);
+  m.junctions[1].surge = Object.assign(closure(), { start: 'single', when: [{ q: 'pStag', obj: 'p:1', end: 'in', op: '<', value: q(1990, 'kPa(a)') }] });
+  m.solution.surge.forces = [{ name: 'F', kind: 'point', a: { pipe: 1, x: q(0.3, 'km') }, ambient: 'atm' }];
+  M.addScenario(m, 'base', 'S');
+  const sc = m.scenarios.list.find((s) => s.id !== 'base');
+  sc.overrides['p:1|length'] = q(1500, 'm');
+  sc.overrides['sol|surge.forces'] = [{ name: 'G', kind: 'point', a: { pipe: 1, x: q(100, 'm') }, ambient: 'atm' }];
+  sc.overrides['j:2|surge.when.0.end'] = 'out';
+  const n = reverse(m);
+  const e = M.effective(m, sc.id);
+  check('ba4ac5e-60/62 a reversal maps the base (0.3 km → 0.9 km), a scenario with its own length (100 → 1400 m) and the end a scenario sets (out → in)',
+    n === 4 && JSON.stringify(m.solution.surge.forces[0].a.x) === JSON.stringify(q(0.9, 'km')) && JSON.stringify(e.solution.surge.forces[0].a.x) === JSON.stringify(q(1400, 'm')) && e.junctions[1].surge.when[0].end === 'in' && m.junctions[1].surge.when[0].end === 'out',
+    `${n} ${JSON.stringify(m.solution.surge.forces[0].a.x)} ${JSON.stringify(e.solution.surge.forces[0].a.x)} ${e.junctions[1].surge.when[0].end}`);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

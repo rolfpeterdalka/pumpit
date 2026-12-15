@@ -149,6 +149,7 @@ PumpIt.i18n.add('pt-BR', {
       nothingToRedo: 'Nada para refazer.',
       selectPipe: 'Selecione um tubo.',
       nothingSelected: 'Nada selecionado.',
+      reversedRefs: 'P{id} invertido: {n} referência(s) às suas pontas (condições sobre as suas pressões, conjuntos de forças) mantida(s) no mesmo ponto físico.',
       sameEnds: 'Um tubo liga duas junções diferentes.',
       gridOn: 'Grade e encaixe ligados.',
       gridOff: 'Grade e encaixe desligados.',

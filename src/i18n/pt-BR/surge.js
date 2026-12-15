@@ -290,6 +290,8 @@ PumpIt.i18n.add('pt-BR', {
         powerY: 'Potência',
         powerFromEff: 'Sem uma curva de potência, a parada ou a partida usa a potência no eixo calculada pelas curvas de altura e de eficiência.',
         addPower: 'Adicionar uma curva de potência',
+        bepFromEff: 'O melhor rendimento vem da curva de eficiência da bomba.',
+        bepFromPower: 'Sem uma curva de eficiência, o melhor rendimento vem das curvas de altura e de potência no eixo (abaixo).',
         motor: 'Torque do motor',
         motorHint: 'O torque do motor contra a sua rotação, da folha de dados: o torque de partida em 0 %, em geral um pico perto da rotação nominal, e zero na rotação síncrona. Entre os pontos ele segue em linha reta; depois do último ponto mantém o último torque.',
         motorSpeed: 'Rotação (% da nominal)',
@@ -594,6 +596,7 @@ PumpIt.i18n.add('pt-BR', {
         specialStart: 'dados do golpe de aríete: fechada pela condição especial, a primeira tabela começa fechada',
         range: 'dados do golpe de aríete: uma abertura entre 0 e 100 %',
         noSteady: 'dados do golpe de aríete: um valor permanente da grandeza da tabela',
+        infiniteSides: 'dados do golpe de aríete: uma condição sobre a pressão de um tubo infinito com dois tubos ou mais lê a ponta de um dos seus tubos',
       },
       pump: {
         mode: 'golpe de aríete: uma tabela ou uma parada precisa da bomba ligada na sua curva (com os dados de quatro quadrantes, uma tabela de rotação também pode fazê-la partir do repouso)',

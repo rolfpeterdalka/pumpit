@@ -135,6 +135,7 @@ PumpIt.i18n.add('en', {
         fixedReverse: 'Reverse flow in pump J{id}.',
         speedTooHigh: 'Pump J{id}: not even at 300% speed does the curve reach the required head.',
         speedTooLow: 'Pump J{id}: required speed below 1% of nominal.',
+        speedUnknown: 'Pump J{id}: no head or flow to control, so its speed is not known.',
         reverse: 'Reverse flow in pump J{id}: the head cannot be predicted by the curve.',
         beyondCurve: 'Pump J{id} operating beyond the end of the given curve.',
         npshrRange: 'Pump J{id}: the fitted NPSH required curve gives {required} m at {flow} m³/h, below zero. The points typed are zero or more: review the fit (linear interpolation follows the points). The NPSH available is not compared with it.',

@@ -151,6 +151,7 @@ PumpIt.i18n.add('en', {
       selectPipe: 'Select a pipe.',
       nothingSelected: 'Nothing selected.',
       sameEnds: 'A pipe joins two different junctions.',
+      reversedRefs: 'P{id} reversed: {n} reference(s) to its ends (conditions on its pressures, force sets) kept at the same physical point.',
       gridOn: 'Grid and snapping on.',
       gridOff: 'Grid and snapping off.',
     },

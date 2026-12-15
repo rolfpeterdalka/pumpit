@@ -2842,5 +2842,40 @@ console.log('\nReview of ba4ac5e (continuation), block D: gas');
   check('ba4ac5e-54 a PRV that cannot reach its set pressure opens: 44.535, 44.904, 45.283 and 46.481 L/s for 6, 5, 4 and 1 m, steady and in time; set at 100 kPa(g) it regulates 34.535 L/s',
     p54.join(' ') === '44.535/44.535 44.904/44.904 45.283/45.283 46.481/46.481' && prv54(6, 100) === '34.535/34.535', p54.join(' ') + ' ' + prv54(6, 100));
 }
+console.log('\nReview of ba4ac5e (continuation), item 82: the speed of a pump with nothing to control');
+{
+  // a pump that controls its flow, shut in by a valve from 1 s to 3 s: its speed is not known then (it was 1 % or
+  // 100 %, whichever its last iteration reached, and a condition on it fired or not as that one said)
+  const liquid = (lim) => {
+    const m = base();
+    junction(m, 'pressure', 1, { P: q(200, 'kPa(a)'), ptype: 'stagnation', time: timeData('P', 'single', [{ q: 'pumpSpeed', obj: 'j:2', op: '<=', value: q(lim, '%') }], [table([0, 1], [200, 350], 's', 'kPa(a)')], { interp: 'step' }) });
+    junction(m, 'pump', 2, { mode: 'controlFlow', setQ: q(20, 'L/s'), curve: { x: [0, 108, 180], y: [40, 25.6, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1 });
+    junction(m, 'valve', 4, { lossModel: 'opening', char: 'linear', CvMax: 100, open: 100, time: timeData('open', 'time', [], [table([0, 1, 3], [100, 0, 100], 's', '%')], { interp: 'step' }) });
+    junction(m, 'pressure', 3, { P: q(400, 'kPa(a)'), ptype: 'stagnation' });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 4, 10, 0.1, 0.02); pipe(m, 3, 4, 3, 10, 0.1, 0.02);
+    control(m, 3, 1, 's', { method: 'forward' });
+    return m;
+  };
+  const runs = [1, 0.9].map((lim) => simulate(liquid(lim)));
+  const sp = (r) => [...r.series.pumps[2].speed].map((x) => (Number.isNaN(x) ? 'NaN' : x.toFixed(6))).join(' ');
+  check('ba4ac5e-82 liquid: the speed is unknown at 1 s and 2 s and told by a warning; no condition on it fires at either limit, J1 stays at 200 kPa(a) and the pump comes back at 29.450483 m',
+    runs.every((r) => sp(r) === '94.671118 NaN NaN 94.671118' && [0, 1, 2, 3].every((t) => at(r, 'junctions', 1, 'P0out', t) === 200e3) && Math.abs(at(r, 'pumps', 2, 'dH', 3) - 29.450483) < 1e-6
+      && r.warnings.some((w) => /no head or flow to control/.test(w.text))), runs.map(sp).join(' | '));
+  const gas = (lim) => {
+    const m = airModel('adiabatic');
+    junction(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'stagnation', gasT: q(293.15, 'K'), time: timeData('P', 'single', [{ q: 'pumpSpeed', obj: 'j:2', op: '<=', value: q(lim, '%') }], [table([0, 1], [300, 305], 's', 'kPa(a)')], { interp: 'step' }) });
+    junction(m, 'pump', 2, { mode: 'controlFlow', setQ: q(0.1, 'kg/s'), curve: { x: [0, 216, 360], y: [800, 512, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1 });
+    junction(m, 'valve', 4, { lossModel: 'opening', char: 'linear', CvMax: 100, open: 100, time: timeData('open', 'time', [], [table([0, 1, 3], [100, 0, 100], 's', '%')], { interp: 'step' }) });
+    junction(m, 'pressure', 3, { P: q(310, 'kPa(a)'), ptype: 'stagnation', gasT: q(293.15, 'K') });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 4, 10, 0.1, 0.02); pipe(m, 3, 4, 3, 10, 0.1, 0.02);
+    control(m, 3, 1, 's', { method: 'forward' });
+    return m;
+  };
+  const g = [1, 0.9].map((lim) => simulate(gas(lim)));
+  check('ba4ac5e-82 gas: a compressor shut in has no known speed either, and both limits give the same history',
+    g.every((r) => Number.isNaN(r.series.pumps[2].speed[1]) && Number.isNaN(r.series.pumps[2].speed[2]) && Number.isFinite(r.series.pumps[2].speed[3])) && sp(g[0]) === sp(g[1])
+      && [...g[0].series.junctions[1].P0out].every((x, i) => x === g[1].series.junctions[1].P0out[i]), g.map(sp).join(' | '));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

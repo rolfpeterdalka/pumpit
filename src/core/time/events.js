@@ -334,7 +334,7 @@
   PumpIt.time = Object.assign(PumpIt.time || {}, {
     events: {
       QUANTITIES, OPS, NUMERIC_OPS, STATE_OPS, STARTS, EVENTS, TABLES, JOINS, canDiffer, hasSecond, inRegime, valueCat, needsEnd, fits, objectOf, check,
-      prepare, valueOf, snap, truth, holds, compare, checkNamed, namedOk, prepareNamed, initial, armed, after,
+      prepare, valueOf, snap, truth, holds, compare, checkNamed, namedOk, findNamed, reach, prepareNamed, initial, armed, after,
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

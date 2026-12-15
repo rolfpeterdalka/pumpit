@@ -3272,6 +3272,52 @@ console.log('\nReview of ba4ac5e: a scenario keeps what is its own');
     ok('ba4ac5e-78 the four-quadrant table of a child stays one table (its 1.5 at 180°) while the base spreads its rows otherwise',
       fq.theta.join() === th.join() && fq.wh[2] === 1.5 && fq.wb.join() === wb.join(), JSON.stringify(fq));
   }
+  // block E, item 28: a controlled pump whose four-quadrant data take the best efficiency names where it comes from, and
+  // shows its curve of shaft power when that is the source
+  {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(150, 'kPa(a)') });
+    J(m, 'pump', 2, { mode: 'controlFlow', setQ: q(0.15, 'm³/s'), curve: { x: [0, 0.1, 0.2], y: [70, 60, 30], xUnit: 'm³/s', yUnit: 'm', fit: '2' }, state: 'on', speed: 100, nPumps: 1,
+      fourQuad: { use: true, ref: 'bep', theta: [], wh: [], wb: [] } });
+    J(m, 'reservoir', 3, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+    P(m, 1, 1, 2, 10, 0.3); P(m, 2, 2, 3, 500, 0.3); m.nextId = { p: 3, j: 4 };
+    const look = () => {
+      const hints = [], editors = [], h0 = UI.forms.hint;
+      UI.forms.hint = (x) => { hints.push(x); return div(); };
+      const host = div(); host.after = (n) => editors.push(n);
+      try { pumpDef.surge(host, { key: 'j:2', j: M.getObj(app.eff(), 'j:2'), f: UI.forms, curveEditor: (k, p) => { const d = div(); d.path = p; return d; } }); } finally { UI.forms.hint = h0; }
+      const buttons = []; const walk = (n) => n.children.forEach((c) => { if (c.tagName === 'BUTTON') buttons.push(c); walk(c); }); walk(host);
+      return { hints: hints.join(' | '), power: editors.some((e) => e.path === 'power'), add: buttons.length };
+    };
+    const none = look();
+    m.junctions[1].power = { x: [0, 0.1, 0.2], y: [60, 90, 110], xUnit: 'm³/s', yUnit: 'kW', fit: '2' };
+    const power = look();
+    m.junctions[1].eff = { x: [0.05, 0.1, 0.2], y: [60, 80, 70], xUnit: 'm³/s', fit: '2' };
+    const eff = look();
+    m.junctions[1].fourQuad.ref = 'steady';
+    const steady = look();
+    const tl = (k) => PA.i18n.t('surge.junction.pump.' + k);
+    ok('ba4ac5e-28 a controlled pump at the best efficiency: without curves a button adds the power, with one its editor shows, with an efficiency the hint says so; on the steady reference nothing of it',
+      none.hints.includes(tl('bepFromPower')) && none.add === 1 && !none.power && power.power && power.hints.includes(tl('bepFromPower')) && eff.hints.includes(tl('bepFromEff')) && !eff.power && eff.add === 0
+        && !steady.hints.includes(tl('bepFromEff')) && !steady.hints.includes(tl('bepFromPower')) && !steady.power,
+      JSON.stringify([none, power, eff, steady].map((x) => [x.power, x.add])));
+  }
+  // block E, items 60 and 62: a reversed pipe keeps the force set and the sensor at their physical point, and an undo
+  // brings both back
+  {
+    const m = fresh(liquid(M.newModel()));
+    J(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { Q: q(0.2, 'm³/s'), dir: 'out', surge: { use: true, what: 'Q', basis: 'relative', start: 'single', when: [{ q: 'pStag', obj: 'p:1', end: 'out', op: '<', value: q(1990, 'kPa(a)') }, { q: 'flowVol', obj: 'p:1', op: '<', value: q(0, 'm³/s') }], tables: [{ t: [0, 1], v: [100, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'linear' } });
+    P(m, 1, 1, 2, 1200, 0.5); m.nextId = { p: 2, j: 3 };
+    m.solution.surge = Object.assign(m.solution.surge || {}, { forces: [{ name: 'F', kind: 'segment', a: { pipe: 1, x: q(200, 'm') }, b: { pipe: 1, x: q(1.2, 'km') }, ambient: 'atm' }] });
+    const before = JSON.stringify([m.solution.surge.forces, m.junctions[1].surge.when]);
+    app.reversePipe(1);
+    const f = app.model.solution.surge.forces[0], w = app.model.junctions[1].surge.when;
+    const done = app.model.pipes[0].up === 2 && JSON.stringify(f.a.x) === JSON.stringify(q(1000, 'm')) && JSON.stringify(f.b.x) === JSON.stringify(q(0, 'km')) && w[0].end === 'in' && !('end' in w[1]);
+    app.undo();
+    ok('ba4ac5e-60/62 a reversal maps the force set (200 m → 1000 m, 1.2 km → 0 km) and the end of the sensor (out → in), the flow condition untouched; an undo brings them back',
+      done && JSON.stringify([app.model.solution.surge.forces, app.model.junctions[1].surge.when]) === before && app.model.pipes[0].up === 1, JSON.stringify([f.a.x, f.b.x, w[0].end]));
+  }
   const tick = (host, id, on) => { const c = find(host, id); c.checked = on; (c.listeners.change || []).forEach((fn) => fn()); };
   // item 71: a hidden column of temperatures follows a change of the basis and of the unit of the times
   {

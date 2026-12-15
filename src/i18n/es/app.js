@@ -149,6 +149,7 @@ PumpIt.i18n.add('es', {
       nothingToRedo: 'Nada que rehacer.',
       selectPipe: 'Seleccione una tubería.',
       nothingSelected: 'Nada seleccionado.',
+      reversedRefs: 'P{id} invertido: {n} referencia(s) a sus extremos (condiciones sobre sus presiones, conjuntos de fuerzas) mantenida(s) en el mismo punto físico.',
       sameEnds: 'Una tubería une dos uniones diferentes.',
       gridOn: 'Cuadrícula y ajuste activados.',
       gridOff: 'Cuadrícula y ajuste desactivados.',

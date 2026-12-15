@@ -135,7 +135,8 @@
       stateName: () => b.st.state,
       row() {
         const st = b.st;
-        const vel = (pt) => (pt ? Math.abs((pt.pipe.mU[pt.i] + pt.pipe.mD[pt.i]) / 2) / (rho * pt.pipe.A) : 0);
+        // (the static pressures with the flow through the valve: item 26 of the review of ba4ac5e)
+        const vel = (pt) => (pt ? Math.abs(st.m) / (rho * pt.pipe.A) : 0);
         const Vi = vel(pin), Vo = vel(pout);
         const JS = PumpIt.junctionTypes.shared;
         return {

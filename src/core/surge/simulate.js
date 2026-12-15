@@ -101,6 +101,7 @@
     const { net } = P, list = net.pipeList || [...net.pipes.values()];
     // the terms of Brunone of the step (from the steps before), before the characteristics that take them
     for (const p of list) if (p.dPB) SG.moc.brunoneTerms(p);
+    for (const [pa, pb] of net.joints || []) SG.moc.brunoneJoint(pa, pb);
     for (const p of list) SG.moc.ends(p);
     for (const p of list) SG.moc.interior(p, P.cv);
     for (const b of net.boundaries) b.solve(S);
@@ -149,6 +150,11 @@
       Object.assign(b.jc, jc);
       b.lastInput = undefined;
     }
+    // and what a boundary built from its tables at t = 0 (the shape of a node, the link of an element, a pilot opening, a
+    // speed of a table), which the readings at t = 0 use: the imposed static pressure of the test step stayed in the
+    // shape of the node, read 3001 kPa at 0 s above its own stagnation pressure, and closed a line (item 29 of the review
+    // of ba4ac5e)
+    for (const jt of P.jts) if (jt.b && jt.b.reset) jt.b.reset();
     st.used = used;
     const bad = [];
     let worstP = 0, worstM = 0;

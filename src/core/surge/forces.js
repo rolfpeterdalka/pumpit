@@ -7,8 +7,8 @@
 //            from a to b:
 //              F = [(p_b − p_amb)·A_b + ṁ_b²/(ρ·A_b)] − [(p_a − p_amb)·A_a + ṁ_a²/(ρ·A_a)] + Σ F_friction + Σ F_junction
 //            with ṁ_a and ṁ_b the flows on the side of the segment at a and b, F_friction = A·R·m̄_s·|m̄_s| of each section
-//            (m̄_s the mean of the flows of its two stations, in the direction of the path; R of the section, or of its
-//            station on the up side with a friction that varies) and F_junction the same pair of terms of the inlet minus
+//            (m̄_s the mean of the flows of its two stations, in the direction of the path; R of the section, or with a
+//            friction that varies that of the flow m̄_s, W-71) and F_junction the same pair of terms of the inlet minus
 //            that of the outlet of each junction in line. Summing it piece by piece along the path gives the junctions too.
 //            In a steady state on a horizontal path it is zero; it equals −dM/dt, M = ∫ṁ·dx over the segment
 //   point    (p − p_amb)·A + ṁ²/(ρ·A) at a station, in the direction of its pipe
@@ -142,9 +142,14 @@
         const m0 = d > 0 ? mD[s] : mU[s], m1 = d > 0 ? mU[e] : mD[e];
         let F = term(p, e, m1) - term(p, s, m0);
         const lo = Math.min(s, e), hi = Math.max(s, e);
+        // with a friction that varies, the R of a section at its own mean flow, as the friction of the steady correlation
+        // at that flow plus the fittings (the R of the station on the up side, stopped at a closed end, took the laminar
+        // friction of 10⁻⁶ m/s, f ≈ 641, at the 1 m/s of the section, and a pipe drawn from that end gave 3.0 MN for
+        // 18.9 kN; item 59 of the review of ba4ac5e)
         for (let i = lo; i < hi; i++) {
           const ms = (mD[i] + mU[i + 1]) / 2;
-          F += A * (Rs ? Rs[i] : R) * d * ms * Math.abs(ms);
+          const Ri = Rs ? p.Rf(Math.max(Math.abs(ms), p.mFloor)) + p.Rk : R;
+          F += A * Ri * d * ms * Math.abs(ms);
         }
         return F;
       };

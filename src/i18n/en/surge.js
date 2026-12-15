@@ -290,6 +290,8 @@ PumpIt.i18n.add('en', {
         powerY: 'Power',
         powerFromEff: 'Without a curve of power, a trip or a start takes the shaft power from the curves of head and efficiency.',
         addPower: 'Add a curve of power',
+        bepFromEff: 'Its best efficiency comes from the curve of efficiency of the pump.',
+        bepFromPower: 'Without a curve of efficiency, its best efficiency comes from the curves of head and of shaft power (below).',
         motor: 'Torque of the motor',
         motorHint: 'The torque of the motor against its speed, from its data sheet: the starting torque at 0 %, usually a peak near the rated speed, and zero at the synchronous speed. Between points it goes in straight lines; past the last point it keeps the last torque.',
         motorSpeed: 'Speed (% of the rated)',
@@ -594,6 +596,7 @@ PumpIt.i18n.add('en', {
         specialStart: 'water hammer data: closed by its special condition, the first table starts closed',
         range: 'water hammer data: an opening between 0 and 100 %',
         noSteady: 'water hammer data: a steady value of the quantity of the table',
+        infiniteSides: 'water hammer data: a condition on the pressure of an infinite pipe with two pipes or more reads the end of one of its pipes',
       },
       pump: {
         mode: 'water hammer: a table or a trip needs the pump running on its curve (with the four-quadrant data a table of speed may also start it from rest)',

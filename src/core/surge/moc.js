@@ -98,6 +98,20 @@
       d[j] = c * U;
     }
   }
+  // a joint of two alike pipes with nothing of its own (decision W-71): its station takes the term of a station of a
+  // single pipe, with the neighbours on both sides, the flows in the sense from the pipe of pa into the joint to that of
+  // pb out of it, and each pipe keeps it in its own sense (each end took the time derivative of its own station for the
+  // missing side, and five pipes in a row gave a peak 1.123 MPa below that of the same line in one pipe; item 58 of the
+  // review of ba4ac5e). The two flows of a cavity at the joint are those of the pipes
+  function brunoneJoint(pa, pb) {
+    const A = pa.pipe, B = pb.pipe;
+    const fA = pa.down ? A.mU[A.n] : -A.mD[0], gA = pa.down ? A.mD2[A.n - 1] : -A.mU2[1];
+    const fB = pb.down ? -B.mU[B.n] : B.mD[0], gB = pb.down ? -B.mD2[B.n - 1] : B.mU2[1];
+    const m1 = (fA + fB) / 2, z = Math.max(A.mZero, B.mZero), Dp = fA - gA, Dm = fB - gB;
+    const d = A.cB * (m1 > z ? Math.max(Dp, Dm) : m1 < -z ? Math.min(Dp, Dm) : (Dp + Dm) / 2);
+    A.dPB[pa.i] = pa.down ? d : -d;
+    B.dPB[pb.i] = pb.down ? -d : d;
+  }
   // after the swap of a step, the flows of the step before become those of step k−2 of the next one
   function brunoneShift(p) {
     p.mU2.set(p.mUn);
@@ -323,7 +337,7 @@
   PumpIt.surge = Object.assign(PumpIt.surge || {}, {
     moc: {
       makePipe, zOf, ends, interior, cavityP, portOld, portSet, portLoss, hasLoss, portCavityP, swap, staticAt, variableFriction, updateFriction,
-      brunone, brunoneTerms, brunoneShift, gasInit, gasNone, gasU,
+      brunone, brunoneTerms, brunoneJoint, brunoneShift, gasInit, gasNone, gasU,
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
