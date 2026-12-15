@@ -22,6 +22,12 @@ PumpIt.i18n.add('en', {
       Kv: 'Kv (metric)',
       CvHint: 'ΔP[psi] = SG·(Q[gpm]/Cv)², SG relative to water at 60 °F.',
       KvHint: 'ΔP[bar] = SG·(Q[m³/h]/Kv)².',
+      asK: {
+        craneFt: 'This is the basic relation, in turbulent flow: the valve is a K of its inlet pipe (of its outlet pipe in a reverse flow), and the laminar correction of K of the system, with the Crane fT as reference, raises that K by f/fT at a low Reynolds number, so the loss there is above the relation.',
+        pipeFt: 'This is the basic relation, in turbulent flow: the valve is a K of its inlet pipe (of its outlet pipe in a reverse flow), and the laminar correction of K of the system, with the turbulent f of the pipe as reference, raises that K at a low Reynolds number, so the loss there is above the relation.',
+        none: 'The valve is a K of its inlet pipe (of its outlet pipe in a reverse flow); the system applies no laminar correction of K, so the relation holds at any flow.',
+        gas: 'In the compressible mode that K is the K of the gas element: the gas expands through it and passes less flow than the relation, written for a liquid, says at a large drop.',
+      },
       opening: 'Opening and characteristic',
       CvMax: 'Cv fully open',
       char: 'Characteristic',

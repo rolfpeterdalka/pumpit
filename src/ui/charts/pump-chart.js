@@ -47,8 +47,11 @@
     const model = run ? app.cursorModel() : eff;
     // the speed of the curve: the one typed, or for a pump whose control finds its speed the one of its result in the
     // scenario and the step shown (none when the control could not find it, or without a result)
+    // (a run that did not converge has no operating point and no speed found: its last attempt was marked as the point,
+    // 39.77 m³/h where 28.45 converged; review of ba4ac5e, TODO)
     const res = app.currentResults();
-    const pr = res && res.ok && res.pumps[pid];
+    const unconverged = !!(res && res.ok && res.converged === false);
+    const pr = res && res.ok && !unconverged && res.pumps[pid];
     const j = model.junctions.find((p) => p.id === pid);
     const controlled = CONTROLLED.includes(j.mode);
     // a stopped pump (off, or a fixed flow of zero) has no speed and no operating point on its curve: its curve is drawn
@@ -74,7 +77,7 @@
       ]),
       points: op,
     });
-    notes.innerHTML = tx('notes', { n: d.sys.length, name: F.esc(app.scenario().name) }) + (pr ? '' : tx('notesNoPoint'))
+    notes.innerHTML = tx('notes', { n: d.sys.length, name: F.esc(app.scenario().name) }) + (pr ? '' : tx(unconverged ? 'notesNotConverged' : 'notesNoPoint'))
       + (controlled && pr && !Number.isFinite(speed) ? tx('notesNoSpeed') : '')
       + (!stopped ? (checkShut ? tx('notesCheck') : '')
         : j.mode === 'fixedFlow' ? tx('notesStoppedFixed')

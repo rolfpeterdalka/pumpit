@@ -23,6 +23,12 @@ PumpIt.i18n.add('pt-BR', {
       Kv: 'Kv (métrico)',
       CvHint: 'ΔP[psi] = SG·(Q[gpm]/Cv)², SG relativa à água a 60 °F.',
       KvHint: 'ΔP[bar] = SG·(Q[m³/h]/Kv)².',
+      asK: {
+        craneFt: 'Esta é a relação básica, em escoamento turbulento: a válvula é um K do seu tubo de entrada (do tubo de saída num escoamento reverso), e a correção laminar de K do sistema, com o fT de Crane como referência, aumenta esse K por f/fT a baixo número de Reynolds, de modo que a perda ali fica acima da relação.',
+        pipeFt: 'Esta é a relação básica, em escoamento turbulento: a válvula é um K do seu tubo de entrada (do tubo de saída num escoamento reverso), e a correção laminar de K do sistema, com o f turbulento do tubo como referência, aumenta esse K a baixo número de Reynolds, de modo que a perda ali fica acima da relação.',
+        none: 'A válvula é um K do seu tubo de entrada (do tubo de saída num escoamento reverso); o sistema não aplica correção laminar de K, de modo que a relação vale em qualquer vazão.',
+        gas: 'No modo compressível esse K é o K do elemento de gás: o gás se expande através dele e passa menos vazão do que a relação, escrita para um líquido, indica numa queda grande.',
+      },
       opening: 'Abertura e característica',
       CvMax: 'Cv totalmente aberta',
       char: 'Característica',

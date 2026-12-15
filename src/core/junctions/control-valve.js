@@ -232,10 +232,12 @@
       rc.warn('critical', t('junctions.control.warn.addingPressure', { id: j.id, dp: fmtSI(Math.abs(rc.dP) / KGF) }), 'j:' + j.id);
     }
     // a PDCV is ideal: it holds its drop at any flow and never fails (I-61). A flow above what the fully open valve passes
-    // at that drop warns (decision 3b of the review of a952425): the fully open valve would need more than the drop
-    if (s === 'control' && j.ctype === 'PDCV' && rc.m > 0 && openLoss) {
-      const [open, held] = openLoss();
-      if (open > held + 1e-9 * Math.max(Math.abs(held), 1)) {
+    // at that drop warns (decision 3b of the review of a952425): the fully open valve would need more than the drop.
+    // Both in the direction of the flow, either way through the valve (a PDCV drawn the other way, set to −1 kPa, lost the
+    // warning; review of ba4ac5e, TODO); a valve that adds pressure has its own warning, not this one
+    if (s === 'control' && j.ctype === 'PDCV' && rc.m !== 0 && Number.isFinite(rc.m) && openLoss) {
+      const sg = rc.m > 0 ? 1 : -1, [o, h] = openLoss(), open = sg * o, held = sg * h;
+      if (held >= 0 && open > held + 1e-9 * Math.max(Math.abs(held), 1)) {
         const text = Number.isFinite(open) ? t('junctions.control.warn.beyondOpen', { id: j.id, open: fmtSI(open / KGF), dp: fmtSI(held / KGF) })
           : t('junctions.control.warn.beyondChoke', { id: j.id, dp: fmtSI(held / KGF) });
         rc.warn('warning', text, 'j:' + j.id);
@@ -252,13 +254,16 @@
   function openDrop(cx, lk, na, nb, m, stag = false) {
     // (any mode of the open valve: a K of 0 or below 1 between two sections has its flow as an unknown, and gave no drop,
     // so an FCV whose open valve gives back pressure failed; item 13 of the review of f1e1e59)
-    if (!(m > 0) || !lk.d) return 0;
+    // (with stag, a reverse flow too: the drop from b to a, with the area and the K of that side, given with the sign of
+    // the flow, as the drop a valve holds; a PDCV drawn the other way lost its warning, review of ba4ac5e, TODO)
+    if (!lk.d || !(stag ? m !== 0 && Number.isFinite(m) : m > 0)) return 0;
     const Fw = PumpIt.gas.flow;
-    const G = m / (lk.d.A[0] * lk.d.N), s = Fw.ductOut(cx, lk.d, 1, na, G);
-    if (!s.ok) return Infinity;
-    if (!stag) return na.P - Fw.outEq(cx, s, nb.pk);
-    const P0a = na.pk === 'stagnation' ? na.P : Fw.p0Of(cx, na.P, Fw.machOf(cx, G, na.P, Fw.tempOf(cx, na)));
-    return P0a - Fw.outEq(cx, s, 'stagnation');
+    const dir = m > 0 ? 1 : -1, i = dir > 0 ? 0 : 1, up = dir > 0 ? na : nb, dn = dir > 0 ? nb : na;
+    const G = Math.abs(m) / (lk.d.A[i] * lk.d.N), s = Fw.ductOut(cx, lk.d, dir, up, G);
+    if (!s.ok) return dir * Infinity;
+    if (!stag) return up.P - Fw.outEq(cx, s, dn.pk);
+    const P0u = up.pk === 'stagnation' ? up.P : Fw.p0Of(cx, up.P, Fw.machOf(cx, G, up.P, Fw.tempOf(cx, up)));
+    return dir * (P0u - Fw.outEq(cx, s, 'stagnation'));
   }
   const gasDevice = {
     initial: device.initial,

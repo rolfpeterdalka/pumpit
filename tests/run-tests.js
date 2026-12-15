@@ -1331,5 +1331,44 @@ console.log('\nOwn review of 350da79: a valve by Cv, Kv or opening takes the lam
   });
   check('a valve by Cv, Kv or opening gives the network of its K in laminar flow (24 % apart before)', ref.ok && rows.every(([, w]) => w < 1e-9), rows.map(([n, w]) => `${n} ${w.toExponential(2)}`).join('; '));
 }
+console.log('\nThe TODO items: a PDCV drawn the other way, and the manual speed of a pump its control drives');
+{
+  const t = PumpIt.i18n.t;
+  const water = (m) => { m.system.fluid = { kind: 'user', name: 'water', rho: q(1000, 'kg/m³'), mu: q(0.001, 'Pa·s') }; return m; };
+  const node = (type, id, props) => Object.assign(M.newJunction(type, id, id * 100, 0), { elevation: q(0, 'm') }, props);
+  const tube = (id, up, down, dmm = 100) => Object.assign(M.newPipe(id, up, down), { length: q(10, 'm'), geometry: { kind: 'circular', d: q(dmm, 'mm') }, friction: { model: 'explicitF', f: 0.02 } });
+  const solve = (m) => { const e = M.effective(m, 'base'); return { v: M.validate(e), r: S.run(e) }; };
+  // 500 and 490 kPa(a) of stagnation, a PDCV of open K 1 set to +1 kPa, then drawn the other way and set to −1 kPa, and
+  // with an outlet pipe of 80 mm (the K of a reverse flow is referred to the pipe it comes from)
+  const pdcv = (rev, set, d2 = 100) => {
+    const m = water(M.newModel());
+    m.junctions = [node('pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation' }), node('control', 2, { ctype: 'PDCV', setDP: q(set, 'kPa'), kOpen: 1, alwaysControl: true, special: 'none' }), node('pressure', 3, { P: q(490, 'kPa(a)'), ptype: 'stagnation' })];
+    m.pipes = rev ? [tube(1, 2, 1), tube(2, 3, 2, d2)] : [tube(1, 1, 2), tube(2, 2, 3, d2)];
+    return solve(m).r;
+  };
+  const beyond = (r) => r.warnings.filter((w) => w.obj === 'j:2' && w.text.startsWith(t('junctions.control.warn.beyondOpen', { id: 2, open: '', dp: '' }).split(':')[0])).map((w) => w.text);
+  const pumping = (r) => r.warnings.some((w) => w.obj === 'j:2' && w.level === 'critical');
+  const f1 = pdcv(false, 1), r1 = pdcv(true, -1), f2 = pdcv(false, 1, 80), r2 = pdcv(true, -1, 80);
+  check('TODO a PDCV beyond what it passes fully open warns drawn either way, with the same flow and text, and never as pumping',
+    f1.ok && r1.ok && Math.abs(f1.valves[2].m + r1.valves[2].m) < 1e-9 * Math.abs(f1.valves[2].m) && beyond(f1).length === 1 && beyond(f1).join() === beyond(r1).join()
+    && beyond(f2).length === 1 && beyond(f2).join() === beyond(r2).join() && !pumping(f1) && !pumping(r1) && !pumping(f2) && !pumping(r2), `${beyond(f1)} | ${beyond(r1)} | ${beyond(f2)} | ${beyond(r2)}`);
+  // drawn the other way and set to +1 kPa the valve adds pressure along the flow: that warning, not the one of capacity
+  const pump1 = pdcv(true, 1);
+  check('TODO … a PDCV that adds pressure along a reverse flow is told so, without the warning of capacity', pump1.ok && pumping(pump1) && !beyond(pump1).length, pump1.warnings.map((w) => w.text).join(' | '));
+
+  // a pump of the example, its speed cleared, then put on a flow control: the checklist passes, and the hidden speed
+  // changes nothing; on its curve the speed is asked for again
+  const pumpRun = (fields) => {
+    const m = PumpIt.examples.get('pump').build();
+    Object.assign(m.junctions.find((j) => j.type === 'pump'), fields);
+    return solve(m);
+  };
+  const flowCtl = [null, 50, 100, 200].map((sp) => pumpRun({ speed: sp, mode: 'controlFlow', setQ: q(80, 'm³/h') }));
+  const pid = PumpIt.examples.get('pump').build().junctions.find((j) => j.type === 'pump').id;
+  const speeds = flowCtl.map(({ v, r }) => (v.ok && r.ok ? r.pumps[pid].speed : NaN));
+  const curveEmpty = pumpRun({ speed: null, mode: 'curve' });
+  check('TODO a pump on a flow control needs no manual speed (cleared, 50, 100 or 200 % give the same speed), and on its curve it does',
+    speeds.every((x) => Number.isFinite(x) && Math.abs(x - speeds[2]) < 1e-9) && !curveEmpty.v.ok && JSON.stringify([...curveEmpty.v.undef]).includes(t('junctions.pump.check.speed')), speeds.map((x) => x.toFixed(6)).join(' '));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

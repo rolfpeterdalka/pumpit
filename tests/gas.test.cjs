@@ -1970,6 +1970,14 @@ if (PumpIt) {
   const text = (r) => (r.warnings.find((w) => w.obj === 'p:1' && /choked/.test(w.text)) || {}).text || '';
   ok('TODO the isothermal choke names Mach 1/√k = 0.8452 and the pipe says so; the adiabatic one keeps the speed of sound',
     ci.pipes[1].chokeIso === true && /1\/√k = 0\.8452/.test(text(ci)) && !/speed of sound at the outlet/.test(text(ci)) && !ca.pipes[1].chokeIso && /speed of sound/.test(text(ca)), `${text(ci)} | ${text(ca)}`);
+
+  // a PDCV beyond what it passes fully open warns drawn either way (the drop of its open valve in the direction of the flow)
+  const pd = (rev, d2) => run(net('adiabatic', [stag(1, 500), ['control', 2, { ctype: 'PDCV', setDP: q(rev ? -1 : 1, 'kPa'), kOpen: 1, alwaysControl: true, special: 'none' }], stag(3, 490)],
+    rev ? [[1, 2, 1, 10, 100], [2, 3, 2, 10, d2]] : [[1, 1, 2, 10, 100], [2, 2, 3, 10, d2]]));
+  const capW = (r) => r.warnings.filter((w) => w.obj === 'j:2' && /fully open/.test(w.text)).map((w) => w.text).join();
+  const g1 = pd(false, 100), g2 = pd(true, 100), g3 = pd(false, 80), g4 = pd(true, 80);
+  ok('TODO a gas PDCV beyond what it passes fully open warns drawn either way, with the same text',
+    g1.ok && g2.ok && capW(g1) && capW(g1) === capW(g2) && capW(g3) && capW(g3) === capW(g4) && Math.abs(g1.valves[2].m + g2.valves[2].m) < 1e-6 * g1.valves[2].m, `${capW(g1)} | ${capW(g2)} | ${capW(g3)} | ${capW(g4)}`);
 }
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

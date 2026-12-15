@@ -3505,5 +3505,52 @@ console.log('\nReview of ba4ac5e: numbers that come back');
       added === '100,100,700,700,700' && removed === '100,100,700,700' && Math.abs(f0 - 0.564801) < 2e-6 && Math.abs(fAdded - f0) < 1e-9, `${added} | ${removed} | ${f0} ${fAdded}`);
   }
 }
+// ------------------------------------------------------------ the TODO items of the interface (15 December 2026)
+console.log('\nThe TODO items: the pump chart of a run that did not converge, the help of a Cv or a Kv');
+{
+  const cb = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P = cb.PumpIt, UI = P.ui, M = P.model;
+  P.i18n.setLanguage('en');
+  const app = P.app || (P.app = {});
+  const run = (file) => vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), cb, { filename: file });
+  // the pump chart: an attempt stopped at 3 iterations is no operating point; 500 iterations again mark it
+  let drawn = null, m = null, res = null;
+  UI.lineChart = { lineChart: (o) => { drawn = o; return ''; } };
+  Object.assign(app, {
+    version: 1, prefs: {}, outUnit: (k, cat) => (cat === 'volFlow' ? 'm³/h' : 'm'), validation: () => ({ ok: true }),
+    timeRun: () => null, currentResults: () => res, scenario: () => ({ id: 'base', name: 'Base' }),
+    eff: () => M.effective(m, 'base'),
+  });
+  run('src/ui/charts/pump-chart.js');
+  // (the run of the results stops at the limit; the samples of the system curve, of the model itself, converge)
+  const draw = (iter) => {
+    m = P.examples.get('pump').build(); app.version++;
+    const e = M.effective(m, 'base'); e.solution.maxIter = iter;
+    res = P.solver.run(e);
+    drawn = null; const notes = new Node('p'); UI.pumpChart.render(new Node('div'), new Node('div'), notes);
+    return { conv: res.converged, pts: drawn ? drawn.points.length : -1, notes: notes.html || '' };
+  };
+  const a = draw(500), b = draw(3), c = draw(500);
+  ok('TODO the pump chart marks no operating point for a run that did not converge (500 → 3 → 500 iterations), and says why',
+    a.conv && a.pts === 1 && b.conv === false && b.pts === 0 && /did not converge/.test(b.notes) && c.conv && c.pts === 1 && !/did not converge/.test(c.notes), `${a.pts} ${b.conv} ${b.pts} ${b.notes} | ${c.pts}`);
+
+  // the help of a Cv or a Kv a valve turns into a K: the relation, then the laminar correction of the system and the mode;
+  // a relief valve keeps the plain formula
+  UI.junctionTypes = UI.junctionTypes || {};
+  run('src/ui/junctions/shared.js');
+  let sys = { laminarK: 'craneFt' }, gas = false;
+  app.eff = () => ({ system: sys });
+  const isC = M.isCompressible;
+  M.isCompressible = () => gas;
+  const field = () => { let info = null; const f = { sel: () => new Node('div'), num: (k, fld, label, o) => { if (fld === 'Kv') info = o.info; return new Node('div'); } }; UI.junctionTypes.shared.lossModelFields(new Node('div'), 'j:2', { type: 'valve', lossModel: 'Kv', Kv: 1 }, f); return info; };
+  const crane = field(); sys = { laminarK: 'none' }; const none = field(); sys = { laminarK: 'pipeFt' }; gas = true; const pipeGas = field();
+  M.isCompressible = isC;
+  const relation = P.i18n.t('junctions.lossModel.KvHint');
+  ok('TODO the help of a Kv gives the relation and what the active laminar correction and the mode do to it',
+    crane.startsWith(relation) && /basic relation/.test(crane) && /Crane fT/.test(crane) && !/compressible/.test(crane)
+    && /holds at any flow/.test(none) && !/Crane/.test(none) && /turbulent f of the pipe/.test(pipeGas) && /compressible mode/.test(pipeGas), `${crane} | ${none} | ${pipeGas}`);
+  const relief = fs.readFileSync(path.join(ROOT, 'src/ui/junctions/relief-valve.js'), 'utf8');
+  ok('TODO a relief valve, which uses the relation directly, keeps the plain formula', /info: t\('junctions\.lossModel\.KvHint'\)/.test(relief) && !/asKHint/.test(relief));
+}
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

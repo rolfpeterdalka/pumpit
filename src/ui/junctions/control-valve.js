@@ -42,7 +42,7 @@
       // an optional characteristic, for the opening in the results
       s.appendChild(f.sel(key, 'char', tx('form.char'), [['none', tx('form.charNone')], ['linear', t('junctions.lossModel.chars.linear')], ['equalPct', t('junctions.lossModel.chars.equalPct')]], { info: tx('form.charHint') }));
       if (j.char && j.char !== 'none') {
-        s.appendChild(f.num(key, 'CvMax', t('junctions.lossModel.CvMax'), { info: t('junctions.lossModel.CvHint') }));
+        s.appendChild(f.num(key, 'CvMax', t('junctions.lossModel.CvMax'), { info: JT.shared.asKHint('CvHint') }));
         if (j.char === 'equalPct') s.appendChild(f.num(key, 'R', t('junctions.lossModel.R')));
       }
     },

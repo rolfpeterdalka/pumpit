@@ -12,7 +12,8 @@
 
   function buildElement(j, lk, net) {
     const { rho, g, si, errors, warnings, Pin, Pout } = net;
-    const s = j.speed / 100, N = j.nPumps || 1;
+    // (a control finds its own speed: an empty manual one stands at 100 % for the scale of the pressures)
+    const s = j.mode === 'curve' || j.speed > 0 ? j.speed / 100 : 1, N = j.nPumps || 1;
     lk.s = s; lk.N = N;
     // fixed flow (sizing): the pump adds whatever is needed; curves are not used
     const needsCurve = j.mode !== 'fixedFlow' && j.state === 'on';
@@ -242,7 +243,9 @@
       if (j.mode === 'controlFlow' && !pos(j.setQ)) need('setQ');
       if ((j.mode === 'controlDischarge' || j.mode === 'controlSuction') && !fin(j.setP)) need('setP');
       if (j.mode === 'controlDischarge' || j.mode === 'controlSuction') gasP(j.setP, 'junctions.pump.check.setP');
-      if (j.mode !== 'fixedFlow' && !(j.speed > 0)) need('speed');
+      // the manual speed where it is used, on the curve: a control finds its own, and the form shows the field on the curve
+      // only (a speed cleared before the flow control was chosen blocked the pump; review of ba4ac5e, TODO)
+      if (j.mode === 'curve' && !(j.speed > 0)) need('speed');
       // (a compressor at a fixed flow reads its efficiency curve at the flow of one of its machines, so it needs their number)
       if ((j.mode !== 'fixedFlow' || gas) && !(Number.isInteger(j.nPumps) && j.nPumps >= 1)) need('nPumps');
       // the points of the NPSH required (optional, read by a pump of a liquid on its curve): as many flows as heads, each
@@ -329,7 +332,7 @@
     const { cx, si, g, Pin, Pout } = net;
     // sizing (a fixed flow) and a fixed ratio have no speed of their own: the efficiency is read at the rated speed, not at
     // the speed last typed for the curve mode, which the inspector no longer shows (review of b26d626, item 28)
-    const S = JS(), k = cx.k, s = j.mode === 'fixedFlow' || j.mode === 'ratio' ? 1 : j.speed / 100, N = j.nPumps || 1;
+    const S = JS(), k = cx.k, s = j.mode === 'fixedFlow' || j.mode === 'ratio' ? 1 : j.mode === 'curve' || j.speed > 0 ? j.speed / 100 : 1, N = j.nPumps || 1;
     lk.pk = net.internal; lk.s = s; lk.N = N;
     // stagnation pressure of the suction or discharge node, seen through the pipe at that end
     const p0 = (nd, P, ix, sol) => S.gasBasisP(cx, nd, 'stagnation', S.gasMachAt(sol, P, ix));

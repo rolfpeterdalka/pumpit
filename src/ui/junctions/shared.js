@@ -7,12 +7,23 @@
 
   // loss model of a valve: those its type accepts (K, Cv, Kv, an opening with its characteristic), the list that a change
   // of type also follows
+  // the help of a Cv or a Kv that the valve turns into a K of its pipe: the basic relation, then what the laminar
+  // correction of K chosen in the system and the mode do to it (a valve of Kv 1 at Re 635 lost 19.917 kPa where the
+  // relation shown gave 3.234 kPa; review of ba4ac5e, TODO). A device that uses the relation directly (a relief valve)
+  // keeps the plain formula
+  function asKHint(base) {
+    const sys = PumpIt.app && PumpIt.app.eff ? PumpIt.app.eff().system : null;
+    const lam = sys && sys.laminarK ? sys.laminarK : 'craneFt';
+    const gas = !!(sys && PumpIt.model.isCompressible(PumpIt.app.eff()));
+    return t('junctions.lossModel.' + base) + ' ' + t('junctions.lossModel.asK.' + (lam === 'none' ? 'none' : lam === 'pipeFt' ? 'pipeFt' : 'craneFt'))
+      + (gas ? ' ' + t('junctions.lossModel.asK.gas') : '');
+  }
   function lossModelFields(s, key, j, f) {
     const models = PumpIt.junctionTypes.get(j.type).lossModels.map((m) => [m, t('junctions.lossModel.' + m)]);
     s.appendChild(f.sel(key, 'lossModel', t('junctions.lossModel.label'), models));
     if (j.lossModel === 'K') s.appendChild(f.num(key, 'K', 'K'));
-    if (j.lossModel === 'Cv') s.appendChild(f.num(key, 'Cv', 'Cv', { info: t('junctions.lossModel.CvHint') }));
-    if (j.lossModel === 'Kv') s.appendChild(f.num(key, 'Kv', 'Kv', { info: t('junctions.lossModel.KvHint') }));
+    if (j.lossModel === 'Cv') s.appendChild(f.num(key, 'Cv', 'Cv', { info: asKHint('CvHint') }));
+    if (j.lossModel === 'Kv') s.appendChild(f.num(key, 'Kv', 'Kv', { info: asKHint('KvHint') }));
     if (j.lossModel === 'opening') {
       characteristicFields(s, key, j, f);
       s.appendChild(f.num(key, 'open', t('junctions.lossModel.open'), { suffix: '%', info: t('junctions.lossModel.openHint') }));
@@ -20,7 +31,7 @@
   }
   // the characteristic of a valve: its Cv fully open, linear or of equal percentage (with its rangeability)
   function characteristicFields(s, key, j, f) {
-    s.appendChild(f.num(key, 'CvMax', t('junctions.lossModel.CvMax'), { info: t('junctions.lossModel.CvHint') }));
+    s.appendChild(f.num(key, 'CvMax', t('junctions.lossModel.CvMax'), { info: asKHint('CvHint') }));
     s.appendChild(f.sel(key, 'char', t('junctions.lossModel.char'), [['linear', t('junctions.lossModel.chars.linear')], ['equalPct', t('junctions.lossModel.chars.equalPct')]]));
     if (j.char === 'equalPct') s.appendChild(f.num(key, 'R', t('junctions.lossModel.R')));
   }
@@ -86,5 +97,5 @@
   // the inspector data of a device: in the steady state a node without losses, its data in the water hammer section
   const deviceNote = (s, f, type) => f.note(s, F.esc(t('junctions.' + type + '.form.hint')));
 
-  PumpIt.ui.junctionTypes.shared = { lossModelFields, characteristicFields, lossSummary, dischargeInfo, sourceTemperature, deviceShape, deviceConnection, deviceNote };
+  PumpIt.ui.junctionTypes.shared = { lossModelFields, characteristicFields, asKHint, lossSummary, dischargeInfo, sourceTemperature, deviceShape, deviceConnection, deviceNote };
 })(typeof window !== 'undefined' ? window : globalThis);
