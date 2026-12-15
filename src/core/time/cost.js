@@ -26,11 +26,15 @@
     return { hs: tf.t.map((x) => U.toSI(x, tf.tUnit, 'time')), ps: tf.v.slice(), currency: tf.currency.trim() };
   }
 
-  // the price per kWh at the time t: that of the last step of the day that began at or before it
+  // the price per kWh at the time t: that of the last step of the day that began at or before it. Two times within 10⁻⁹
+  // of the larger are the same time (T-01): 17.1 h is 61 560.00000000001 s and 1.1 h 3960.0000000000005 s, which the
+  // steps of 0.1 h or of 66 min reach (they were priced one step late; review of f1e1e59 and of ba4ac5e, TODO)
+  const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   function priceAt(T, t) {
-    const s = ((t % DAY) + DAY) % DAY;
+    let s = ((t % DAY) + DAY) % DAY;
+    if (same(s, DAY)) s = 0;
     let i = 0;
-    while (i < T.hs.length - 1 && T.hs[i + 1] <= s) i++;
+    while (i < T.hs.length - 1 && (T.hs[i + 1] <= s || same(T.hs[i + 1], s))) i++;
     return T.ps[i];
   }
 

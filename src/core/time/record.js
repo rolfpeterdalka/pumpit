@@ -123,6 +123,9 @@
       if (!gas && r.etaAssumed && Number.isFinite(P)) o.noEff = true;
       ext(o, 'Qmax', r.Q, tk); ext(o, 'Qmin', r.Q, tk);
       ext(o, 'Hmax', H, tk); ext(o, 'Hmin', H, tk);
+      // the head of its rotor apart, the one the conditions read: none stopped, while the line holds its back pressure
+      // between the ports (30 m of a stopped pump read as its lowest head; review of ba4ac5e, TODO)
+      if (!gas) { ext(o, 'HRmax', r.Hrotor, tk); ext(o, 'HRmin', r.Hrotor, tk); }
       ext(o, 'Pmax', P, tk); ext(o, 'Pmin', P, tk);
     }
   }
@@ -170,9 +173,14 @@
       // an imposed flow (a free tank node of the first step is no imposed flow)
       if (tm.imposedFlow && w > 0 && !plan.tankIndex.has(j.id)) {
         const r = sol.junctions[j.id];
-        // the volume delivered (a liquid) and the mass (a liquid or a gas)
-        const o = T.flows[j.id] || (T.flows[j.id] = { V: 0, M: 0, unmet: 0, unmetM: 0 });
-        if (r && Number.isFinite(r.net)) { o.V += w * Math.abs(r.net) / rho; o.M += w * Math.abs(r.net); }
+        // the volume (a liquid) and the mass (a liquid or a gas) it moved, and how much of it came into the network and how
+        // much went out: a source of +10 then −10 L/s for a second each moved 20 L, shown as 20 L delivered for a net of
+        // zero (review of ba4ac5e, TODO). r.net is positive into the network.
+        const o = T.flows[j.id] || (T.flows[j.id] = { V: 0, M: 0, Vin: 0, Vout: 0, Min: 0, Mout: 0, unmet: 0, unmetM: 0 });
+        if (r && Number.isFinite(r.net)) {
+          o.V += w * Math.abs(r.net) / rho; o.M += w * Math.abs(r.net);
+          if (r.net > 0) { o.Vin += w * r.net / rho; o.Min += w * r.net; } else { o.Vout -= w * r.net / rho; o.Mout -= w * r.net; }
+        }
       }
     }
     if (w > 0) {

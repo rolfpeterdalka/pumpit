@@ -210,6 +210,7 @@ PumpIt.i18n.add('pt-BR', {
           operator: 'evento: uma comparação que sirva para a grandeza',
           value: 'evento: o valor a comparar',
           regime: 'evento: uma grandeza que exista para o fluido do modelo (um gás não tem linhas piezométrica e de energia nem superfície livre)',
+          speed: 'evento: uma condição sobre a rotação que a parada (0 %) satisfaça: com vazão fixa ou razão fixa a máquina não tem rotação enquanto opera',
         },
       },
       tank: {
@@ -272,6 +273,7 @@ PumpIt.i18n.add('pt-BR', {
       eventLoop: 'Em {t} os eventos de {ids} ligam e desligam suas tabelas sem que o tempo avance: cada tabela torna verdadeira de imediato a condição da outra (por exemplo, níveis de ligar e desligar iguais). Deixe uma faixa entre os limites das condições.',
       reliefBelowInlet: 'Em {t} a pressão de alívio do tanque fechado J{id} pela tabela, {pMax}, não é maior que a pressão de admissão ({pMin}), então a simulação para ali. Revise a tabela (sua extrapolação) ou a pressão de admissão.',
       pressureNotPositive: 'Em {t} a pressão de J{id} pela tabela, {P}, não é maior que o zero absoluto, então a simulação para ali. Revise a tabela (sua extrapolação).',
+      temperatureNotPositive: 'Em {t} a temperatura de suprimento de J{id} pela segunda coluna da tabela, {T}, não é maior que o zero absoluto, então a simulação para ali. Revise a tabela (sua extrapolação).',
       vesselStart: 'J{id}: o primeiro passo não dá pressão nem temperatura no vaso, então o estado dele no início não é conhecido.',
       implicitFailed: 'Em {t}, o método implícito dos vasos de gás não convergiu em {n} iterações, e a simulação para aí.',
       warn: {

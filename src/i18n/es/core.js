@@ -209,6 +209,7 @@ PumpIt.i18n.add('es', {
           operator: 'evento: una comparación que sirva para la magnitud',
           value: 'evento: el valor con el que comparar',
           regime: 'evento: una magnitud que exista para el fluido del modelo (un gas no tiene líneas piezométrica y de energía ni superficie libre)',
+          speed: 'evento: una condición sobre la velocidad que su parada (0 %) cumpla: con caudal fijo o relación fija la máquina no tiene velocidad mientras funciona',
         },
       },
       tank: {
@@ -271,6 +272,7 @@ PumpIt.i18n.add('es', {
       eventLoop: 'En {t} los eventos de {ids} encienden y apagan sus tablas sin que el tiempo avance: cada tabla hace verdadera de inmediato la condición de la otra (por ejemplo, niveles de encendido y apagado iguales). Deje una banda entre los límites de sus condiciones.',
       reliefBelowInlet: 'En {t} la presión de alivio del tanque cerrado J{id} según su tabla, {pMax}, no es mayor que la presión de admisión ({pMin}), así que la simulación se detiene allí. Revise la tabla (su extrapolación) o la presión de admisión.',
       pressureNotPositive: 'En {t} la presión de J{id} según su tabla, {P}, no es mayor que el cero absoluto, así que la simulación se detiene allí. Revise la tabla (su extrapolación).',
+      temperatureNotPositive: 'En {t} la temperatura de suministro de J{id} según la segunda columna de su tabla, {T}, no es mayor que el cero absoluto, así que la simulación se detiene allí. Revise la tabla (su extrapolación).',
       vesselStart: 'J{id}: el primer paso no da presión ni temperatura en el recipiente, así que su estado al inicio no se conoce.',
       implicitFailed: 'En {t}, el método implícito de los recipientes de gas no convergió en {n} iteraciones, y la simulación se detiene allí.',
       warn: {

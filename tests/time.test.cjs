@@ -2082,7 +2082,9 @@ console.log('\nReview of f1e1e59');
 }
 {
   // item 26: a repeated table of steps of J2 into the tank of item 25 (at 1 m), times 0, 0, 0.05 and 0.35 s with
-  // 0, 1, 0, 0 m³/s, to 3.5 s in steps of 0.05 s: 0.4 m³ in, the same in ms (0.2 m³ before) and in minutes
+  // 0, 1, 0, 0 m³/s, to 3.5 s in steps of 0.05 s: 0.45 m³ in, the same in ms (0.2 m³ before) and in minutes (nine
+  // pulses of 0.05 m³ from 0.35 s: the first turn repeats its step at the first instant too, T-04; 0.4 m³ before the
+  // review of ba4ac5e)
   const run = (k, unit) => {
     const m = base();
     junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1, 'm'), surfP: q(0, 'kPa(g)'), tank: { model: 'open', bottom: q(0, 'm'), height: q(20, 'm'), shape: 'constant', area: q(1, 'm²') } });
@@ -2095,7 +2097,7 @@ console.log('\nReview of f1e1e59');
   const s = run(1, 's'), ms = run(1000, 'ms'), mn = run(1 / 60, 'min');
   const same = (a, b) => a.series.pipes[1].Q.every((x, i) => Math.abs(x - b.series.pipes[1].Q[i]) < 1e-12);
   check('f1e1e59-26 a repeated table in ms or in minutes gives the series and the volume it gives in s',
-    Math.abs(s.totals.flows[2].V - 0.4) < 1e-8 && same(s, ms) && same(s, mn) && Math.abs(ms.totals.flows[2].V - 0.4) < 1e-8,
+    Math.abs(s.totals.flows[2].V - 0.45) < 1e-8 && same(s, ms) && same(s, mn) && Math.abs(ms.totals.flows[2].V - 0.45) < 1e-8,
     `${s.totals.flows[2].V} s, ${ms.totals.flows[2].V} ms, ${mn.totals.flows[2].V} min`);
 }
 {
@@ -2875,6 +2877,133 @@ console.log('\nReview of ba4ac5e (continuation), item 82: the speed of a pump wi
   check('ba4ac5e-82 gas: a compressor shut in has no known speed either, and both limits give the same history',
     g.every((r) => Number.isNaN(r.series.pumps[2].speed[1]) && Number.isNaN(r.series.pumps[2].speed[2]) && Number.isFinite(r.series.pumps[2].speed[3])) && sp(g[0]) === sp(g[1])
       && [...g[0].series.junctions[1].P0out].every((x, i) => x === g[1].series.junctions[1].P0out[i]), g.map(sp).join(' | '));
+}
+
+console.log('\nThe TODO items of the time simulation (15 December 2026)');
+{
+  // the tariff: a change of band given in hours is reached by the step that lands on it (T-01), the next day too, and
+  // a change that comes later stays later
+  const tariffNet = (tf, start, stop, step, unit) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+    junction(m, 'pump', 2, { mode: 'fixedFlow', fixedFlow: q(10, 'L/s'), state: 'on', speed: 100, nPumps: 1 });
+    junction(m, 'reservoir', 3, { liquidElev: q(20, 'm'), surfP: q(0, 'kPa(g)') });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 100, 0.1, 0.02);
+    control(m, stop, step, unit, { method: 'forward' });
+    m.solution.time.start = q(start, unit);
+    m.solution.time.tariff = Object.assign({ use: true, currency: 'R$' }, tf);
+    return simulate(m).totals.cost.total;
+  };
+  const c171 = [['h', [0, 17.1]], ['min', [0, 1026]], ['s', [0, 61560]]].map(([u, t]) => tariffNet({ t, v: [1, 2], tUnit: u }, 17, 17.2, 0.1, 'h'));
+  const next = tariffNet({ t: [0, 17.1], v: [1, 2], tUnit: 'h' }, 41, 41.2, 0.1, 'h');
+  const c66 = [['min', [0, 66]], ['h', [0, 1.1]]].map(([u, t]) => tariffNet({ t, v: [1, 3], tUnit: u }, 0, 132, 66, 'min'));
+  const later = [[0, 3960.001], [0, 3959]].map((t) => tariffNet({ t, v: [1, 3], tUnit: 's' }, 0, 7920, 3960, 's'));
+  check('TODO a change of the tariff at 17.1 h and at 1.1 h is reached in hours as in minutes and seconds, the next day too; one 1 ms later waits for the next step',
+    c171.every((x) => Math.abs(x - c171[0]) < 1e-12) && Math.abs(next - c171[0]) < 1e-12 && Math.abs(c66[0] - c66[1]) < 1e-12 && Math.abs(later[0] / later[1] - 0.5) < 1e-12,
+    `${c171.map((x) => x.toFixed(6))} ${next.toFixed(6)} | ${c66.map((x) => x.toFixed(6))} | ${later.map((x) => x.toFixed(6))}`);
+}
+{
+  // the times of the tariff and their unit go together in a scenario: the base rewritten in minutes leaves a child with
+  // its own times in hours
+  const m = base();
+  junction(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+  junction(m, 'pump', 2, { mode: 'curve', state: 'on', speed: 100, nPumps: 1, curve: { x: [0, 108, 180], y: [40, 25.6, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' }, eff: { x: [0, 180], y: [75, 75], xUnit: 'm³/h', fit: '1' } });
+  junction(m, 'reservoir', 3, { liquidElev: q(20, 'm'), surfP: q(0, 'kPa(g)') });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 100, 0.1, 0.02);
+  control(m, 10, 1, 'h', { method: 'forward' });
+  m.solution.time.tariff = { use: true, currency: 'R$', t: [0, 1, 9], v: [1, 4, 1], tUnit: 'h' };
+  M.addScenario(m, 'base', 'B');
+  const b = m.scenarios.list.find((s) => s.id !== 'base');
+  const toMin = () => { M.setField(m, 'base', 'sol', 'time.tariff.t', [0, 60, 540]); M.setField(m, 'base', 'sol', 'time.tariff.v', [1, 4, 1]); M.setField(m, 'base', 'sol', 'time.tariff.tUnit', 'min'); };
+  const cost = (sid) => simulate(m, sid).totals.cost.total;
+  b.overrides['sol|time.tariff.t'] = [0, 2, 9];
+  const before = cost(b.id), base0 = cost('base');
+  toMin();
+  const kept = cost(b.id), tfOld = M.effective(m, b.id).solution.time.tariff;
+  delete b.overrides['sol|time.tariff.t']; delete b.overrides['sol|time.tariff.tUnit'];
+  M.setField(m, 'base', 'sol', 'time.tariff.t', [0, 1, 9]); M.setField(m, 'base', 'sol', 'time.tariff.tUnit', 'h');
+  M.setField(m, b.id, 'sol', 'time.tariff.t', [0, 2, 9]); M.setField(m, b.id, 'sol', 'time.tariff.v', [1, 4, 1]); M.setField(m, b.id, 'sol', 'time.tariff.tUnit', 'h');
+  const own = Object.keys(b.overrides).sort().join(',');
+  toMin();
+  const kept2 = cost(b.id);
+  M.clearOverride(m, b.id, 'sol', 'time.tariff.t');
+  const back = M.effective(m, b.id).solution.time.tariff;
+  check('TODO a child keeps its own times of the tariff in their unit when the base rewrites its own in minutes (an old file and an edit now); restoring the times restores the unit',
+    Math.abs(kept - before) < 1e-9 && tfOld.tUnit === 'h' && Math.abs(kept2 - before) < 1e-9 && own === 'sol|time.tariff.t,sol|time.tariff.tUnit'
+      && back.tUnit === 'min' && back.t.join() === '0,60,540' && Math.abs(cost(b.id) - base0) < 1e-9 && Object.keys(b.overrides).length === 0,
+    `${before.toFixed(4)} → ${kept.toFixed(4)}, ${kept2.toFixed(4)}; base ${base0.toFixed(4)}; ${own}`);
+}
+{
+  // a supply temperature extrapolated to absolute zero stops the run there, naming the junction, the time and the
+  // temperature; held, the run goes on
+  const tNet = (dataEnd, T2) => {
+    const m = airModel('adiabatic');
+    junction(m, 'pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation', gasT: q(400, 'K'), time: timeData('P', 'time', [], [Object.assign(table([0, 10], [500, 500], 's', 'kPa(a)'), { v2: [400, T2], v2Unit: 'K' })]) });
+    junction(m, 'flow', 2, { Q: q(0.1, 'kg/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 10, 0.1, 0.02);
+    control(m, 20, 5, 's', { method: 'forward', dataEnd });
+    const eff = M.effective(m, 'base');
+    return M.validate(eff).ok ? TM.run(eff) : null;
+  };
+  const z = tNet('extrapolate', 200), ok = tNet('extrapolate', 250), held = tNet('hold', 200);
+  const msg = z && z.stopped ? z.stopped.errors.join(' ') : '';
+  check('TODO a temperature of 400 → 200 K extrapolated stops the run at 20 s (0 K) naming J1 and the second column; 250 K reaches 20 s, and so does a held table',
+    z && z.stopped && z.stopped.t === 20 && /J1/.test(msg) && /second column/.test(msg) && /0\.00 K/.test(msg) && [...z.times].join() === '0,5,10,15'
+      && ok && !ok.stopped && [...ok.times].pop() === 20 && held && !held.stopped && [...held.times].pop() === 20, msg);
+}
+{
+  // a connection whose flow turns back tells what came in and what went out
+  const m = base();
+  junction(m, 'pressure', 1, { P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+  junction(m, 'branch', 2, { source: q(10, 'L/s'), time: timeData('source', 'time', [], [table([0, 1, 2], [10, -10, -10], 's', 'L/s')], { interp: 'step' }) });
+  junction(m, 'pressure', 3, { P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 10, 0.1, 0.02);
+  control(m, 2, 1, 's', { method: 'forward' });
+  const o = simulate(m).totals.flows[2];
+  check('TODO a source of +10 then −10 L/s: 10 L into the network and 10 L out of it (20 L moved, which was called delivered)',
+    Math.abs(o.Vin - 0.01) < 1e-12 && Math.abs(o.Vout - 0.01) < 1e-12 && Math.abs(o.V - 0.02) < 1e-12 && Math.abs(o.Min - 10) < 1e-9 && Math.abs(o.Mout - 10) < 1e-9, JSON.stringify(o));
+}
+{
+  // a pump stopped at 2 s: its lowest power is zero and the lowest head of its rotor zero, while the line holds 30 m
+  // between its ports; its energy is that of the two seconds it ran
+  const m = base();
+  junction(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(0, 'kPa(g)') });
+  junction(m, 'pump', 2, { mode: 'curve', state: 'on', speed: 100, nPumps: 1, noReverse: true, curve: { x: [0, 20, 40, 60], y: [42, 40.5, 36, 28.5], xUnit: 'm³/h', yUnit: 'm', fit: '2' },
+    time: timeData('speed', 'time', [], [table([0, 2, 10], [100, 0, 0], 's', '%')], { interp: 'step' }) });
+  junction(m, 'reservoir', 3, { liquidElev: q(30, 'm'), surfP: q(0, 'kPa(g)') });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 100, 0.1, 0.02);
+  control(m, 10, 1, 's', { method: 'forward' });
+  const r = simulate(m), x = r.extremes.pumps[2], P1 = r.series.pumps[2].dH[1] * 1000 * 9.80665 * r.series.pumps[2].Q[1];
+  check('TODO a pump stopped at 2 s: lowest power 0 W and lowest head of its rotor 0 m at 2 s, the 30 m between its ports kept, the energy of its 2 s of running',
+    x.Pmin.v === 0 && x.Pmin.t === 2 && x.HRmin.v === 0 && x.HRmin.t === 2 && Math.abs(x.Hmin.v - 30) < 1e-6 && x.HRmax.v > 30 && Math.abs(r.totals.pumps[2].E - 2 * P1) < 1e-6 * P1,
+    `${x.Pmin.v} W at ${x.Pmin.t} s, rotor ${x.HRmin.v} m at ${x.HRmin.t} s, ports ${x.Hmin.v.toFixed(3)} m, E ${r.totals.pumps[2].E.toFixed(3)} J`);
+}
+{
+  // a condition on the speed of a machine at a fixed ratio or a fixed flow: refused when its stop (0 %) cannot meet it
+  const m = airModel('adiabatic');
+  junction(m, 'pressure', 1, { P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+  junction(m, 'pump', 2, { mode: 'ratio', ratio: 1.2, state: 'on', etaGas: 75, speed: 100, nPumps: 1 });
+  junction(m, 'pressure', 3, { P: q(320, 'kPa(a)'), ptype: 'stagnation', time: timeData('P', 'single', [{ q: 'pumpSpeed', obj: 'j:2', op: '>', value: q(0, '%') }], [table([0, 1], [320, 330], 's', 'kPa(a)')]) });
+  pipe(m, 1, 1, 2, 10, 0.1, 0.02); pipe(m, 2, 2, 3, 10, 0.1, 0.02);
+  const keys = (op, v, mode = 'ratio') => { m.junctions[1].mode = mode; m.junctions[1].fixedFlow = q(1, 'kg/s'); m.junctions[2].time.when[0] = { q: 'pumpSpeed', obj: 'j:2', op, value: q(v, '%') }; return PumpIt.time.events.check(m.junctions[2].time.when[0], M.effective(m, 'base')).join(); };
+  const res = [keys('>', 0), keys('>=', 1), keys('<', 1), keys('<=', 0), keys('>', 0, 'fixedFlow'), keys('<', 1, 'fixedFlow'), keys('>', 0, 'curve')];
+  check('TODO a speed above 0 % or from 1 % on a machine at a fixed ratio or flow is refused; below 1 % or at 0 % tells its stop; a machine on its curve keeps every condition',
+    res.join('|') === 'speed|speed|||speed||', res.join('|'));
+}
+{
+  // a repeated table with a step at its first instant: the first turn too, as the table written out
+  const rep = (tab, repeat) => {
+    const m = base();
+    junction(m, 'reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+    junction(m, 'flow', 2, { Q: q(0, 'L/s'), dir: 'out', time: timeData('Q', 'time', [], [tab], { interp: 'step', repeat }) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02);
+    control(m, 13, 1, 's', { method: 'forward' });
+    return simulate(m);
+  };
+  const a = rep(table([1, 1, 2, 5], [0, 10, 0, 0], 's', 'L/s'), true), b = rep(table([1, 1, 2, 5, 5, 6, 9, 9, 10, 13, 13, 14], [0, 10, 0, 0, 10, 0, 0, 10, 0, 0, 10, 0], 's', 'L/s'), false);
+  const qs = (r) => [...r.series.pipes[1].Q].map((x) => +(x * 1e3).toFixed(9)).join(',');
+  check('TODO a repeated pulse (1, 0), (1, 10), (2, 0), (5, 0) gives 10 L/s at 1, 5, 9 and 13 s and 30 L, as the pulses written out (0 at 5 s and 20 L before)',
+    qs(a) === qs(b) && qs(a) === '0,10,0,0,0,10,0,0,0,10,0,0,0,10' && Math.abs(a.totals.flows[2].Vout - 0.03) < 1e-12, `${qs(a)} ${a.totals.flows[2].Vout}`);
 }
 
 console.log(`\n${pass} checks passed, ${fail} failed`);

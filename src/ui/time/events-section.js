@@ -100,12 +100,19 @@
       const rm = el('button', { class: 'btn small', type: 'button' }, F.esc(tx('remove')));
       // the event and every reference to it: the events that joined it leave it out, the junctions that started with it
       // wait for no event (their checklist asks for one); one undo step
-      rm.addEventListener('click', () => {
+      const remove = () => {
         const snap = JSON.stringify(app.model);
         list.splice(list.indexOf(e), 1);
         if (e.name) rename(list, e.name, '');
         for (const x of list) if (Array.isArray(x.of)) x.of = x.of.filter((n) => n !== '');
         app.setEvents(list, snap);
+      };
+      // an event that is a term of a group: the group fires on its other terms once it goes, so the removal asks first,
+      // naming the groups (a lock of three terms lost one in silence and fired 9 s early; review of ba4ac5e, TODO)
+      rm.addEventListener('click', () => {
+        const groups = e.name ? list.filter((x) => x !== e && Array.isArray(x.of) && x.of.includes(e.name)).map((x) => x.name) : [];
+        if (!groups.length) { remove(); return; }
+        UI.dialogs.confirmBox(tx('remove'), tx('removeTerm', { name: e.name, groups: groups.join(', ') }), tx('removeOk'), remove);
       });
       const row = el('div', { class: 'btn-row' });
       row.appendChild(rm);

@@ -211,6 +211,7 @@ PumpIt.i18n.add('en', {
           operator: 'event: a comparison that fits the quantity',
           value: 'event: the value to compare with',
           regime: 'event: a quantity that exists for the fluid of the model (a gas has no grade lines and no free surface)',
+          speed: 'event: a condition on the speed that its stop (0 %) meets: at a fixed flow or a fixed ratio the machine has no speed while it runs',
         },
       },
       tank: {
@@ -273,6 +274,7 @@ PumpIt.i18n.add('en', {
       eventLoop: 'At {t} the events of {ids} turn their tables on and off without the time moving on: each table makes the condition of the other true at once (two levels of on and off equal, for one). Leave a band between the thresholds of their conditions.',
       reliefBelowInlet: 'At {t} the relief pressure of the closed tank J{id} from its table, {pMax}, is not above its inlet pressure ({pMin}), so the run stops there. Review the table (its extrapolation) or the inlet pressure.',
       pressureNotPositive: 'At {t} the pressure of J{id} from its table, {P}, is not above absolute zero, so the run stops there. Review the table (its extrapolation).',
+      temperatureNotPositive: 'At {t} the supply temperature of J{id} from the second column of its table, {T}, is not above absolute zero, so the run stops there. Review the table (its extrapolation).',
       vesselStart: 'J{id}: the first step gives no pressure or temperature at the vessel, so its state at the start is not known.',
       implicitFailed: 'At {t} the implicit method of the gas vessels did not converge in {n} iterations, and the simulation stops there.',
       warn: {

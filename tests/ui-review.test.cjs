@@ -907,6 +907,25 @@ console.log('\nThe links of an event and of a condition');
   app.copySelection(); app.paste();
   const alone = app.model.junctions[app.model.junctions.length - 1];
   ok('P4 the pump copied alone keeps watching P1 of the same model', conds(alone) === 'p:1, p:1→p:3 | p:2', conds(alone));
+
+  // TODO (review of ba4ac5e): an event that is a term of a group is removed only once the removal is confirmed, naming
+  // the group; one no group uses goes at once
+  const lock = timeOn(P9.examples.get('pump').build());
+  const c = (h) => ({ q: 'time', op: '>=', value: M.q(h, 's') });
+  lock.events = [{ name: 'Partida', cond: c(1) }, { name: 'Permissão', cond: c(0) }, { name: 'Espera', cond: c(10) }, { name: 'Corte', op: 'and', of: ['Partida', 'Permissão', 'Espera'] }, { name: 'Sozinho', cond: c(5) }];
+  app.model = lock; app.undoStack = [];
+  const asked = [];
+  let answer = false;
+  UI.dialogs.confirmBox = (title, text, okLabel, onOk) => { asked.push(text); if (answer) onOk(); };
+  const removeOf = (i) => { const sec = UI.timeEvents.section(); const btns = []; const walk = (n) => (n.children || []).forEach((x) => { if (x.tagName === 'BUTTON' && x.html === P9.i18n.t('time.system.events.remove')) btns.push(x); walk(x); }); walk(sec); btns[i].fire('click'); };
+  const terms = () => (app.model.events.find((e) => e.name === 'Corte') || {}).of.join(',');
+  removeOf(2);
+  const kept = terms() === 'Partida,Permissão,Espera' && app.model.events.length === 5 && asked.length === 1 && /Espera/.test(asked[0]) && /Corte/.test(asked[0]);
+  answer = true; removeOf(2);
+  const gone = terms() === 'Partida,Permissão' && app.model.events.length === 4;
+  removeOf(3);
+  ok('TODO removing Espera, a term of Corte, asks first naming both: cancelled, the three terms stay; confirmed, Corte keeps two; Sozinho goes without a question',
+    kept && gone && asked.length === 2 && app.model.events.map((e) => e.name).join(',') === 'Partida,Permissão,Corte', asked.join(' | '));
 }
 
 // ------------------------------------------------------------ the quantities of the chart over time

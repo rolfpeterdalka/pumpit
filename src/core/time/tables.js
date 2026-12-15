@@ -57,7 +57,11 @@
     const { t, n } = T;
     let at;
     if (n === 1 || !atOrBefore(t[0], tau)) at = { i: 0 };
-    else if (!atOrBefore(tau, t[n - 1]) && o.repeat && t[n - 1] > t[0]) {
+    // A repeated table starts its next period at its last point: there the last point and the first of the next period
+    // are two points at the same time, and the second applies (T-04). A step at the first instant then holds at every
+    // turn: (1, 0), (1, 10), (2, 0), (5, 0) s, L/s gave 0 at 5 s and 10 L/s at 9 and 13 s, 20 L where the pulses written
+    // out give 30 L (review of ba4ac5e, TODO). A table without a step there has the same value at both ends.
+    else if (o.repeat && t[n - 1] > t[0] && atOrBefore(t[n - 1], tau)) {
       // (a remainder within the rounding of a whole period is the start of the next one: 350 ms read as 0.35000000000000003 s
       // left 1.05 s at the end of a period, and half the pulses of a table in ms were lost; item 26 of the review of
       // f1e1e59)

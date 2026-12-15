@@ -109,6 +109,11 @@
     } else {
       const v = c.value;
       if (!(v && typeof v === 'object' && Number.isFinite(v.value) && U.has(valueCat(c), v.unit))) out.push('value');
+      // A machine at a fixed flow or at a fixed ratio has no speed while it runs, only its stop, 0 % (T-14): a condition
+      // on its speed that 0 % does not meet can never be met ("> 0 %" on the compressor of the air plant passed and never
+      // fired; review of f1e1e59, TODO). One that 0 % meets tells its stop.
+      else if (c.q === 'pumpSpeed' && !hasSecond(c) && ob && ob.kind === 'j' && (ob.o.mode === 'fixedFlow' || ob.o.mode === 'ratio')
+        && NUMERIC_OPS.includes(c.op) && !compare(c.op, 0, U.toSI(v.value, v.unit, 'percent'))) out.push('speed');
     }
     return out;
   }

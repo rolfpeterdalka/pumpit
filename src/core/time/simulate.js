@@ -155,6 +155,11 @@
         for (const jt of P.jts) {
           const v = st.used.get(jt.jid);
           if (jt.q && jt.q.cat === 'pressure' && Number.isFinite(v) && !(v > 0)) return { ok: false, errors: [tr('core.time.pressureNotPositive', { id: jt.jid, t: fmtT(t), P: fmtP(v) })] };
+          // the temperature of the second column, the same (an extrapolation to 0 K stopped the run as a network without
+          // a pressure reference; review of ba4ac5e, TODO)
+          const jc = jt.q && jt.q.second ? model.junctions.find((x) => x.id === jt.jid) : null;
+          const T = jc && jc.gasT && jc.gasT.unit === 'K' ? jc.gasT.value : NaN;
+          if (Number.isFinite(T) && !(T > 0)) return { ok: false, errors: [tr('core.time.temperatureNotPositive', { id: jt.jid, t: fmtT(t), T: PumpIt.solver.util.fmtSI(T) + ' K' })] };
         }
       }
       const json = JSON.stringify(model);

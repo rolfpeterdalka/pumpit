@@ -207,8 +207,13 @@
     const g = run.gas ? 'Gas' : '';
     // a pump without an efficiency curve (*): the power given to the liquid, as in the totals
     const pw = (o, x) => at(x, 'power', 'tex.W', ctx) + (o.noEff && x && Number.isFinite(x.v) ? ' *' : '');
-    html += table(tx('kinds.pumps'), [[tx('Qmax'), 'tex.Q', 'volFlow'], [tx('at'), '', null], [tx('Qmin'), 'tex.Q', 'volFlow'], [tx('at'), '', null], [tx('Hmax' + g), 'tex.H', 'head'], [tx('at'), '', null], [tx('Hmin' + g), 'tex.H', 'head'], [tx('at'), '', null], [tx('Wmax' + g), 'tex.W', 'power'], [tx('at'), '', null], [tx('Wmin' + g), 'tex.W', 'power'], [tx('at'), '', null]],
-      Object.entries(X.pumps).map(([id, o]) => ({ key: 'j:' + id, cells: [at(o.Qmax, 'volFlow', 'tex.Q', ctx), when(o.Qmax), at(o.Qmin, 'volFlow', 'tex.Q', ctx), when(o.Qmin), at(o.Hmax, 'head', 'tex.H', ctx), when(o.Hmax), at(o.Hmin, 'head', 'tex.H', ctx), when(o.Hmin), pw(o, o.Pmax), when(o.Pmax), pw(o, o.Pmin), when(o.Pmin)] })),
+    // the head of the rotor, which the conditions read, where it differs from the head between the ports (a pump stopped
+    // or held by its check valve: the line holds its back pressure there)
+    const differs = (a, b) => !!a !== !!b || (a && b && a.v !== b.v);
+    const rotor = !run.gas && Object.values(X.pumps).some((o) => differs(o.HRmax, o.Hmax) || differs(o.HRmin, o.Hmin));
+    const rotorHead = [[tx('HRmax'), 'tex.H', 'head'], [tx('at'), '', null], [tx('HRmin'), 'tex.H', 'head'], [tx('at'), '', null]];
+    html += table(tx('kinds.pumps'), [[tx('Qmax'), 'tex.Q', 'volFlow'], [tx('at'), '', null], [tx('Qmin'), 'tex.Q', 'volFlow'], [tx('at'), '', null], [tx('Hmax' + g), 'tex.H', 'head'], [tx('at'), '', null], [tx('Hmin' + g), 'tex.H', 'head'], [tx('at'), '', null]].concat(rotor ? rotorHead : [], [[tx('Wmax' + g), 'tex.W', 'power'], [tx('at'), '', null], [tx('Wmin' + g), 'tex.W', 'power'], [tx('at'), '', null]]),
+      Object.entries(X.pumps).map(([id, o]) => ({ key: 'j:' + id, cells: [at(o.Qmax, 'volFlow', 'tex.Q', ctx), when(o.Qmax), at(o.Qmin, 'volFlow', 'tex.Q', ctx), when(o.Qmin), at(o.Hmax, 'head', 'tex.H', ctx), when(o.Hmax), at(o.Hmin, 'head', 'tex.H', ctx), when(o.Hmin)].concat(rotor ? [at(o.HRmax, 'head', 'tex.H', ctx), when(o.HRmax), at(o.HRmin, 'head', 'tex.H', ctx), when(o.HRmin)] : [], [pw(o, o.Pmax), when(o.Pmax), pw(o, o.Pmin), when(o.Pmin)]) })),
       Object.values(X.pumps).some((o) => o.noEff) ? tx('noEffPower') : '');
     return html || `<div class="card"><div class="empty">${F.esc(tx('noObjects'))}</div></div>`;
   }
@@ -245,8 +250,9 @@
       Object.entries(T.tanks).filter(([, o]) => !o.vessel).map(([id, o]) => ({ key: 'j:' + id, cells: [v(o.V0, 'volume', 'tto.V'), v(o.Vf, 'volume', 'tto.V'), v(o.dV, 'volume', 'tto.V'), v(o.Vin, 'volume', 'tto.V'), v(o.Vout, 'volume', 'tto.V'), v(o.over, 'volume', 'tto.V'), v(o.def, 'volume', 'tto.V'), v(o.closure, 'volume', 'tto.V')] })), tx('tanksHint'));
     html += table(tx('vessels'), [[tx('M0'), 'tto.M', 'mass'], [tx('Mf'), 'tto.M', 'mass'], [tx('dM'), 'tto.M', 'mass'], [tx('Min'), 'tto.M', 'mass'], [tx('Mout'), 'tto.M', 'mass'], [tx('closure'), 'tto.M', 'mass']],
       Object.entries(T.tanks).filter(([, o]) => o.vessel).map(([id, o]) => ({ key: 'j:' + id, cells: [v(o.M0, 'mass', 'tto.M'), v(o.Mf, 'mass', 'tto.M'), v(o.dM, 'mass', 'tto.M'), v(o.Min, 'mass', 'tto.M'), v(o.Mout, 'mass', 'tto.M'), v(o.closure, 'mass', 'tto.M')] })), tx('vesselsHint'));
-    html += table(tx('kinds.flows'), gas ? [[tx('deliveredMass'), 'tto.M', 'mass'], [tx('unmet'), 'tto.M', 'mass']] : [[tx('delivered'), 'tto.V', 'volume'], [tx('unmet'), 'tto.V', 'volume']],
-      Object.entries(T.flows).map(([id, o]) => ({ key: 'j:' + id, cells: gas ? [v(o.M, 'mass', 'tto.M'), v(o.unmetM, 'mass', 'tto.M')] : [v(o.V, 'volume', 'tto.V'), v(o.unmet, 'volume', 'tto.V')] })));
+    // what came into the network and what went out at each imposed flow, apart (their sum was called delivered)
+    html += table(tx('kinds.flows'), gas ? [[tx('intoNetMass'), 'tto.M', 'mass'], [tx('outOfNetMass'), 'tto.M', 'mass'], [tx('unmet'), 'tto.M', 'mass']] : [[tx('intoNet'), 'tto.V', 'volume'], [tx('outOfNet'), 'tto.V', 'volume'], [tx('unmet'), 'tto.V', 'volume']],
+      Object.entries(T.flows).map(([id, o]) => ({ key: 'j:' + id, cells: gas ? [v(o.Min, 'mass', 'tto.M'), v(o.Mout, 'mass', 'tto.M'), v(o.unmetM, 'mass', 'tto.M')] : [v(o.Vin, 'volume', 'tto.V'), v(o.Vout, 'volume', 'tto.V'), v(o.unmet, 'volume', 'tto.V')] })));
     // the balance of the network: in volume for a liquid, in mass for a gas
     const [cl, sc, k2, cat] = gas ? [T.model.closureM || 0, T.model.scaleM || 0, 'tto.M', 'mass'] : [T.model.closure, T.model.scale, 'tto.V', 'volume'];
     const rel = sc > 0 ? Math.abs(cl) / sc : 0;

@@ -81,12 +81,37 @@
     return true;
   }
 
+  // Fields read together: a scenario that holds one of them holds its mate too, and lets both go together. The times of
+  // the tariff are read in their unit: a child that had its own times and took the unit of its parent read 0, 2 and 9 h
+  // as minutes when the base rewrote its tariff in minutes (from R$ 306.80 to R$ 98.97; review of ba4ac5e, TODO).
+  const BOUND = { 'sol|time.tariff.t': 'sol|time.tariff.tUnit', 'sol|time.tariff.tUnit': 'sol|time.tariff.t' };
+  const holds = (s, k) => Object.keys(s.overrides).some((ok) => ok === k || ok.startsWith(k + '.') || k.startsWith(ok + '.'));
+  const splitKey = (k) => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
+  // before a scenario changes the field k, the scenarios below it that hold its mate keep their value of k
+  function pinBelow(m, sid, k, mate) {
+    const [objKey, path] = splitKey(k);
+    const walk = (id) => m.scenarios.list.filter((x) => x.parent === id).forEach((x) => {
+      if (holds(x, k)) return;
+      if (holds(x, mate)) { x.overrides[k] = M.clone(effValue(m, x.id, objKey, path)); return; }
+      walk(x.id);
+    });
+    walk(sid);
+  }
+  // a scenario that holds the field k holds its mate too, at the value it sees
+  function pinMate(m, s, k) {
+    const mate = BOUND[k];
+    if (!mate || !holds(s, k) || holds(s, mate)) return;
+    const [objKey, path] = splitKey(mate);
+    s.overrides[mate] = M.clone(effValue(m, s.id, objKey, path));
+  }
+
   // edit: equal to the inherited value = relink to the parent; different = break the link of that attribute only.
   // own: the value is the scenario's even when equal to the parent's, which may be a value the parent does not use (the
   // molar mass of a custom gas copied from air, equal to the hidden one of the parent: when the parent chose hydrogen,
   // the custom air of the child took its molar mass; item 76 of the review of ba4ac5e)
   function setField(m, sid, objKey, path, value, own = false) {
     const s = scen(m, sid);
+    if (BOUND[objKey + '|' + path]) pinBelow(m, sid, objKey + '|' + path, BOUND[objKey + '|' + path]);
     if (!s.parent) {
       const o = M.getObj(m, objKey);
       M.setPath(o, path, M.clone(value));
@@ -100,9 +125,10 @@
     for (const ok of Object.keys(s.overrides)) if (ok.startsWith(k + '.')) delete s.overrides[ok];
     const inherited = effValue(m, s.parent, objKey, path);
     // (a block that could not be split still holds the field: the value stays an override of its own)
-    if (split && !own && M.deepEqual(inherited, value)) delete s.overrides[k];
+    if (split && !own && !(BOUND[k] && holds(s, BOUND[k])) && M.deepEqual(inherited, value)) delete s.overrides[k];
     else if (!split && value === undefined) intoBlock(s, objKey, path, value);
     else s.overrides[k] = M.clone(value);
+    pinMate(m, s, k);
     if (value === null) dropFragmentsBelow(m, sid, k);
   }
   // A block removed in a scenario (set to null): the overrides of single fields of it in the descendants would rebuild
@@ -136,6 +162,8 @@
     // the mode of calculation comes back whole: both switches follow the parent again
     if (unit && objKey === 'sol' && MODE[path]) clearOverride(m, sid, objKey, MODE[path], false);
     const k = objKey + '|' + path;
+    // a field read with its mate follows the parent with it
+    if (unit && BOUND[k] && holds(s, BOUND[k])) { const [mo, mp] = splitKey(BOUND[k]); clearOverride(m, sid, mo, mp, false); }
     const split = splitAbove(m, s, objKey, path);
     for (const ok of Object.keys(s.overrides)) if (ok === k || ok.startsWith(k + '.')) delete s.overrides[ok];
     if (!split) {

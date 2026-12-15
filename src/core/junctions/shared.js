@@ -200,9 +200,11 @@
   };
   // the temperature of the gas a boundary supplies, as the second column of its tables in the adiabatic model of the
   // compressible mode (item 3 of D.10): its own temperature, or that of the sources (ctx.T); a relative column is % of
-  // that temperature, absolute
+  // that temperature, absolute. Its extrapolation is not limited: a temperature at or below absolute zero stops the run
+  // with its value (the time simulation), where 0 K was solved and read as a network without a pressure reference
+  // (review of ba4ac5e, TODO)
   const gasTemperature = {
-    what: 'T', cat: 'temperature', min: 0,
+    what: 'T', cat: 'temperature',
     steady: (j, si, ctx) => (j.gasT && Number.isFinite(j.gasT.value) ? si(j.gasT, 'temperature') : ctx && ctx.T),
     apply: (jc, v) => { jc.gasT = q(v, 'K'); },
   };

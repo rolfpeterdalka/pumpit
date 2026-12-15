@@ -129,7 +129,9 @@
     // Hrotor: the head its impeller gives, which a condition on the head of the pump reads: none stopped, the head of the
     // curve without flow at its speed held by its own check valve. The difference between its ports, which the line holds
     // against a closed check valve or a stopped pump, started a table of its speed (item 34 of the review of f1e1e59)
-    if (j.state !== 'on') { r.speed = 0; r.NPSHA = NaN; r.Hrotor = 0; return r; }
+    // A stopped pump gives no power: zero, so the lowest power of a run that stops it is zero, not the power it had while
+    // it ran (review of ba4ac5e, TODO)
+    if (j.state !== 'on') { r.speed = 0; r.NPSHA = NaN; r.Hrotor = 0; r.Pideal = 0; r.Pshaft = 0; return r; }
     // a pump held by its check valve: running, against it, without flow
     if (el.device) r.checkClosed = st && st[j.id] === 'shut';
     r.Hrotor = r.checkClosed && el.Hof ? el.Hof(0) : dH;
@@ -406,7 +408,9 @@
     const r = { type: 'pump', m, Q: jr.Q, QN: jr.QN, state: j.state, mode: j.mode, speed: j.speed, stateTxt: t('junctions.pump.form.' + j.state) };
     r.dP = rc.P0out - rc.P0in;
     r.ratio = rc.P0out / rc.P0in;
-    if (j.state !== 'on' || !el.etaAt) { r.speed = 0; rc.pumps[j.id] = r; return; }
+    // (a compressor switched off gives no head and no power, as one at a fixed flow of zero)
+    if (j.state !== 'on') { r.speed = 0; r.dHs = 0; r.Pgas = 0; rc.pumps[j.id] = r; return; }
+    if (!el.etaAt) { r.speed = 0; rc.pumps[j.id] = r; return; }
     // a machine at a fixed flow of zero is stopped (T-14), as one switched off: no speed and no head of its own, whatever
     // the ratio of its ports (the speed was not known, and a start on a low speed never came; the back pressure read
     // 1643 m of isentropic head; item 49 of the review of ba4ac5e)
