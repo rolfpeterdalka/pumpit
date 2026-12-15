@@ -125,6 +125,19 @@
       return { res, st, cycling, exhausted, passes: Math.min(pass + 1, 50) };
     }
     let out = settle(S.initialStates(prep, opts.states));
+    // A control that cannot be held fails the solution, a singular system or no convergence: a pressure reducing valve
+    // whose set pressure no flow reaches past it, the pipe after it too short (item 54 of the review of ba4ac5e). Its
+    // control valves in control are tried fully open, and the states settle again; the trial stands when it converges
+    if (out.error || (out.res && !out.res.converged)) {
+      const ctl = S.reopenable(prep, out.st, true);
+      if (ctl.length) {
+        const st1 = Object.assign({}, out.st);
+        for (const [k, s] of ctl) st1[k] = s;
+        const alt = settle(st1);
+        if (alt.res && alt.res.ok && alt.res.converged && !alt.cycling && !alt.exhausted) out = alt;
+        else if (!out.error && !out.errs) { S.configure(prep, out.st); S.analyze(prep, opts); }
+      }
+    }
     // A device closed (or controlling) beside a part left without a reference or isolated cannot see what is on the
     // other side, whose pressures are not known, so its review kept it so: a check valve past a withdrawal that stopped
     // and came back, two pumps in series with their check valves shut, an empty tank fed again, a flow control valve

@@ -98,15 +98,27 @@
   // pipes whose flow is an unknown, marched from one end, that choked on the way of a Newton method that did not reach
   // a solution: that relation has no value beyond the critical flow. They become ordinary pipes, their flow following
   // their pressures up to the critical flow (choked, the flow goes from the higher pressure to the lower). Whether any did
-  function unmarch(list) {
+  // The direction each takes is that of its flow in the first guess, kept while that flow can run (a node of static
+  // pressure feeds a flow faster than its rest pressure gives): two pipes in series, choked, took the second backwards
+  // when the pressure at their end rose above the static pressure between them, and the network found no solution (item
+  // 50 of the review of ba4ac5e). Without a solution so, the directions are let go (free)
+  function unmarch(list, guess) {
     let any = false;
     for (const l of list || []) {
       if (!l.marched) continue;
       l.marchSave = { mode: l.mode, value: l.value, con: l.con, conScale: l.conScale, column: l.column };
       Object.assign(l, { mode: 'loss', marched: false, con: undefined, conScale: undefined, column: undefined });
+      const g = guess && guess.m ? guess.m.get(l) : 0;
+      if (g) l.cache = { dir: Math.sign(g), G: 0, keep: true };
       any = true;
     }
     return any;
+  }
+
+  function free(links) {
+    const kept = links.filter((l) => l.cache && l.cache.keep);
+    for (const l of kept) l.cache = {};
+    return kept.length > 0;
   }
 
   // first pressures: the linear theory on u = P² (isothermal closed form without the acceleration term, f = 0.02),
@@ -259,6 +271,9 @@
     let prep;
     try { prep = Gas.prepare(eff); } catch (e) { return { ok: false, errors: [e.message], warnings: [] }; }
     if (prep.errors.length) return { ok: false, errors: prep.errors, warnings: prep.warnings };
+    // the direction of the flow of each pipe in the solution before (opts.dirs, by pipe id: a run in time), kept where
+    // both ends drive a flow (item 51 of the review of ba4ac5e)
+    if (opts.dirs) for (const l of prep.links) if (l.kind === 'pipe' && l.mode === 'loss' && opts.dirs[l.pid]) l.cache = { dir: opts.dirs[l.pid], G: 0, keep: true };
     // adiabatic model: the first pressures are those of the isothermal solution of the same network (§10.3); the nodes
     // are built in the same order, so the pressures of its free nodes carry over by index
     if (!opts.guess && !prep.cx.iso && !opts.isoStart) {
@@ -353,7 +368,8 @@
       guess = startFlows(prep, guess, sc);
       res = solvePressures(prep, guess, sc, { maxIter: eff.solution.maxIter });
       // a marched pipe that choked: the same states again with it as an ordinary pipe
-      if ((!res.ok || !res.converged) && unmarch(res.choked)) { pass--; continue; }
+      if ((!res.ok || !res.converged) && unmarch(res.choked, guess)) { pass--; continue; }
+      if ((!res.ok || !res.converged) && free(prep.links)) { pass--; continue; }
       // a pass that started from the solution of other states and failed: once more from the first pressures (a PSV
       // opened by the review did not converge from the pressures it held controlling)
       if ((!res.ok || !res.converged) && warm) { warm = false; guess = null; continue; }

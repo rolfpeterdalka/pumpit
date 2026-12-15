@@ -69,6 +69,16 @@
     const Pscale = opts.Pscale, Mscale = opts.Mscale;
 
     const nodeOf = (ix, Pv) => ({ P: Pv[ix], pk: nodes[ix].pk, T0: T0[ix] });
+    // an element between two sections whose relation cannot be evaluated at the flow of the guess (more than it passes
+    // at those pressures, choked) starts from a smaller flow of the same sense: the first evaluation gave no number, and
+    // the solution stopped there (a valve or an orifice before a wider pipe; item 52 of the review of ba4ac5e)
+    for (const l of con) {
+      if (l.mode !== 'dP' || l.rel !== 'duct') continue;
+      const na = nodeOf(l.a, P), nb = nodeOf(l.b, P);
+      let m = x[l.ci];
+      for (let k = 0; k < 60 && m !== 0 && !Number.isFinite(l.con(m, na, nb)); k++) m /= 2;
+      if (Number.isFinite(l.con(m, na, nb))) x[l.ci] = m;
+    }
     const mL = new Float64Array(L.length);   // flow of every link (a → b)
     const st = new Array(L.length);          // state of every ordinary link
     const R = new Float64Array(n), rowScale = new Float64Array(n);

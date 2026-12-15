@@ -134,8 +134,9 @@
     // ports (20.4 m of back pressure started its table; item 11 of the review of ba4ac5e)
     if (j.mode === 'fixedFlow' && !(j.fixedFlow && j.fixedFlow.value > 0)) r.Hrotor = 0;
     if (j.mode === 'fixedFlow') {
-      // sizing: reports the required head; without a curve there is no speed, efficiency or NPSHR
-      r.speed = NaN; r.eta = NaN; r.etaAssumed = true;
+      // sizing: reports the required head; without a curve there is no speed, efficiency or NPSHR. At a flow of zero it is
+      // stopped (T-14), at no speed: a start on a low speed never came (item 49 of the review of ba4ac5e)
+      r.speed = j.fixedFlow && j.fixedFlow.value > 0 ? NaN : 0; r.eta = NaN; r.etaAssumed = true;
       r.Pideal = Q * dP; r.Pshaft = NaN;
       if (dP < 0) warn('warning', t('junctions.pump.warn.fixedNegative', { id: j.id, dp: fmtSI(dP / KGF) }), 'j:' + j.id);
       if (jr.reversed) warn('critical', t('junctions.pump.warn.fixedReverse', { id: j.id }), 'j:' + j.id);
@@ -315,7 +316,10 @@
   const JS = () => PumpIt.junctionTypes.shared;
   function gasElement(j, lk, net) {
     if (j.state === 'offClosed') { lk.mode = 'closed'; lk.fixedClosed = true; return; }
-    if (j.state === 'offOpen') { net.tie(lk); return; }
+    // stopped with a free passage: a K element of no loss, as a valve of K 0, which keeps the stagnation pressure between
+    // pipes of two sizes (a tie of the static pressures of the isothermal model gave the gas 83 Pa, and 35 % more flow
+    // stopped than running at a ratio of 1; item 47 of the review of ba4ac5e)
+    if (j.state === 'offOpen') { net.kElement(0, 0); return; }
     const { cx, si, g, Pin, Pout } = net;
     // sizing (a fixed flow) and a fixed ratio have no speed of their own: the efficiency is read at the rated speed, not at
     // the speed last typed for the curve mode, which the inspector no longer shows (review of b26d626, item 28)
@@ -399,6 +403,10 @@
     r.dP = rc.P0out - rc.P0in;
     r.ratio = rc.P0out / rc.P0in;
     if (j.state !== 'on' || !el.etaAt) { r.speed = 0; rc.pumps[j.id] = r; return; }
+    // a machine at a fixed flow of zero is stopped (T-14), as one switched off: no speed and no head of its own, whatever
+    // the ratio of its ports (the speed was not known, and a start on a low speed never came; the back pressure read
+    // 1643 m of isentropic head; item 49 of the review of ba4ac5e)
+    if (j.mode === 'fixedFlow' && !(j.fixedFlow && j.fixedFlow.value > 0)) { r.speed = 0; r.dHs = 0; rc.pumps[j.id] = r; return; }
     const S = JS();
     const na = S.gasNode(el.pk, rc.res, el.a);
     const su = el.suction(m, na, rc.res);

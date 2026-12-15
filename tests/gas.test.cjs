@@ -1847,5 +1847,73 @@ if (PumpIt) {
   }
   ok('f1e1e59-17 a PRV that can control at 350 kPa(a) controls, in the steady state and over time, and each instant looked up again is the same', good, rows.join('; '));
 }
+// review of ba4ac5e (continuation), block D: air at 300 K, pipes of Darcy 0.02, all at one elevation
+{
+  const M = PumpIt.model, q = M.q;
+  const airF = () => Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') });
+  const net = (mode, js, ps) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: airF() });
+    for (const [type, id, props] of js) m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(0, 'm') }, props));
+    for (const [id, a, b, L, dmm, n] of ps) { const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(dmm, 'mm'); p.friction = { model: 'explicitF', f: 0.02 }; if (n) p.nParallel = n; m.pipes.push(p); }
+    return m;
+  };
+  const run = (m) => PumpIt.solver.run(M.effective(m, 'base'));
+  const stag = (id, kPa) => ['pressure', id, { P: q(kPa, 'kPa(a)'), ptype: 'stagnation' }];
+
+  // item 47: a compressor stopped with a free passage between 200 and 100 mm is a K element of no loss (as a valve of K 0)
+  const rows47 = [];
+  for (const mode of ['isothermal', 'adiabatic']) {
+    const mk = (j2) => run(net(mode, [stag(1, 500), j2, stag(3, 499.9)], [[1, 1, 2, 10, 200], [2, 2, 3, 10, 100]])).pipes[1].m;
+    const c = mk(['pump', 2, { mode: 'ratio', ratio: 1, state: 'offOpen', stopMode: 'open', etaGas: 75 }]), v = mk(['valve', 2, { lossModel: 'K', K: 0 }]);
+    rows47.push(`${mode} ${c.toFixed(6)} / ${v.toFixed(6)}`);
+  }
+  ok('ba4ac5e-47 a compressor stopped open passes what a valve of K 0 passes (0.186332 kg/s isothermal)', rows47.every((r) => { const [a, b] = r.split(' ').slice(1).filter((x) => x !== '/').map(Number); return Math.abs(a - b) < 1e-6; }) && rows47[0].startsWith('isothermal 0.186332'), rows47.join('; '));
+
+  // item 48: a nozzle fed by pipes drawn one by one from one junction takes their areas together, as one pipe of that many
+  const rows48 = [];
+  let good48 = true;
+  for (const mode of ['isothermal', 'adiabatic']) for (const hole of [90, 100, 120]) {
+    const spray = ['spray', 2, { Pext: q(499.9, 'kPa(a)'), sprayModel: 'CdA', Cd: 1, nHoles: 2, dHole: q(hole, 'mm') }];
+    const one = run(net(mode, [stag(1, 500), spray], [[1, 1, 2, 1, 100, 2]])).pipes[1].m;
+    const r2 = run(net(mode, [stag(1, 500), spray], [[1, 1, 2, 1, 100], [2, 1, 2, 1, 100]]));
+    const two = r2.pipes[1].m + r2.pipes[2].m;
+    good48 = good48 && Math.abs(two - one) < 1e-9 * one;
+    rows48.push(`${mode} ${hole} mm ${one.toFixed(6)}/${two.toFixed(6)}`);
+  }
+  ok('ba4ac5e-48 two pipes drawn apart feed a nozzle as one pipe of two in parallel', good48, rows48.join('; '));
+
+  // item 50: two pipes of 0.5 m in series, choked, the back pressure raised within the choke: the flow of one pipe of 1 m
+  const rows50 = [];
+  let good50 = true;
+  for (const Pb of [350, 400, 460, 350]) {
+    const r = run(net('isothermal', [stag(1, 500), stag(2, Pb), ['branch', 3, {}]], [[1, 1, 3, 0.5, 100], [2, 3, 2, 0.5, 100]]));
+    const r1 = run(net('isothermal', [stag(1, 500), stag(2, Pb)], [[1, 1, 2, 1, 100]]));
+    const okR = r.ok && r.converged !== false;
+    good50 = good50 && okR && Math.abs(r.pipes[1].m - r.pipes[2].m) < 1e-5 && Math.abs(r.pipes[1].m - r1.pipes[1].m) < 1e-5;
+    rows50.push(`${Pb}: ${okR ? r.pipes[1].m.toFixed(6) + '/' + r.pipes[2].m.toFixed(6) : 'failed'} | ${r1.pipes[1].m.toFixed(6)}`);
+  }
+  ok('ba4ac5e-50 two pipes in series choked converge at 350, 400, 460 and 350 kPa(a), as one pipe of their length', good50, rows50.join('; '));
+
+  // item 52: a valve or an orifice before a wider pipe, whose first guess of flow was more than it passes
+  const v52 = (j3, d2) => { const r = run(net('isothermal', [stag(1, 500), j3, stag(2, 100)], [[1, 1, 3, 10, 100], [2, 3, 2, 10, d2]])); return r.ok && r.converged !== false ? r.pipes[1].m : NaN; };
+  const a52 = v52(['valve', 3, { lossModel: 'K', K: 0.2 }], 110), b52 = v52(['orifice', 3, { orModel: 'Cd', dO: q(90, 'mm'), Cd: 0.8 }], 102), c52 = v52(['valve', 3, { lossModel: 'K', K: 0.8 }], 102);
+  ok('ba4ac5e-52 a valve of K 0.2 before 110 mm, an orifice of 90 mm before 102 mm and a valve of K 0.8 solve: 5.227055, 4.585581 and 4.591451 kg/s',
+    Math.abs(a52 - 5.227055) < 1e-6 && Math.abs(b52 - 4.585581) < 1e-6 && Math.abs(c52 - 4.591451) < 1e-6, `${a52.toFixed(6)} ${b52.toFixed(6)} ${c52.toFixed(6)}`);
+
+  // item 46: a branch of the isothermal model that gives the gas stagnation pressure is told (G-51)
+  const tee = (mode, d) => run(net(mode, [stag(1, 500), ['branch', 2, {}], stag(3, 499.9), stag(4, 499.9)], [[1, 1, 2, 5, 200], [2, 2, 3, 5, d], [3, 2, 4, 5, d]]));
+  const gain = (r) => r.warnings.some((w) => w.obj === 'j:2' && /more stagnation pressure/.test(w.text));
+  ok('ba4ac5e-46 an isothermal branch whose gas leaves faster is told; with the same velocity, or adiabatic, it is not',
+    gain(tee('isothermal', 100)) && !gain(tee('isothermal', 141.421356)) && !gain(tee('adiabatic', 100)) && Math.abs(tee('adiabatic', 100).pipes[1].m - 0.504566) < 1e-6);
+
+  // item 51: a vertical pipe whose ends both drive a flow (hot gas below, cold above): the direction found is told
+  const ch = net('adiabatic', [['pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation', gasT: q(450, 'K') }], ['pressure', 2, { P: q(495, 'kPa(a)'), ptype: 'stagnation', gasT: q(300, 'K') }]], [[1, 1, 2, 100, 100]]);
+  ch.junctions[1].elevation = q(100, 'm');
+  ch.system.g = q(9.80665, 'm/s²');
+  const r51 = run(ch);
+  ok('ba4ac5e-51 a vertical pipe at 500 and 495 kPa(a) with hot gas below and cold above warns that the gas could flow either way', r51.ok && r51.warnings.some((w) => w.obj === 'p:1' && /either way/.test(w.text)));
+}
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

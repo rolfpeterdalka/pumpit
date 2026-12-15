@@ -341,7 +341,23 @@
   // Returns { m, dPa, dPb, choked, dir, G, s }
   function ductFlow(cx, d, na, nb, cache, wantDer) {
     const restB = restPressure(cx, na, d.dz);
-    const dir = nb.P < restB ? 1 : (na.P < restPressure(cx, nb, -d.dz) ? -1 : 0);
+    const fwd = nb.P < restB, rev = na.P < restPressure(cx, nb, -d.dz);
+    let dir = fwd ? 1 : rev ? -1 : 0;
+    // A direction kept (cache.keep: the flow of the first guess of a pipe that choked, or of the step before in a run in
+    // time). Both ends may drive a flow, each way with the column of its own gas (a vertical pipe between gas hot below
+    // and cold above): the direction kept, not the one of the drawing (item 51 of the review of ba4ac5e). From a node of
+    // static pressure the gas enters at speed, its stagnation pressure above the static one, so a flow the rest pressures
+    // no longer give runs on, choked, while the outlet at the critical flux is above the pressure there (G-12; item 50)
+    if (cache && cache.keep && cache.dir && cache.dir !== dir && (cache.dir > 0 ? fwd : rev)) dir = cache.dir;
+    if (cache && cache.keep && cache.dir && cache.dir !== dir) {
+      const kd = cache.dir, up = kd > 0 ? na : nb, dn = kd > 0 ? nb : na;
+      const c = up.pk === 'static' && !d.restIn ? criticalOf(cx, d, kd, up) : null;
+      if (c && outEq(cx, c.s, dn.pk) >= dn.P) {
+        const A = d.A[kd > 0 ? 0 : 1] * d.N, dG = A * c.G / up.P;
+        cache.G = c.G;
+        return { m: kd * A * c.G, choked: true, dir: kd, G: c.G, s: c.s, dPa: wantDer && kd > 0 ? dG : 0, dPb: wantDer && kd < 0 ? -dG : 0, miss: false };
+      }
+    }
     if (!dir) return zeroFlow(cx, d, na, nb, cache, wantDer);
     // an outside pressure that a flow enters from (d.restIn: an exit valve) holds its gas at rest, its pressure the
     // stagnation one (G-47)
@@ -376,6 +392,19 @@
     if (dir > 0) { out.dPa = A * dGdUp; out.dPb = A * dGdDn; }
     else { out.dPb = -A * dGdUp; out.dPa = -A * dGdDn; }
     return out;
+  }
+  // the largest flux that enters a duct from `up` in the direction dir without choking on the way, and the state at its
+  // outlet; null when none does
+  function criticalOf(cx, d, dir, up) {
+    let lo = 0, hi = 0, sLo = null;
+    let G = 1e-3 * up.P / sqrt(cx.ZR * tempOf(cx, up));
+    for (let i = 0; i < 200; i++, G *= 2) { const s = ductOut(cx, d, dir, up, G); if (s.ok) { lo = G; sLo = s; } else { hi = G; break; } }
+    if (!sLo || !hi) return null;
+    for (let i = 0; i < 100 && hi - lo > 1e-13 * hi; i++) {
+      const Gm = (lo + hi) / 2, s = ductOut(cx, d, dir, up, Gm);
+      if (s.ok) { lo = Gm; sLo = s; } else hi = Gm;
+    }
+    return { G: lo, s: sLo };
   }
   // flow in the band of tiny drives: linear between −m(δ) and +m(δ), on the side whose drive is the larger (the rest
   // pressure each end gives the other end). With gravity in the adiabatic model each direction has the column of the

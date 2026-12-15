@@ -375,6 +375,8 @@ PumpIt.i18n.add('es', {
       chokedJunction: 'Unión J{id} bloqueada: el flujo en ella es sónico y el caudal no puede superar {m} kg/s.',
       highMach: 'Tubería P{id}: Mach {M}, por encima del límite de diseño ({limit}).',
       highVelocity: 'Tubería P{id}: velocidad de {V} m/s, por encima del límite de diseño ({limit} m/s).',
+      branchGain: 'Unión J{id}: el gas sale con {dP} kPa más de presión de estancamiento de la que trae. El modelo isotérmico mantiene una presión estática en la unión, y el gas que sale más rápido de lo que entró gana esa energía, que ninguna unión sin máquina aporta; los caudales de la red pueden ser altos. El modelo adiabático mantiene la presión de estancamiento.',
+      bothWays: 'Tubería P{id}: el gas podría fluir en cualquier sentido entre las presiones de sus extremos, cada sentido impulsado por la columna de su propio gas; el sentido encontrado es uno de dos. Una simulación en el tiempo mantiene el sentido del paso anterior.',
       compressorBelowOne: 'Compresor J{id}: relación de compresión {r}, menor que 1: el gas pierde presión en la máquina.',
       adviceIncompressible: 'Todo el flujo queda por debajo de Mach 0,1 y cada tubería pierde menos del 2 % de su presión: el modo incompresible daría prácticamente el mismo resultado.',
     },

@@ -163,7 +163,7 @@
       // start the next one (a gas starts from its own first pressures)
       if (prev && prev.json === json) sol = prev.sol;
       else {
-        sol = PumpIt.solver.run(model, { guess: prev && !P.gas ? guessOf(prev.sol) : undefined, states: prev ? carried(prev, model) : undefined, dropUnsupplied: true, logsDry: true });
+        sol = PumpIt.solver.run(model, { guess: prev && !P.gas ? guessOf(prev.sol) : undefined, dirs: prev && P.gas ? dirsOf(guessOf(prev.sol).pipes) : undefined, states: prev ? carried(prev, model) : undefined, dropUnsupplied: true, logsDry: true });
         if (!sol.ok) return { ok: false, errors: sol.errors };
         // a solution that did not converge is no state of the network: the run stops at its time, and no later step
         // takes it as its own (review of b96997b, item 5)
@@ -200,6 +200,13 @@
     for (const id in sol.pipes) { const m = sol.pipes[id].m; if (m) g.pipes[id] = m; }
     for (const id in sol.junctions) { const r = sol.junctions[id]; if (r.Q !== undefined && r.m) g.elems[id] = r.m; }
     return g;
+  }
+  // the direction of the flow of each pipe (gas): a pipe whose ends both drive a flow keeps that of the step before, the
+  // same history taking the same way whatever the drawing (item 51 of the review of ba4ac5e)
+  function dirsOf(pipes) {
+    const d = {};
+    for (const id in pipes) if (pipes[id] && Number.isFinite(pipes[id])) d[id] = Math.sign(pipes[id]);
+    return d;
   }
   const fmtT = (x) => PumpIt.solver.util.fmtSI(x) + ' s';
   const fmtP = (x) => PumpIt.solver.util.fmtSI(x / 1e3) + ' kPa(a)';
@@ -346,59 +353,81 @@
       const s = P.vessels.map((Vs, i) => TM.vessels.after(Vs, P.gp, from[i], TM.vessels.flows(Vs, out.sol), dt, end[i].Q, end[i].V, xs[i]));
       return { out, s };
     };
+    // the unknowns: the pressure of every vessel, and the temperature of those not isothermal
+    const keys = [];
+    P.vessels.forEach((Vs, i) => { keys.push([i, 'P']); if (Vs.thermal !== 'isothermal') keys.push([i, 'T']); });
+    const failed = (n) => ({ ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n })] });
+    const empty = (i) => ({ ok: false, errors: [t('core.time.vesselEmpty', { id: P.vessels[i].jid, t: fmtT(tk) })] });
+    // A vessel without a state at its trial: no gas left at the flow its trial pressure drives out, or no energy left after
+    // the work of its expansion at that pressure. Where the flow out or the work falls with the pressure, a lower trial
+    // pressure has one: a nozzle of 14 mm emptied a vessel at the flow of its first pressure, and a vessel that grows
+    // from 1 to 3.51 m³ spent more than its energy at the pressure of its start (items 34 and 35 of the review of
+    // ba4ac5e). An imposed withdrawal beyond the mass still empties it
+    let lowered = 0, short = null;
+    const stuck = () => (short.gone >= 0 ? empty(short.gone) : failed(lowered));
+    // The misfit of each unknown, small against what the step does to it: the pressures of two vessels that come to the
+    // same one moved by a few pascals at the end, and a misfit of 4 Pa (relative to the pressure) took the flow between
+    // them backwards for a step, which an event read (item 68 of the review of ba4ac5e). Loose: relative to the pressure
+    // itself, the measure before, taken when the solutions of the network leave nothing better to find
+    const misfit = (r, xs) => keys.map(([i, key]) => r.s[i][key] - xs[i][key]);
+    const within = (r, F, loose) => keys.every(([i, key], n) => (key === 'P' && !loose
+      ? Math.abs(F[n]) <= Math.max(P.relTol * Math.abs(r.s[i].P - from[i].P), 1e-10 * r.s[i].P)
+      : Math.abs(F[n]) <= P.relTol * r.s[i][key]));
+    const size = (F, xs) => keys.reduce((a, [i, key], n) => a + (F[n] / xs[i][key]) ** 2, 0);
+    const accept = (r) => { r.s.forEach((v, i) => setVessel(st, i, v)); return r.out; };
+    let r = tryAt(x);
     for (let it = 1; it <= P.maxIter; it++) {
-      const r = tryAt(x);
-      if (!r.out.ok) return r.out;
-      // no state: no gas left (the vessel empties), or a trial temperature the gas that leaves cannot have, which is
-      // tried again at the temperature of its own balance (item 5 of the review of ba4ac5e)
-      const gone = r.s.findIndex((s, i) => !s && !(from[i].M + dt * TM.vessels.flows(P.vessels[i], r.out.sol).mnet > 0));
-      if (gone >= 0) return { ok: false, errors: [t('core.time.vesselEmpty', { id: P.vessels[gone].jid, t: fmtT(tk) })] };
-      if (r.s.some((s) => !s)) {
-        let none = false;
+      if (!r.out.ok) return short ? stuck() : r.out;
+      if (r.s.some((v) => !v)) {
+        // a trial temperature the gas that leaves cannot have is tried again at the temperature of its own balance (item 5
+        // of the review of ba4ac5e); then a lower trial pressure
+        const none = [];
         x = x.map((v, i) => {
           if (r.s[i]) return v;
           const y = TM.vessels.afterSelf(P.vessels[i], P.gp, from[i], TM.vessels.flows(P.vessels[i], r.out.sol), dt, end[i].Q, end[i].V, v);
-          if (!y) none = true;
+          if (!y) none.push(i);
           return y ? { P: y.P, T: y.T } : v;
         });
-        if (none) return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: it })] };
+        if (none.length) {
+          short = { gone: none.find((i) => !(from[i].M + dt * TM.vessels.flows(P.vessels[i], r.out.sol).mnet > 0)) ?? -1 };
+          if (lowered >= 40 || none.some((i) => !(x[i].P > 1e-9 * from[i].P))) return stuck();
+          x = x.map((v, i) => (none.includes(i) ? Object.assign({}, v, { P: v.P / 2 }) : v));
+          lowered++;
+        }
+        r = tryAt(x);
         continue;
       }
-      const F = r.s.map((s, i) => [s.P - x[i].P, s.T - x[i].T]);
-      if (F.every((f, i) => Math.abs(f[0]) <= P.relTol * r.s[i].P && Math.abs(f[1]) <= P.relTol * r.s[i].T)) {
-        r.s.forEach((s, i) => setVessel(st, i, s));
-        return r.out;
+      const F = misfit(r, x);
+      if (within(r, F, false)) return accept(r);
+      // Newton on all the unknowns together: the vessels of one network move each other (each vessel on its own turned
+      // about the state of two vessels joined by a pipe; item 68)
+      const nK = keys.length, J = new Float64Array(nK * nK);
+      let jac = true;
+      for (let c = 0; c < nK && jac; c++) {
+        const [j, key] = keys[c], h = 1e-7 * x[j][key];
+        const xs = x.map((v, n) => (n === j ? Object.assign({}, v, { [key]: v[key] + h }) : v));
+        const m = tryAt(xs);
+        if (!m.out.ok || m.s.some((v) => !v)) { jac = false; break; }
+        keys.forEach(([i, kk], rI) => { J[rI * nK + c] = (m.s[i][kk] - xs[i][kk] - F[rI]) / h; });
       }
-      const next = x.map((v) => Object.assign({}, v));
-      for (let i = 0; i < x.length; i++) {
-        const iso = P.vessels[i].thermal === 'isothermal';
-        // the misfit of vessel i with its pressure, or its temperature, moved by h
-        const moved = (key, h) => {
-          const xs = x.map((v, n) => (n === i ? Object.assign({}, v, { [key]: v[key] + h }) : v));
+      const d = jac ? PumpIt.solver.solveDense(J, F.map((v) => -v), nK) : null;
+      // the step, relaxed, and halved while it does not bring the misfit down: the flow of a pipe between two pressures
+      // that come together goes as the root of their difference, about which a whole step turns back and forth
+      let next = null;
+      if (d && d.every(Number.isFinite)) {
+        const F0 = size(F, x);
+        for (let ls = 0, lam = P.relax; ls < 40 && !next; ls++, lam /= 2) {
+          const xs = x.map((v) => Object.assign({}, v));
+          // a step that would take a pressure or a temperature below zero goes half way there
+          keys.forEach(([i, key], n) => { xs[i][key] = Math.max(x[i][key] + lam * d[n], x[i][key] / 2); });
           const m = tryAt(xs);
-          if (!m.out.ok || !m.s[i]) return null;
-          return [m.s[i].P - xs[i].P, m.s[i].T - xs[i].T];
-        };
-        const hP = 1e-5 * x[i].P, fP = moved('P', hP);
-        if (!fP) return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: it })] };
-        const a = (fP[0] - F[i][0]) / hP, c = (fP[1] - F[i][1]) / hP;
-        let dP, dT = 0;
-        if (iso) dP = -F[i][0] / a;
-        else {
-          const hT = 1e-5 * x[i].T, fT = moved('T', hT);
-          if (!fT) return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: it })] };
-          const b = (fT[0] - F[i][0]) / hT, d = (fT[1] - F[i][1]) / hT, det = a * d - b * c;
-          dP = (-F[i][0] * d + F[i][1] * b) / det;
-          dT = (-F[i][1] * a + F[i][0] * c) / det;
+          if (m.out.ok && m.s.every((v) => v) && size(misfit(m, xs), xs) < F0) next = [xs, m];
         }
-        if (!(Number.isFinite(dP) && Number.isFinite(dT))) return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: it })] };
-        // a step that would take the pressure or the temperature below zero goes half way there
-        next[i].P = Math.max(x[i].P + P.relax * dP, x[i].P / 2);
-        next[i].T = Math.max(x[i].T + P.relax * dT, x[i].T / 2);
       }
-      x = next;
+      if (!next) return within(r, F, true) ? accept(r) : failed(it);
+      [x, r] = next;
     }
-    return { ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n: P.maxIter })] };
+    return failed(P.maxIter);
   }
 
   // the relief and the vent of a closed tank opening and closing, in the log
@@ -464,6 +493,52 @@
       o.M0 = o.Mf = Vs.M0;
     }
     return null;
+  }
+
+  // The vessels whose state at the start was found (T-33), at no net flow: their node was free, of static pressure in the
+  // isothermal model (G-07), and the vessel at rest at the stagnation pressure of its inflow took in and let out flows
+  // that no longer balanced when its pipes differ (0.176645 in and 0.201728 kg/s out, the pressure 19.8 kPa high, an
+  // event fired by it at the start; item 44 of the review of ba4ac5e). Newton on their pressures for no net flow, from the
+  // solution of the first step again (out); the best found is kept when it does not converge
+  function balanceVessels(P, st, R, idx, out, solve) {
+    const states = () => P.vessels.map((Vs, i) => vesselState(st, i));
+    const net = (o) => idx.map((i) => TM.vessels.flows(P.vessels[i], o.sol).mnet);
+    const size = (o) => idx.reduce((a, i) => { const f = TM.vessels.flows(P.vessels[i], o.sol); return Math.max(a, f.min, f.mout); }, 0);
+    const misfit = (F) => F.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    const put = (Pn, o) => {
+      idx.forEach((i, n) => {
+        const Vs = P.vessels[i], T0 = st.vT[i];
+        TM.vessels.start(Vs, P.gp, Pn[n], T0);
+        setVessel(st, i, { M: Vs.M0, U: Vs.U0, T: T0, P: Pn[n], V: Vs.V0 });
+        const o0 = R.totals.tanks[Vs.jid];
+        o0.M0 = o0.Mf = Vs.M0;
+      });
+      return o;
+    };
+    let x = idx.map((i) => st.vP[i]), F = net(out), best = { x, out, e: misfit(F) };
+    for (let it = 0; it < 50 && best.e > 1e-10 * size(best.out) + 1e-15; it++) {
+      const n = idx.length, J = new Float64Array(n * n);
+      for (let c = 0; c < n; c++) {
+        const h = 1e-7 * x[c], xs = states();
+        idx.forEach((i, m) => { xs[i] = { P: x[m] + (m === c ? h : 0), T: st.vT[i] }; });
+        const o = solve(xs);
+        if (!o.ok) return put(best.x, best.out);
+        net(o).forEach((v, r) => { J[r * n + c] = (v - F[r]) / h; });
+      }
+      const d = PumpIt.solver.solveDense(J, F.map((v) => -v), n);
+      if (!d || !d.every(Number.isFinite)) break;
+      let moved = false;
+      for (let ls = 0, lam = 1; ls < 30 && !moved; ls++, lam /= 2) {
+        const xn = x.map((v, m) => Math.max(v + lam * d[m], v / 2)), xs = states();
+        idx.forEach((i, m) => { xs[i] = { P: xn[m], T: st.vT[i] }; });
+        const o = solve(xs);
+        if (!o.ok) continue;
+        const Fn = net(o), e = misfit(Fn);
+        if (e < best.e) { x = xn; F = Fn; best = { x, out: o, e }; moved = true; }
+      }
+      if (!moved) break;
+    }
+    return put(best.x, best.out);
   }
 
   // the central method (§6.3): the step k is solved with the mean level of its interval, iterating on its final volume;
@@ -768,10 +843,13 @@
         // connection above the surface found was wet. The flows stay those found while every connection is under that
         // surface; the forward method starts from the flows of the step. The snapshot of the step takes the same model
         if (P.tanks.some((T) => T.free) || P.vessels.some((Vs) => Vs.free)) {
+          const freeV = P.vessels.map((Vs, i) => (Vs.free ? i : -1)).filter((i) => i >= 0);
           for (const T of P.tanks) T.free = false;
           for (const Vs of P.vessels) Vs.free = false;
-          out = solveStep(P, st, 0, tk, P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i])), out, sink);
+          const lv = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
+          out = solveStep(P, st, 0, tk, lv, out, sink);
           if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
+          if (freeV.length) out = balanceVessels(P, st, R, freeV, out, (xs) => solveStep(P, st, 0, tk, lv, out, sink, xs));
         }
       }
       // the forward method: a relief or a vent that acts at tk (a relief pressure a table lowered there) lets the gas out
@@ -952,7 +1030,7 @@
         if (!model) return null;
         // from the flows the run accepted at that step (its series), so that a model of two roots gives the same one
         // (review of 5929e16, item 6); the compressible mode solves without a guess, as the run does
-        const sol = PumpIt.solver.run(model, { guess: P.gas ? undefined : recordedGuess(i), states: s.states, dropUnsupplied: true, logsDry: true });
+        const sol = PumpIt.solver.run(model, { guess: P.gas ? undefined : recordedGuess(i), dirs: P.gas ? dirsOf(recordedGuess(i).pipes) : undefined, states: s.states, dropUnsupplied: true, logsDry: true });
         sol.time = { k: s.k, sub: s.sub, t: s.t, tanks: s.tanks };
         cache.set(i, sol);
         if (cache.size > 8) cache.delete(cache.keys().next().value);

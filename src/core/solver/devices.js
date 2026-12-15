@@ -43,14 +43,15 @@
   }
 
   // the devices, by key, to try in their trial state: those beside a part isolated or without a reference (whose
-  // pressures, unknown, leave their review with nothing to compare), or isolated themselves, in another state
-  function reopenable(prep, st) {
+  // pressures, unknown, leave their review with nothing to compare), or isolated themselves, in another state; failed:
+  // those that control (a solution that failed)
+  function reopenable(prep, st, failed = false) {
     const out = [];
     const cut = (ix) => prep.nodes[ix].isolated || prep.nodes[ix].noRef;
     for (const lk of prep.links) {
       if (!lk.device || !lk.device.trial || lk.fixedClosed) continue;
       const k = keyOf(lk), s = lk.device.trial(lk);
-      if (s && s !== st[k] && (lk.isolated || cut(lk.a) || cut(lk.b))) out.push([k, s]);
+      if (s && s !== st[k] && (failed ? st[k] === 'control' : lk.isolated || cut(lk.a) || cut(lk.b))) out.push([k, s]);
     }
     return out;
   }

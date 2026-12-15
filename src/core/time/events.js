@@ -177,7 +177,10 @@
       case 'egl': return pick(sol.pipes[x.id], 'EGLin', 'EGLout');
       case 'flowVol': {
         const r = x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id];
-        return r ? (Number.isFinite(r.Q) ? r.Q : r.m / sol.fluid.rho) : NaN;
+        // a result without a volume flow of its own takes it from its mass flow; one whose volume flow is not known (a
+        // gas pipe isolated, NaN) has none: its mass flow of zero read as 0 L/s, and an event cut the supply of a line that
+        // was shut (item 83 of the review of ba4ac5e)
+        return r ? (r.Q === undefined ? r.m / sol.fluid.rho : r.Q) : NaN;
       }
       case 'flowMass': { const r = x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id]; return r ? r.m : NaN; }
       case 'velocity': {
