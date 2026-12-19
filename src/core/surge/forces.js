@@ -18,7 +18,8 @@
 //
 // p is the static pressure, P − m̄²/(2ρA²) with the mean of the two flows of the station; p_amb the atmospheric pressure or
 // one given per set. The weight of the liquid enters only through the hydrostatic pressure. A station is given by its pipe
-// and its distance from the up end, rounded to the nearest station (half up).
+// and its distance from the up end, rounded to the nearest station; a distance halfway between two stations takes the one
+// farther from the junction of the lower id, so that it stays where it is when the pipe is reversed.
 (function (root) {
   const PumpIt = root.PumpIt;
   const U = PumpIt.units;
@@ -29,8 +30,17 @@
   const lengthOk = (x) => isQty(x) && Number.isFinite(x.value) && x.value >= 0 && U.has('length', x.unit);
   const pipeLength = (p) => (isQty(p.length) && Number.isFinite(p.length.value) && U.has('length', p.length.unit) ? U.toSI(p.length.value, p.length.unit, 'length') : NaN);
 
-  // the station of a distance x (m) from the up end of a pipe of n sections and length L: the nearest, half up
-  const stationOf = (x, L, n) => Math.min(n, Math.max(0, PumpIt.surge.sectioning.halfUp((x / L) * n)));
+  // the station of a distance x (m) from the up end of a pipe of n sections and length L: the nearest, half up, or half
+  // down when the pipe is drawn from the junction of the higher id (back): halfway between two stations it takes the one
+  // farther from the junction of the lower id whichever way the pipe is drawn. Half up both ways moved a set at 5 m of a
+  // pipe of ten sections from 10 m to 0 m from J1 when the pipe was reversed, and its force of 9.98 kN went to zero (the
+  // TODO of the review of 3ceb0df)
+  const stationOf = (x, L, n, back) => {
+    const r = (x / L) * n, h = PumpIt.surge.sectioning.halfUp;
+    return Math.min(n, Math.max(0, back ? -h(-r) : h(r)));
+  };
+  // whether a pipe is drawn from the junction of the higher id (its ties round down)
+  const backOf = (p) => !!p && Number.isFinite(p.up) && Number.isFinite(p.down) && p.up > p.down;
 
   // the path between two different pipes A and B of a model: leaving A by one of its ends, through the fewest pipes,
   // entering B by one of its ends. → { leaveFwd (A left by its down end), enterFwd (B entered by its up end), mid: [{ pipe,
@@ -125,7 +135,7 @@
         return p;
       };
       const effOf = (id) => eff.pipes.find((p) => p.id === id);
-      const at = (o) => { const p = mocOf(o.pipe), x = U.toSI(o.x.value, o.x.unit, 'length'); return { p, x, i: stationOf(x, p.L, p.n) }; };
+      const at = (o) => { const p = mocOf(o.pipe), x = U.toSI(o.x.value, o.x.unit, 'length'); return { p, x, i: stationOf(x, p.L, p.n, backOf(effOf(o.pipe))) }; };
       const pamb = f.ambient === 'given' ? net.si(f.pamb, 'pressure') : net.env.patm;
       const a = at(f.a);
       // the pieces of the path: a pipe, its first and last stations, and its direction along the path
@@ -186,5 +196,5 @@
     });
   }
 
-  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { DISCHARGE, stationOf, pathOf, exitEnd, enterFor, check, prepare } });
+  PumpIt.surge = Object.assign(PumpIt.surge || {}, { forces: { DISCHARGE, stationOf, backOf, pathOf, exitEnd, enterFor, check, prepare } });
 })(typeof window !== 'undefined' ? window : globalThis);

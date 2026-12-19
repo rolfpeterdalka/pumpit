@@ -45,6 +45,8 @@ PumpIt.i18n.add('pt-BR', {
       bigGas: 'Tubo P{id}: o gás livre passa de 10 % do volume de uma seção na estação {i} a partir de {t} s; o modelo de cavidades de gás discretas perde precisão.',
       bigGasJunction: 'Junção J{id}: o gás livre passa de 10 % do volume de uma seção vizinha a partir de {t} s; o modelo de cavidades de gás discretas perde precisão.',
       fourScale: 'Bomba J{id}: a tabela de quatro quadrantes é escalada por c_H = {cH} e c_B = {cB} para encontrar o regime permanente; acima de 5 %, a tabela e as curvas da bomba discordam.',
+      belowRange: 'A válvula {ctype} J{id} precisa, a partir de {t} s, de um Cv de {cv}, abaixo do mínimo de sua característica ({min}, na menor abertura): nenhuma abertura o fornece, e a abertura não é informada enquanto isso durar (a válvula ideal mantém seu ajuste).',
+      restStart: 'Tubos {list}: isolados no regime permanente atrás de {gates}, que a simulação pode abrir, eles partem em repouso na maior linha piezométrica ao lado desses elementos ({h} m). As primeiras ondas dependem dessa partida.',
       decelRange: 'Retenção J{id}: a desaceleração de {ad} m/s² em {t} s está fora da sua tabela; a válvula usa o valor da ponta da tabela.',
       discNotOpen: 'Retenção J{id}: a diferença de pressão do regime permanente não mantém o disco totalmente aberto, então o disco se move desde o primeiro passo (um transiente artificial).',
       root: 'Junção J{id}: uma equação do seu contorno não convergiu em {t} s; o passo segue com o último valor.',

@@ -97,14 +97,25 @@
     };
     const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { cond(v); for (const k of Object.keys(v)) walk(v[k]); } };
     // a distance along the pipe, mirrored on its length (SI) in the unit it was given
-    const mirror = (x, L) => {
+    const mirrored = (x, L) => {
       if (!(x && typeof x === 'object' && Number.isFinite(x.value) && U.has('length', x.unit) && L > 0)) return x;
       const Lu = U.fromSI(L, x.unit, 'length'), v = Lu - x.value;
-      n++;
       return { value: Math.abs(v) <= 1e-12 * Lu ? 0 : +v.toPrecision(14), unit: x.unit };
     };
+    const mirror = (x, L) => { const y = mirrored(x, L); if (y !== x) n++; return y; };
     const point = (o, L) => { if (o && typeof o === 'object' && o.pipe === pid && 'x' in o) o.x = mirror(o.x, L); };
-    const sets = (v, L) => { for (const fs of Array.isArray(v) ? v : []) if (fs && typeof fs === 'object') { point(fs.a, L); point(fs.b, L); } };
+    // the end that discharges of an exit whose pipe B is the one reversed, when the set fixes it: the other end of the
+    // drawing is the same physical end (the discharge moved to the junction behind it, and no path reached it; item 15
+    // of the review of 3ceb0df)
+    const flip = (d) => (d === 'up' ? 'down' : d === 'down' ? 'up' : d);
+    const exitOn = (fs) => !!fs && fs.kind === 'exit' && !!fs.b && fs.b.pipe === pid;
+    const sets = (v, L) => {
+      for (const fs of Array.isArray(v) ? v : []) {
+        if (!fs || typeof fs !== 'object') continue;
+        point(fs.a, L); point(fs.b, L);
+        if (exitOn(fs) && (fs.discharge === 'up' || fs.discharge === 'down')) { fs.discharge = flip(fs.discharge); n++; }
+      }
+    };
     const lengthIn = (eff) => {
       const p = eff.pipes.find((x) => x.id === pid);
       return p && p.length && Number.isFinite(p.length.value) && U.has('length', p.length.unit) ? U.toSI(p.length.value, p.length.unit, 'length') : NaN;
@@ -112,6 +123,14 @@
     // the scenarios first, read against the model as it is (their lengths, and the objects of the conditions and sets
     // whose single fields they change)
     const scen = m.scenarios && Array.isArray(m.scenarios.list) ? m.scenarios.list : [];
+    // the force sets of each scenario as it reads them before the reversal: a scenario that changes the length of the
+    // pipe but takes its sets from its parent took the distance its parent mirrored on its own length (0 m of 150 m went
+    // to 100 m, 50 m from J1; item 14 of the review of 3ceb0df)
+    const forcesOf = (sid) => {
+      const e = M.effective(m, sid), fsl = e.solution && e.solution.surge && Array.isArray(e.solution.surge.forces) ? e.solution.surge.forces : [];
+      return { L: lengthIn(e), sets: fsl };
+    };
+    const before = new Map(scen.filter((sc) => sc && sc.id !== 'base').map((sc) => [sc.id, M.clone(forcesOf(sc.id))]));
     for (const sc of scen) {
       if (!sc || !sc.overrides || typeof sc.overrides !== 'object') continue;
       let eff = null;
@@ -134,6 +153,9 @@
           else if (/^surge\.forces\.\d+\.[ab]\.x$/.test(path)) {
             const o = M.getPath(effOf().solution, path.slice(0, -2));
             if (o && o.pipe === pid) sc.overrides[k] = mirror(v, L);
+          } else if (/^surge\.forces\.\d+\.discharge$/.test(path)) {
+            const fs = M.getPath(effOf().solution, path.slice(0, -'.discharge'.length));
+            if (exitOn(fs) && (v === 'up' || v === 'down')) { sc.overrides[k] = flip(v); n++; }
           }
         }
       }
@@ -141,6 +163,33 @@
     for (const j of m.junctions) { walk(j.time); walk(j.surge); }
     walk(m.events);
     if (m.solution && m.solution.surge) sets(m.solution.surge.forces, lengthIn(m));
+    // then each scenario, parents before children, reads what it should: L − x on its own length and the other end that
+    // discharges; one that reads otherwise (it takes them from its parent) gets that single field, the rest still taken
+    const order = [];
+    const down = (id) => scen.filter((sc) => sc && sc.parent === id && sc.id !== 'base').forEach((sc) => { order.push(sc); down(sc.id); });
+    down('base');
+    for (const sc of order) {
+      const was = before.get(sc.id);
+      if (!was || !sc.overrides || typeof sc.overrides !== 'object') continue;
+      const now = forcesOf(sc.id);
+      was.sets.forEach((fs, i) => {
+        const f2 = now.sets[i];
+        if (!fs || typeof fs !== 'object' || !f2) return;
+        for (const end of ['a', 'b']) {
+          const o = fs[end], o2 = f2[end];
+          if (!(o && o.pipe === pid && o2 && o2.pipe === pid && o.x && o2.x && Number.isFinite(o.x.value) && Number.isFinite(o2.x.value) && U.has('length', o.x.unit) && U.has('length', o2.x.unit))) continue;
+          const want = mirrored(o.x, now.L);
+          if (Math.abs(U.toSI(o2.x.value, o2.x.unit, 'length') - U.toSI(want.value, want.unit, 'length')) > 1e-9 * Math.max(1, now.L)) {
+            sc.overrides['sol|surge.forces.' + i + '.' + end + '.x'] = want;
+            n++;
+          }
+        }
+        if (exitOn(fs) && exitOn(f2) && (fs.discharge === 'up' || fs.discharge === 'down') && f2.discharge !== flip(fs.discharge)) {
+          sc.overrides['sol|surge.forces.' + i + '.discharge'] = flip(fs.discharge);
+          n++;
+        }
+      });
+    }
     return n;
   }
 

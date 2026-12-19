@@ -3,7 +3,8 @@
 //   1. the steady state, refined to a relative tolerance of 1e-10 so that the balances of the nodes and the laws of the
 //      elements close (residues of the steady state become artificial transients); without it, the run goes on with
 //      the steady state as it was and a caution (decision W-02);
-//   2. the active pipes: neither closed (decision W-05) nor isolated; their wave speeds, the sectioning, and the loss
+//   2. the active pipes: neither closed (decision W-05) nor isolated, but for the pipes isolated behind closed elements
+//      that a table of the run may open, which start at rest (restGroups); their wave speeds, the sectioning, and the loss
 //      coefficient R of each pipe from its steady loss, R = ΔP/(ṁ₀|ṁ₀|), or from the fully turbulent friction of its
 //      roughness when it carries no steady flow (decisions W-03 and W-04); with the friction that varies (§2.7), R of
 //      each station from then on;
@@ -128,7 +129,8 @@
 
   // the size of a run before it is made (the checklist, §11.6 item 10): stations and steps; null when it cannot be told
   // The pipes counted are those of the run (build): an open pipe isolated from every reference is left out, as the
-  // steady state leaves it without pressure (review of 5929e16, item 4); without that analysis, all the open pipes.
+  // steady state leaves it without pressure (review of 5929e16, item 4), but for those that start at rest (restGroups);
+  // without that analysis, all the open pipes.
   function isolatedPipes(eff) {
     const out = new Set();
     try {
@@ -136,9 +138,73 @@
       if (prep.errors.length) return out;
       S.configure(prep, S.initialStates(prep));
       if (S.analyze(prep).length) return out;
-      for (const l of prep.links) if (l.kind === 'pipe' && (l.isolated || (prep.nodes[l.a].isolated && prep.nodes[l.b].isolated))) out.add(l.P.p.id);
+      const iso = (l) => l.isolated || (prep.nodes[l.a].isolated && prep.nodes[l.b].isolated);
+      for (const l of prep.links) if (l.kind === 'pipe' && iso(l)) out.add(l.P.p.id);
+      const byPid = new Map(prep.links.filter((l) => l.kind === 'pipe').map((l) => [l.pid, l]));
+      for (const g of restGroups(eff, prep, (pid) => iso(byPid.get(pid)), () => 0)) for (const l of g.pipes) out.delete(l.pid);
     } catch (e) { out.clear(); }
     return out;
+  }
+
+  // The open pipes the steady state leaves isolated behind closed two-port elements (valves) that a table of the run may
+  // open: each group of them, joined by plain nodes (branches), with the elements around it, starts at rest at the
+  // pressure of the highest grade line beside those elements, on the pipes there or on a group that starts so. They were
+  // left out of the run, the elements stayed without that side, and two valves opened at 0.05 s and at 1 s passed no
+  // flow for 100 s where the line passes 18.96 kg/s (item 30 of the review of 3ceb0df). A group with another junction in
+  // it, behind elements without a table, or with no grade line beside it, stays out (W-05). isoPipe(pid): the pipe is
+  // isolated; headAt(l, ix): the grade line of the steady state at the end of the pipe link l at the node ix (NaN: none).
+  // → [{ pipes: [links], nodes: [plain nodes], gates: [{ j, nd: its node on the side of the group }], H }]
+  function restGroups(eff, prep, isoPipe, headAt) {
+    const atNode = new Map();
+    for (const l of prep.links) {
+      if (l.kind !== 'pipe' || l.P.closed) continue;
+      for (const ix of [l.a, l.b]) { if (!atNode.has(ix)) atNode.set(ix, []); atNode.get(ix).push(l); }
+    }
+    const jOf = new Map(eff.junctions.map((j) => [j.id, j]));
+    const seen = new Set(), groups = [], groupOf = new Map();
+    for (const l0 of prep.links) {
+      if (l0.kind !== 'pipe' || l0.P.closed || seen.has(l0.pid) || !isoPipe(l0.pid)) continue;
+      const g = { pipes: [], nodes: [], gates: [], ok: true, H: NaN };
+      const stack = [l0];
+      seen.add(l0.pid);
+      while (stack.length) {
+        const l = stack.pop();
+        g.pipes.push(l);
+        groupOf.set(l.pid, groups.length);
+        for (const ix of [l.a, l.b]) {
+          const nd = prep.nodes[ix], jn = nd ? prep.jNodes.get(nd.jid) : null, j = nd ? jOf.get(nd.jid) : null;
+          if (!jn || !j) { g.ok = false; continue; }
+          if (jn.main) {
+            if (j.type !== 'branch') { g.ok = false; continue; }
+            if (!g.nodes.includes(nd)) g.nodes.push(nd);
+            for (const l2 of atNode.get(ix) || []) {
+              if (seen.has(l2.pid)) continue;
+              if (!isoPipe(l2.pid)) { g.ok = false; continue; }
+              seen.add(l2.pid); stack.push(l2);
+            }
+          } else g.gates.push({ j, nd, other: nd === jn.in ? jn.out : jn.in, opens: !!(j.surge && j.surge.use) });
+        }
+      }
+      groups.push(g);
+    }
+    // the grade lines beside the gates, through the groups that start so, the highest
+    for (let pass = 0; pass <= groups.length; pass++) {
+      let changed = false;
+      groups.forEach((g) => {
+        if (!g.ok || !g.gates.some((x) => x.opens)) return;
+        let h = -Infinity;
+        for (const x of g.gates) {
+          const l = (atNode.get(x.other.ix) || [])[0];
+          if (!l) continue;
+          const k = groupOf.get(l.pid);
+          const hx = k === undefined ? headAt(l, x.other.ix) : groups[k].H;
+          if (Number.isFinite(hx)) h = Math.max(h, hx);
+        }
+        if (Number.isFinite(h) && h !== g.H) { g.H = h; changed = true; }
+      });
+      if (!changed) break;
+    }
+    return groups.filter((g) => g.ok && Number.isFinite(g.H));
   }
   function sizeOf(eff) {
     try {
@@ -167,10 +233,41 @@
     const si = (x, cat) => U.toSI(x.value, x.unit, cat, { rho: env.rho, patm: env.patm });
     const st = steadyState(eff, opts.steady, warnings);
     if (st.error) return { errors: [st.error], warnings };
-    const res = st.res;
+    let res = st.res;
     let prep;
     try { prep = PumpIt.solver.prepare(eff); } catch (e) { return { errors: [e.message], warnings }; }
     if (prep.errors.length) return { errors: prep.errors, warnings };
+    // the pipes isolated behind closed elements that the run may open start at rest (restGroups): a copy of the steady
+    // results takes their rows, of the plain nodes among them and of the sides of the elements around them
+    {
+      const rg = env.rho * env.g;
+      const groups = restGroups(eff, prep, (pid) => !!(res.pipes[pid] && res.pipes[pid].isolated), (l, ix) => {
+        const r = res.pipes[l.pid];
+        if (!r || r.isolated) return NaN;
+        return l.a === ix ? r.P0in / rg + l.P.zUp : r.P0out / rg + l.P.zDown;
+      });
+      if (groups.length) {
+        res = Object.assign({}, res, { pipes: Object.assign({}, res.pipes), junctions: Object.assign({}, res.junctions) });
+        for (const g of groups) {
+          for (const l of g.pipes) {
+            const P0in = rg * (g.H - l.P.zUp), P0out = rg * (g.H - l.P.zDown);
+            res.pipes[l.pid] = Object.assign({}, res.pipes[l.pid], {
+              isolated: false, m: 0, Q: 0, V: 0, P0in, P0out, Pin: P0in, Pout: P0out, dP0: P0in - P0out, dPfric: 0, dPfit: 0,
+              HGLin: g.H, HGLout: g.H, EGLin: g.H, EGLout: g.H,
+            });
+          }
+          for (const nd of g.nodes) {
+            const P0 = rg * (g.H - nd.z);
+            res.junctions[nd.jid] = Object.assign({}, res.junctions[nd.jid], { isolated: false, P0in: P0, P0out: P0, Pin: P0, Pout: P0, m: 0, net: 0, HGL: g.H });
+          }
+          for (const x of g.gates) {
+            const P0 = rg * (g.H - x.nd.z);
+            res.junctions[x.j.id] = Object.assign({}, res.junctions[x.j.id], x.nd.role === 'in' ? { P0in: P0, Pin: P0 } : { P0out: P0, Pout: P0 });
+          }
+          W('caution', 'surge.warn.restStart', { list: g.pipes.map((l) => 'P' + l.pid).join(', '), gates: [...new Set(g.gates.map((x) => 'J' + x.j.id))].join(', '), h: g.H.toFixed(3) }, 'p:' + g.pipes[0].pid);
+        }
+      }
+    }
 
     // the active pipes: open, connected and not isolated in the steady state
     const pipesById = new Map(eff.pipes.map((p) => [p.id, p]));

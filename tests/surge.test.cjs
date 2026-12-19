@@ -2661,5 +2661,187 @@ const worstStep = (r, area) => {
   check('ba4ac5e TODO a level of 15 m in a tank of 10 m not known for the time run is refused by the water hammer; 5 m passes',
     t15.includes(PumpIt.i18n.t('core.checklist.tank.level')) && !t5.includes(PumpIt.i18n.t('core.checklist.tank.level')), `${t15} || ${t5}`);
 }
+console.log('\nReview of 3ceb0df');
+const evts = (r) => r.log.filter((e) => e.kind === 'event').map((e) => +e.t.toFixed(9));
+const warned = (r, key) => (r.warnings || []).filter((w) => w.key === key);
+const quick = (pts, what = 'Q', vUnit = '%', basis = 'relative', start = 'time', when = []) => ({ use: true, what, basis, start, when, tables: [{ t: pts.map((p) => p[0]), v: pts.map((p) => p[1]), tUnit: 's', vUnit }], repeat: false, interp: 'step' });
+{
+  // item 12: a finite tank whose surface reaches its connection within a step gives no water below it, at any step
+  const res = [0.005, 0.01, 0.002, 0.001].map((dt) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(1.001, 'm'), surfP: q(3000, 'kPa(a)'), connBy: 'elevation', pipeK: { 1: { elev: q(1, 'm') } }, tank: { model: 'open', bottom: q(0, 'm'), height: q(2, 'm'), shape: 'constant', area: q(0.02, 'm²') } });
+    J(m, 'flow', 2, { elevation: q(1, 'm'), Q: q(10, 'L/s'), dir: 'out' });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(3000, 'kPa(a)') });
+    J(m, 'flow', 4, { elevation: q(0, 'm'), Q: q(10, 'L/s'), dir: 'out', surge: quick([[0, 100], [0.001, 0]], 'Q', '%', 'relative', 'single', [{ q: 'tankLevel', obj: 'j:1', op: '<', value: q(0.999, 'm') }]) });
+    pipe(m, 2, 3, 4, 100, 0.1, 0.02, 1000);
+    control(m, dt, 0.15, { cavitation: 'none' });
+    const r = simulate(m);
+    const P = r.pipes[2].series.P[r.pipes[2].stations.length - 1];
+    return [dt, (1.001 - Math.min(...r.junctions[1].series.level)) * 0.02 * 1e6, evts(r).length, Math.max(...P) / 1e3];
+  });
+  check('item 12 a tank 1 mm above its connection gives 20 mL at steps of 0.005, 0.01, 0.002 and 0.001 s (25 to 50 mL), its level never below 0.999 m (an event at 0.01 s), J4 2983.818 kPa(a)',
+    res.every(([, mL, n, P]) => near(mL, 20, 1e-3) && n === 0 && near(P, 2983.818, 1e-3)), JSON.stringify(res));
+}
+{
+  // item 13: the static pressure at the inlet of an exit valve in reverse flow is that of the end of its pipe
+  const res = [['p:1', 'out', 1185], ['j:2', 'in', 1185], ['p:1', 'out', 1180], ['j:2', 'in', 1180]].map(([obj, end, lim]) => {
+    const m = base();
+    J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(1000, 'kPa(a)'), ptype: 'stagnation' });
+    J(m, 'exitvalve', 2, { elevation: q(0, 'm'), Pout: q(1200, 'kPa(a)'), lossModel: 'K', K: 1, surge: quick([[0, 1], [0.05, 20]], 'K', '', 'absolute', 'single', [{ q: 'pStatic', obj, end, op: '>', value: q(lim, 'kPa(a)') }]) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.5);
+    return evts(simulate(m)).join();
+  });
+  check('item 13 a sensor > 1185 kPa(a) at the end of the pipe and at the inlet of the exit valve in reverse flow (1180.952 kPa(a) both) never fires; > 1180 kPa(a) fires at 0 s on both (the valve read 1190.476)',
+    res.join('|') === '||0|0', res.join('|'));
+}
+{
+  // item 16: a pump on at a fixed flow of zero runs at no speed, and a condition below 1 % of its speed meets it
+  const run = (pump, cond) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(500, 'kPa(a)') });
+    J(m, 'pump', 2, Object.assign({ elevation: q(0, 'm') }, pump));
+    J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)'), surge: quick([[0, 700], [0.1, 900]], 'surfP', 'kPa(a)', 'absolute', 'single', [cond]) });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.1, 1, { cavitation: 'none' });
+    const r = simulate(m);
+    return [r.junctions[2].series.s[0], evts(r).join(), Math.max(...r.pipes[2].series.P[0]) / 1e3];
+  };
+  const speed = { q: 'pumpSpeed', obj: 'j:2', op: '<', value: q(1, '%') };
+  const zero = [run({ mode: 'fixedFlow', fixedFlow: q(0, 'L/s'), state: 'on' }, speed), run({ mode: 'fixedFlow', fixedFlow: q(0, 'L/s'), state: 'on' }, { q: 'state', obj: 'j:2', op: '=', value: 'off' }), run({ mode: 'fixedFlow', fixedFlow: q(0, 'L/s'), state: 'offClosed' }, speed)];
+  const ten = run({ mode: 'fixedFlow', fixedFlow: q(10, 'L/s'), state: 'on' }, speed);
+  check('item 16 a pump on at 0 L/s: speed 0 and speed < 1 % fires at 0 s, as its state off and a pump stopped do (the discharge 1100 kPa(a)); at 10 L/s no speed and no event (716.182 kPa(a))',
+    zero.every(([s, e, P]) => s === 0 && e === '0' && near(P, 1100, 1e-3)) && Number.isNaN(ten[0]) && ten[1] === '' && near(ten[2], 716.182, 1e-3), JSON.stringify(zero.concat([ten])));
+}
+// a line J1 → P1 → J2 (check valve) → P2 → J3 without friction, J1 stepped from P1a to P1b at 0.01 s
+const checkLine = (P1a, P1b, P3, chk) => {
+  const m = base();
+  J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(P1a, 'kPa(a)'), ptype: 'stagnation', surge: quick([[0, P1a], [0.01, P1b]], 'P', 'kPa(a)', 'absolute') });
+  J(m, 'check', 2, Object.assign({ elevation: q(0, 'm'), lossModel: 'K', vClose: q(0, 'm/s'), dPopen: q(100, 'kPa') }, chk));
+  J(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(P3, 'kPa(a)'), ptype: 'stagnation' });
+  pipe(m, 1, 1, 2, 100, 0.1, 0, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0, 1000);
+  control(m, 0.01, 0.3, { cavitation: 'none' });
+  return simulate(m);
+};
+{
+  // item 23: a check valve by deceleration reopens at its setting as the plain one does
+  const decel = { K: 1, dynamic: 'decel', decelWindow: q(0.1, 's'), decel: { x: [0, 100], y: [0, 0.3], xUnit: 'm/s²', yUnit: 'm/s' } };
+  const res = [244.999, 245, 245.000002].map((P1b) => [P1b, ...[{ K: 1 }, decel].map((c) => { const s = checkLine(190, P1b, 200, c).junctions[2].series; return +s.m[s.m.length - 1].toFixed(6); })]);
+  check('item 23 300 kPa against 200 kPa at the valve with a setting of 100 kPa: the valve by deceleration reopens at 245 kPa(a) upstream as the plain one (0.392694 kg/s; it stayed shut), and not at 244.999',
+    res.map((x) => x.join(':')).join('|') === '244.999:0:0|245:0.392694:0.392694|245.000002:0.392694:0.392694', res.map((x) => x.join(':')).join('|'));
+}
+{
+  // item 24: a check valve by deceleration closes when the reverse velocity reaches its table
+  const res = [300.35999, 300.36, 300.36001].map((P1b) => {
+    const r = checkLine(500.009982, P1b, 500, { K: 2, dynamic: 'decel', decelWindow: q(0.1, 's'), decel: { x: [0, 100], y: [0.1, 0.1], xUnit: 'm/s²', yUnit: 'm/s' } });
+    const s = r.junctions[2].series, i = idx(r, 0.12);
+    return [r.log.filter((x) => x.obj === 'j:2' && x.key === 'surge.log.state').map((x) => +x.t.toFixed(9) + ':' + x.params.to).join(), +(s.P1[i] / 1e3).toFixed(3), +(s.P2[i] / 1e3).toFixed(3)];
+  });
+  check('item 24 a reverse velocity reaching the 0.1 m/s of its table (300.36 kPa(a)) closes the valve at 0.11 s, 200.530 and 400.180 kPa(a) at 0.12 s (it stayed open at 300.36); just short of it it stays open',
+    JSON.stringify(res) === '[["0.11:closed",200.53,400.18],["0.11:closed",200.53,400.18],["",300.35,300.36]]', JSON.stringify(res));
+}
+{
+  // item 29: a flow control valve asked a Cv below the range of its characteristic has no opening, closes nothing and
+  // says so; at a set point of zero it closes
+  const run = (cond, more = {}) => {
+    const { rate, CvMax = 50, char = 'equalPct', to = 0.1 } = more;
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'control', 2, Object.assign({ elevation: q(0, 'm'), ctype: 'FCV', setQ: q(0.5, 'L/s'), kOpen: 1, char, CvMax, R: 50, alwaysControl: false, surgeControl: 'ideal', surge: quick([[0, 0.5], [0.02, to]], 'set', 'L/s', 'absolute') }, rate ? { surgeRate: rate } : {}));
+    J(m, 'reservoir', 3, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    J(m, 'reservoir', 4, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 5, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out', surge: quick([[0, 100], [0.001, 0]], 'Q', '%', 'relative', 'single', [cond]) });
+    pipe(m, 3, 4, 5, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.5, { cavitation: 'none' });
+    const r = simulate(m), P = r.pipes[3].series.P[r.pipes[3].stations.length - 1], w = warned(r, 'surge.warn.belowRange');
+    return [evts(r).join(), +(Math.max(...P) / 1e3).toFixed(3), w.length ? +w[0].params.t : null];
+  };
+  const op = { q: 'opening', obj: 'j:2', op: '<=', value: q(0, '%') }, closed = { q: 'state', obj: 'j:2', op: '=', value: 'closed' };
+  const below = [run(op), run(op, { rate: 100 }), run(closed), run(closed, { rate: 100 })], inRange = [run(op, { CvMax: 10 }), run(op, { char: 'linear' })], shut = [run(op, { to: 0 }), run(op, { to: 0, rate: 100 })];
+  check('item 29 an FCV asked 0.1 L/s below the Cv range of its equal percentage (CvMax 50, R 50): no opening ≤ 0 % and no closed state, J5 1995.954 kPa(a) (2635.473 by a false closure), warned at 0.02 s (0.06 s at 100 %/s)',
+    below.every(([e, P]) => e === '' && P === 1995.954) && below.map((x) => x[2]).join() === '0.02,0.06,0.02,0.06' && inRange.every(([e, P, w]) => e === '' && P === 1995.954 && w === null)
+      && shut.map((x) => x[0]).join('|') === '0.02|0.06' && shut.every(([, P]) => P === 2635.473), JSON.stringify(below.concat(inRange, shut)));
+}
+{
+  // item 30: a pipe between two valves closed at the start, which tables open, takes part at rest
+  const tbl = (pts) => quick(pts, 'open', '%', 'absolute');
+  const mk = (o2, t2, o3, t3, cav = 'none') => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(1000, 'kPa(a)') });
+    J(m, 'valve', 2, { elevation: q(0, 'm'), lossModel: 'opening', open: o2, char: 'linear', CvMax: 100, R: 50, surge: tbl(t2) });
+    J(m, 'valve', 3, { elevation: q(0, 'm'), lossModel: 'opening', open: o3, char: 'linear', CvMax: 100, R: 50, surge: tbl(t3) });
+    J(m, 'reservoir', 4, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(700, 'kPa(a)') });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000); pipe(m, 3, 3, 4, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 100, { cavitation: cav });
+    return m;
+  };
+  const out = (m) => {
+    const r = simulate(m), s2 = r.junctions[2].series, s3 = r.junctions[3].series, e = s2.m.length - 1;
+    return [Object.keys(r.pipes).join(','), +s2.m[e].toFixed(5), +s3.m[e].toFixed(5), +(s2.P2[0] / 1e3).toFixed(3), Math.max(...[...s2.m].slice(0, idx(r, 1)).map(Math.abs)), warned(r, 'surge.warn.restStart').length];
+  };
+  const ctl = out(mk(100, [[0, 100]], 100, [[0, 100]]));
+  const cases = [out(mk(0, [[0, 0], [0.05, 100]], 0, [[0, 0], [1, 100]])), out(mk(0, [[0, 0], [1, 100]], 0, [[0, 0], [0.05, 100]])), out(mk(0, [[0, 0], [1, 100]], 0, [[0, 0], [0.05, 100]], 'dvcm'))];
+  const none = mk(0, [[0, 0]], 0, [[0, 0]]); none.junctions[1].surge.use = false; none.junctions[2].surge.use = false;
+  const left = Object.keys(simulate(none).pipes).join(',');
+  check('item 30 P2 between two valves shut at the start, opened by their tables, in either order and with DVCM: at rest at 1000 kPa(a), no flow before 1 s, 18.95894 kg/s at the end as with both open (P2 was left out); without tables it stays out',
+    ctl[0] === '1,2,3' && cases.every((x) => x[0] === '1,2,3' && x[1] === ctl[1] && x[2] === ctl[2] && x[3] === 1000 && x[4] === 0 && x[5] === 1) && ctl[1] === 18.95894 && left === '1,3', JSON.stringify(cases.concat([ctl, left])));
+}
+{
+  // items 14, 15 and TODO d: the force sets of a pipe reversed
+  const closeJ2 = () => quick([[0, 100], [0.001, 0]]);
+  const one = (L = 100) => {
+    const m = base();
+    J(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(m, 'flow', 2, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out', surge: closeJ2() });
+    pipe(m, 1, 1, 2, L, 0.1, 0, 1000);
+    control(m, 0.01, 0.4, { cavitation: 'none' });
+    return m;
+  };
+  const pp = (r) => { const s = r.forces[0].series; return Math.max(...s) - Math.min(...s); };
+  const m = one();
+  m.solution.surge.forces = [{ name: 'F', kind: 'point', a: { pipe: 1, x: q(0, 'm') }, ambient: 'atm' }];
+  const ch = M.addScenario(m, 'base', 'C'); ch.overrides['p:1|length'] = q(150, 'm');
+  const gc = M.addScenario(m, ch.id, 'G'), gd = M.addScenario(m, ch.id, 'D'); gd.overrides['p:1|length'] = q(50, 'm');
+  const sids = ['base', ch.id, gc.id, gd.id];
+  const xs = () => sids.map((sid) => M.effective(m, sid).solution.surge.forces[0].a.x.value).join();
+  M.swapEnds(m.pipes[0]); M.reverseRefs(m, 1);
+  const after = xs(), pps = sids.map((sid) => pp(simulate(m, sid)));
+  M.swapEnds(m.pipes[0]); M.reverseRefs(m, 1);
+  const back = xs(), re = pp(simulate(JSON.parse(JSON.stringify(m)), ch.id));
+  check('item 14 a point set at J1 of a pipe reversed in the base stays at J1 in a scenario of 150 m, its child and a grandchild of 50 m (100, 150, 150, 50 m; the scenario had 100 m, 4989.411 N), and back at 0 m after a second reversal',
+    after === '100,150,150,50' && pps.every((x) => x === 0) && back === '0,0,0,0' && re === 0, `${after} ${pps} ${back} ${re}`);
+  const two = () => {
+    const x = base();
+    J(x, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(0, 'm'), surfP: q(2000, 'kPa(a)') });
+    J(x, 'flow', 2, { elevation: q(0, 'm'), Q: q(5, 'L/s'), dir: 'out', surge: closeJ2() });
+    J(x, 'branch', 3, { elevation: q(0, 'm') });
+    pipe(x, 1, 1, 3, 100, 0.1, 0, 1000); pipe(x, 2, 3, 2, 100, 0.1, 0, 1000);
+    control(x, 0.01, 0.4, { cavitation: 'none' });
+    x.solution.surge.forces = [{ name: 'F', kind: 'exit', a: { pipe: 1, x: q(0, 'm') }, b: { pipe: 2, x: q(100, 'm') }, discharge: 'down', ambient: 'atm' }];
+    return x;
+  };
+  const e = two(), c = M.addScenario(e, 'base', 'C'), p0 = pp(simulate(e));
+  M.swapEnds(e.pipes[1]); M.reverseRefs(e, 2);
+  const d1 = [e.solution.surge.forces[0].discharge, M.effective(e, c.id).solution.surge.forces[0].discharge].join(), p1 = pp(simulate(e));
+  M.swapEnds(e.pipes[1]); M.reverseRefs(e, 2);
+  const p2 = pp(simulate(e));
+  const f = two(), fc = M.addScenario(f, 'base', 'C');
+  fc.overrides['sol|surge.forces.0.discharge'] = 'down'; f.solution.surge.forces[0].discharge = 'auto';
+  M.swapEnds(f.pipes[1]); M.reverseRefs(f, 2);
+  const own = [fc.overrides['sol|surge.forces.0.discharge'], f.solution.surge.forces[0].discharge].join(), p3 = pp(simulate(f, fc.id));
+  check('item 15 an exit set discharging at the end of the last pipe follows its reversal (down → up, in the base and in a scenario with its own field) and keeps 4992.589 N peak to peak (no path before)',
+    d1 === 'up,up' && own === 'up,auto' && [p0, p1, p2, p3].every((x) => near(x, 4992.589, 1e-3)), `${d1} ${own} ${[p0, p1, p2, p3].map(f3)}`);
+  const res = [5, 4.99, 5.01].flatMap((x) => [0.01, 0.005].map((dt) => {
+    const k = one(); k.solution.surge.forces = [{ name: 'F', kind: 'point', a: { pipe: 1, x: q(x, 'm') }, ambient: 'atm' }];
+    control(k, dt, 0.4, { cavitation: 'none' });
+    const a = simulate(k); M.swapEnds(k.pipes[0]); M.reverseRefs(k, 1); const b = simulate(k);
+    return [x, dt, a.forces[0].a.i, b.forces[0].a.i, Math.round(pp(a)), Math.round(pp(b))];
+  }));
+  check('TODO d a point at 5 m of 100 m (ten sections, a tie) is the same station either way of the pipe: 9982 N both (0 N after the reversal), and at 4.99 and 5.01 m too',
+    res.every((x) => x[4] === x[5]) && res[0][2] + res[0][3] === 10 && res[0][4] === 9982, JSON.stringify(res));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

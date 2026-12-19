@@ -45,6 +45,8 @@ PumpIt.i18n.add('en', {
       bigGas: 'Pipe P{id}: its free gas passes 10 % of the volume of a section at station {i} from {t} s on; the discrete gas cavity model loses accuracy.',
       bigGasJunction: 'Junction J{id}: its free gas passes 10 % of the volume of a section next to it from {t} s on; the discrete gas cavity model loses accuracy.',
       fourScale: 'Pump J{id}: its four-quadrant table is scaled by c_H = {cH} and c_B = {cB} to meet its steady state; beyond 5 % the table and the curves of the pump disagree.',
+      belowRange: '{ctype} valve J{id} needs from {t} s a Cv of {cv}, below the least of its characteristic ({min}, at the smallest opening): no opening gives it, so its opening is not given while it lasts (the ideal valve still holds its set point).',
+      restStart: 'Pipes {list}: isolated in the steady state behind {gates}, which the run may open, they start at rest at the highest grade line beside those elements ({h} m). Their first waves depend on that start.',
       decelRange: 'Check valve J{id}: the deceleration of {ad} m/s² at {t} s is outside its table; the valve takes the end value of the table.',
       discNotOpen: 'Check valve J{id}: the pressure difference of the steady state does not hold its disc fully open, so the disc moves from the first step (an artificial transient).',
       root: 'Junction J{id}: an equation of its boundary did not converge at {t} s; the step goes on with the last value.',

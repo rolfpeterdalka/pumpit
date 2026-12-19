@@ -20,6 +20,10 @@
     const x = char === 'equalPct' ? 1 + Math.log(r) / Math.log(R) : r;
     return Math.min(1, Math.max(0, x));
   }
+  // a Cv that no opening gives: above 0 and below the least of an equal percentage characteristic (Cvmax/R, at the
+  // smallest opening). The ideal valve holds its set point there, but the real one would be shut: its opening is not given
+  // (item 37 of the review of ba4ac5e; in the water hammer, item 29 of the review of 3ceb0df)
+  const belowRange = (char, CvMax, R, Cv) => char === 'equalPct' && R > 1 && Cv > 0 && Number.isFinite(Cv) && Cv < (CvMax / R) * (1 - 1e-9);
   // the Cv of a valve by opening, and whether it is shut
   const openingCv = (j) => cvAtOpening(j.char, j.CvMax, j.R, j.open / 100);
   const shutByOpening = (j) => j.lossModel === 'opening' && !(j.open > 0);
@@ -31,6 +35,15 @@
     if (j.lossModel === 'opening') return cvLoss(openingCv(j));
     if (j.lossModel === 'Kv') return (m) => { const Qh = Math.abs(m) / rho * 3600; return Math.sign(m) * (rho / 1000) * (Qh / j.Kv) ** 2 * 1e5; };
     return kFn;
+  }
+
+  // A check valve opens again at its set difference itself (T-25), within the rounding of the pressures Pa and Pb on its
+  // two sides: 300 kPa(a) against 200 kPa(a) stayed shut on a setting of 100 kPa, and 0.002 Pa more opened it (item 56 of
+  // the review of ba4ac5e); without a setting the margin of 1 mPa keeps it from chattering on a difference that is zero
+  // but for rounding. The steady state, the time simulation and every model of the water hammer share it (the check
+  // valve by deceleration asked 1 mPa beyond the setting and stayed shut at it; item 23 of the review of 3ceb0df)
+  function checkReopens(dP, dPopen, Pa, Pb) {
+    return dPopen > 0 ? dP >= dPopen - 1e-9 * Math.max(Math.abs(Pa), Math.abs(Pb)) : dP > 1e-3;
   }
 
   // checklist entries of the valve loss model
@@ -234,7 +247,7 @@
 
   PumpIt.junctionTypes.shared = {
     LOSS_FIELDS, keepsOnRetype, valveTime, gasTemperature, K_SPACE, CHARS, cvAtOpening, openingOfCv, openingCv, shutByOpening, checkCharacteristic,
-    valveLoss, checkValveLoss, equivalentCv, flowCv, restCv, inlineValveResult, dischargeResults, pipeEndK,
+    valveLoss, checkValveLoss, checkReopens, belowRange, equivalentCv, flowCv, restCv, inlineValveResult, dischargeResults, pipeEndK,
     gasValveK, valveK: gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

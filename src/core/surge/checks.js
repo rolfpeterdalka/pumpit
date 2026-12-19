@@ -7,8 +7,9 @@
 //           ≤ 0, open), a_d is minus the least-squares slope of V(t) over the last max(2, round(τ_d/Δt) + 1) steps, the
 //           current one included and none before the last reopening (fewer than 2 points: a_d = 0; a positive slope: 0).
 //           V_R comes from the table in straight lines, its end values held beyond it (a caution). The valve stays open
-//           with the reverse flow and closes at once in the step where V < −V_R, the model of phase G1 with vClose = −V_R
-//           (in the same step when V_R = 0). It opens again as in phase G1, and the log keeps a_d and V_R
+//           with the reverse flow and closes at once in the step where V ≤ −V_R (G3-04), within 10⁻⁹ of V_R; with V_R = 0,
+//           in the step where V < 0, so that a valve at rest does not close. It opens again as in phase G1, at its set
+//           difference itself (JS.checkReopens), and the log keeps a_d and V_R
 //   swing   a swinging disc with its inertia (Thorley, 2004; Li and Liou, 2003): θ from the seat (0 closed, θ_max at its
 //           stop), I·d²θ/dt² = ΔP·A_d·r_p − (m_d − m_f)·g·r_cg·sin(θ + γ_c + φ) − W_c·r_c·sin(θ + γ_c + φ + δ) − (T_s0 +
 //           k_s·θ) − c·dθ/dt
@@ -183,10 +184,13 @@
                 if (ad < ads[0] || ad > ads[ads.length - 1]) net.warnOnce('caution', 'surge.warn.decelRange', { id: j.id, t: S.t, ad }, 'j:' + j.id);
               }
             }
-            if (inv && V < vc - 1e-9) { state = 'closed'; x = ctx.elementStep(e, CLOSED, S, st); }
+            // at the reverse velocity itself (G3-04: V ≤ −V_R): −0.1000000000002 m/s against 0.1 m/s kept it open, and the wave
+            // of its closure, about 100 kPa on each side, was lost (item 24 of the review of 3ceb0df). With V_R = 0, beyond
+            // zero, as before: a valve at rest stays open
+            if (inv && (vc < 0 ? V <= vc * (1 - 1e-9) : V < -1e-9)) { state = 'closed'; x = ctx.elementStep(e, CLOSED, S, st); }
           } else {
             x = ctx.elementStep(e, CLOSED, S, st);
-            if (x.P1 - x.P2 > dPopen + 1e-3) { state = 'open'; x = ctx.elementStep(e, OPEN, S, st); inv = false; vc = NaN; hist = []; }
+            if (PumpIt.junctionTypes.shared.checkReopens(x.P1 - x.P2, dPopen, x.P1, x.P2)) { state = 'open'; x = ctx.elementStep(e, OPEN, S, st); inv = false; vc = NaN; hist = []; }
           }
           if (!x.ok) net.rootFailed(j.id, S);
           ctx.elementWrite(e, x);

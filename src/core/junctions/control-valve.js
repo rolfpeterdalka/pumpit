@@ -136,6 +136,8 @@
       tracks: (j) => j.surgeControl === 'ideal' && JS.CHARS.includes(j.char) && j.CvMax > 0,
       rate: (j) => (j.surgeControl === 'ideal' && Number.isFinite(j.surgeRate) && j.surgeRate > 0 && JS.CHARS.includes(j.char) ? j.surgeRate / 100 : 0),
       openingOf: (j, Cv) => JS.openingOfCv(j.char, j.CvMax, j.R, Cv),
+      below: (j, Cv) => JS.belowRange(j.char, j.CvMax, j.R, Cv),
+      warnBelow: (j, Cv, ctx) => ({ ctype: j.ctype, id: j.id, cv: PumpIt.solver.util.fmtSI(Cv), min: PumpIt.solver.util.fmtSI(j.CvMax / j.R), t: ctx.t }),
       cvAt: (j, x) => JS.cvAtOpening(j.char, j.CvMax, j.R, x),
       validate(j, miss) {
         if (j.surgeControl !== 'ideal' || j.surgeRate === null || j.surgeRate === undefined) return;
@@ -221,7 +223,7 @@
       // a Cv below the least of an equal percentage characteristic (Cvmax/R, at the smallest opening) has no opening: the
       // ideal valve holds its set point, but the real one would be shut, and 0 % fired an event on the opening of a valve
       // that passes its flow (item 37 of the review of ba4ac5e)
-      const below = s === 'control' && j.char === 'equalPct' && j.R > 1 && cv > 0 && Number.isFinite(cv) && cv < (j.CvMax / j.R) * (1 - 1e-9);
+      const below = s === 'control' && JS.belowRange(j.char, j.CvMax, j.R, cv);
       vr.open = s === 'closed' ? 0 : s === 'open' ? 100 : below ? NaN : Number.isFinite(cv) || cv === Infinity ? 100 * JS.openingOfCv(j.char, j.CvMax, j.R, cv) : flows ? 100 : NaN;
       if (below) rc.warn('warning', t('junctions.control.warn.belowRange', { ctype: j.ctype, id: j.id, cv: fmtSI(cv), min: fmtSI(j.CvMax / j.R) }), 'j:' + j.id);
     }

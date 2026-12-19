@@ -637,8 +637,9 @@
         const cav = new Set(ports.filter((pt) => pt.dry && pt.pipe.V[pt.i] > 0 && BD().dryCavity(pt, S, false)));
         // the flows of the ports into the tank with its volume at V: the surface at its level, an uncovered end closed
         // while it would draw from the tank, its station in a cavity when the column leaves it
-        // (given: the flows of the ports the surface uncovers within the step, which take the rest of the volume)
-        const flows = (V, write, given) => {
+        // (given: the flows of the ports the surface uncovers within the step, which take the rest of the volume; off: the
+        // ports it uncovers within the step, closed while they would draw whatever the level)
+        const flows = (V, write, given, off) => {
           const zs = levelOfV(V);
           // a closed tank full of liquid without a relief holds a pressure without limit: a large one here
           const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
@@ -647,7 +648,7 @@
             BD().level(net, pt, zs, true);
             if (cav.has(pt)) { if (write) BD().dryCavity(pt, S, true); continue; }
             let q = given && given.has(pt) ? given.get(pt) : BD().portQ(pt, Ps, sc).q;
-            const shut = !(given && given.has(pt)) && q < 0 && pt.zEnd >= zs - SHUT;
+            const shut = !(given && given.has(pt)) && q < 0 && (pt.zEnd >= zs - SHUT || !!(off && off.has(pt)));
             if (shut) q = 0; // uncovered: no liquid from the tank
             if (write && !(shut && BD().dryCavity(pt, S, true))) MOC().portSet(pt, pt.C - pt.B * q, q, q, 0);
             s += q;
@@ -658,7 +659,32 @@
         // gas volume expands with the outflow of one step is no artificial transient (review of b26d626, item 37)
         const r = S.test ? { x: st.V, ok: true } : BD().root((V) => V - st.V - k2 * (flows(V, false).s + st.q), st.V, 1e-9 * Math.max(T.Vmax, 1e-6));
         if (!r.ok && !S.test) net.rootFailed(j.id, S);
-        let V = r.x, mode = 'normal', over = st.over, deficit = st.deficit;
+        let V = r.x;
+        const band = 1e-9 * Math.max(T.Vmax, 1e-6);
+        const jumpV = (pt) => volumeAt(T, Math.min(T.H, Math.max(0, pt.zEnd + SHUT - T.zb)));
+        // the ports the surface uncovers within the step while they draw from the tank, beyond what the trapezoid can
+        // hold: the flow of the step before alone, over half the step, took more than the volume above them (50 mL of a
+        // tank with 20 mL above its connection, the level 1.5 mm below it, and an event on that level fired a wave in
+        // another line; item 12 of the review of 3ceb0df). Each draws its flow of the step before only until the surface
+        // reaches it, at the fraction θ of the step the net flow of the step before takes to get there, and none after
+        // (adj: what that takes off the trapezoid, (2θ − 1)·q of the port); the root is sought again with them closed
+        let off = null, adj = 0;
+        if (!S.test) {
+          const qOld = (pt) => MOC().portOld(pt)[0];
+          const same = (a, b2) => (a ? a.size : 0) === (b2 ? b2.size : 0) && (!a || [...a].every((x) => b2.has(x)));
+          for (let pass = 0; pass <= ports.length; pass++) {
+            const next = new Set(ports.filter((pt) => !cav.has(pt) && qOld(pt) < 0 && jumpV(pt) < st.V - band
+              && (off && off.has(pt) ? V <= jumpV(pt) + band : V < jumpV(pt) - band)));
+            if (same(off, next.size ? next : null)) break;
+            off = next.size ? next : null;
+            adj = 0;
+            if (off) for (const pt of off) adj += (2 * (st.q < 0 ? Math.min(1, ((st.V - jumpV(pt)) * rho) / (-st.q * S.dt)) : 1) - 1) * qOld(pt);
+            const r2 = BD().root((x) => x - st.V - k2 * (flows(x, false, null, off).s + st.q + adj), st.V, 1e-9 * Math.max(T.Vmax, 1e-6));
+            if (!r2.ok) net.rootFailed(j.id, S);
+            V = r2.x;
+          }
+        }
+        let mode = 'normal', over = st.over, deficit = st.deficit;
         if (V > T.Vmax) { mode = 'full'; V = T.Vmax; }
         else if (V < 0) { mode = 'empty'; V = 0; }
         // the surface uncovers ports that draw from the tank within the step: the flows jump where they close (SHUT above
@@ -673,21 +699,19 @@
         let given = null;
         if (!S.test && mode === 'normal') {
           const Ps = T.closed ? Math.min(gas(V, st.C).P, 1e12) : surfP();
-          const band = 1e-9 * Math.max(T.Vmax, 1e-6);
-          const jumpV = (pt) => volumeAt(T, Math.min(T.H, Math.max(0, pt.zEnd + SHUT - T.zb)));
           const drawAt = (pt, Vj) => { BD().level(net, pt, levelOfV(Vj), true); return Math.min(0, BD().portQ(pt, Ps, sc).q); };
-          const sw = ports.filter((pt) => !cav.has(pt) && Math.abs(jumpV(pt) - V) <= band && drawAt(pt, jumpV(pt)) < 0);
+          const sw = ports.filter((pt) => !cav.has(pt) && !(off && off.has(pt)) && Math.abs(jumpV(pt) - V) <= band && drawAt(pt, jumpV(pt)) < 0);
           if (sw.length) {
             V = Math.max(...sw.map(jumpV));
             given = new Map(sw.map((pt) => [pt, 0]));
-            const rest = (V - st.V) / k2 - st.q - flows(V, false, given).s;
+            const rest = (V - st.V) / k2 - st.q - adj - flows(V, false, given, off).s;
             const cap = sw.map((pt) => drawAt(pt, V)), total = cap.reduce((a, x) => a + x, 0);
             const share = total < 0 ? Math.min(1, Math.max(0, rest / total)) : 0;
             sw.forEach((pt, i) => given.set(pt, cap[i] * share));
           }
         }
-        const f = flows(V, true, given);
-        const Vt = st.V + k2 * (f.s + st.q);
+        const f = flows(V, true, given, off);
+        const Vt = st.V + k2 * (f.s + st.q + adj);
         if (mode === 'full') over += Math.max(0, Vt - T.Vmax);
         if (mode === 'empty') deficit += Math.max(0, -Vt);
         let C = st.C;

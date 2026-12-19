@@ -273,13 +273,16 @@
       Object.assign(nx, { P, V: Cg / u, out: o, net: into, ext });
     }
     const hasV = ports.length > 1 && !shape.node.kind.startsWith('fixed'), hasPs = !shape.node.isRes;
+    // a discharge to an outside pressure has its pipe on its inside whichever way the liquid goes, as in the steady
+    // results (item 13 of the review of 3ceb0df)
+    const discharges = () => shape.ext.length > 0 && Number.isFinite(shape.ext[0].Pext);
     const staticP = () => {
       const nd = shape.node, P0 = b.st.P;
       if (nd.kind === 'fixedStatic') return nd.value;
       let vin = 0;
       for (const pt of ports) {
         const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2;
-        if ((pt.down ? mm : -mm) >= 0) vin = Math.max(vin, Math.abs(mm) / (net.env.rho * p.A));
+        if ((pt.down ? mm : -mm) >= 0 || discharges()) vin = Math.max(vin, Math.abs(mm) / (net.env.rho * p.A));
       }
       return P0 - net.env.rho * vin * vin / 2;
     };
@@ -481,14 +484,15 @@
           for (const pt of ports) {
             const p = pt.pipe, i = pt.i, mm = (p.mU[i] + p.mD[i]) / 2, V = Math.abs(mm) / (net.env.rho * p.A);
             const into = pt.down ? mm : -mm;
-            if (into >= 0) vin = Math.max(vin, V); else vout = Math.max(vout, V);
+            if (into >= 0 || discharges()) vin = Math.max(vin, V);
+            if (into < 0) vout = Math.max(vout, V);
           }
         }
         const r = net.env.rho;
         const jr = { P0in: P0, P0out: P0, Pin: P0 - r * vin * vin / 2, Pout: P0 - r * vout * vout / 2, m: Math.abs(b.st.net), net: -b.st.net };
         if (nd.kind === 'fixedStatic') jr.Pin = jr.Pout = nd.value;
         // the outlet of a discharge is its outside pressure, as in the steady state (T-41)
-        if (shape.ext.length && Number.isFinite(shape.ext[0].Pext)) jr.Pout = jr.P0out = shape.ext[0].Pext;
+        if (discharges()) jr.Pout = jr.P0out = shape.ext[0].Pext;
         const out = { junction: jr };
         if (def.time && def.time.results === 'valves' && shape.ext.length) {
           const x = shape.ext[0], m = b.st.ext[0] || 0;
@@ -630,18 +634,28 @@
     const track = !!(device && s.tracks && s.tracks(jc));
     const rate = track && s.rate ? s.rate(jc) : 0;
     const rho = net.env.rho;
+    // the Cv of the loss along the flow, as the steady state (flowCv): a valve drawn against the flow has its opening
+    // too, which read 100 % before (review of b26d626, item 21). The Cv of its characteristic takes off the laminar
+    // correction of the K values, as the steady state does and as lawAtOpening puts it back (the opening of the Cv found
+    // was 2.4 % where the steady state gives 13.3 %, and a largest speed cut the flow by 94 %; item 22 of the review of
+    // ba4ac5e)
+    const cvAsked = (m, dP) => {
+      const Cv = PumpIt.junctionTypes.shared.flowCv(m, dP, rho);
+      return Number.isFinite(Cv) && lk.lamAt && m !== 0 ? Cv * Math.sqrt(lk.lamAt(m)) : Cv;
+    };
     const openingAsked = (m, dP, stt) => {
       if (stt === 'closed') return 0;
       if (stt === 'open') return 1;
-      // the Cv of the loss along the flow, as the steady state (flowCv): a valve drawn against the flow has its opening
-      // too, which read 100 % before (review of b26d626, item 21). No loss along the flow: the valve cannot hold its
-      // drop but fully open. The Cv of its characteristic takes off the laminar correction of the K values, as the steady
-      // state does and as lawAtOpening puts it back (the opening of the Cv found was 2.4 % where the steady state gives
-      // 13.3 %, and a largest speed cut the flow by 94 %; item 22 of the review of ba4ac5e)
-      const Cv = PumpIt.junctionTypes.shared.flowCv(m, dP, rho);
-      if (Number.isFinite(Cv)) return s.openingOf(jc, lk.lamAt && m !== 0 ? Cv * Math.sqrt(lk.lamAt(m)) : Cv);
+      const Cv = cvAsked(m, dP);
+      if (Number.isFinite(Cv)) return s.openingOf(jc, Cv);
+      // no loss along the flow: the valve cannot hold its drop but fully open
       return Math.abs(m) > 0 ? 1 : NaN;
     };
+    // a Cv asked for that no opening gives (JS.belowRange): the actuator goes to its smallest opening, from which a largest
+    // speed counts, and the ideal valve holds its set point, but the opening read is none, as in the steady state. It read
+    // 0 %, a condition on an opening of 0 % fired on a valve that passed 0.1 L/s, and its event started a wave of 640 kPa
+    // in another line (item 29 of the review of 3ceb0df)
+    const belowAsked = (m, dP, stt) => stt !== 'closed' && stt !== 'open' && !!s.below && s.below(jc, cvAsked(m, dP));
     // the law at an opening: a fixed valve of the Cv of its characteristic, built as a valve by its Cv is (a K at the area
     // of the pipe the flow comes from, with the laminar correction of the K values): the plain Cv relation gave six times
     // the flow of the same opening in a valve (item 5 of the review of f1e1e59)
@@ -666,7 +680,7 @@
     const b = {
       jid: j.id, j, jc, def, ports: [pin, pout].filter(Boolean), kind: 'element', e,
       // x: the opening of a device with a largest speed, at the start that of the steady state
-      st: { m: m0, P1: row0.P0in, P2: row0.P0out, V1: 0, V2: 0, state, value: NaN, x: track ? openingAsked(m0, row0.P0in - row0.P0out, state) : NaN },
+      st: { m: m0, P1: row0.P0in, P2: row0.P0out, V1: 0, V2: 0, state, value: NaN, x: track ? openingAsked(m0, row0.P0in - row0.P0out, state) : NaN, below: track && belowAsked(m0, row0.P0in - row0.P0out, state) },
       nx: null,
       fields: ['P1', 'P2', 'm'].concat(track ? ['x'] : []),
       reset() { lk = elementShape(net, jc, def, pr.in.id, pr.out.id); b.restart = false; },
@@ -707,13 +721,17 @@
         // a largest speed of the opening: further than rate·Δt from the opening of the step before, the opening goes only
         // that far towards the one asked for, and the valve is a fixed valve at that opening (its state stays that of its
         // control, which the opening follows)
-        let xo = NaN;
+        let xo = NaN, below = false;
         if (track) {
           const want = openingAsked(x.m, x.P1 - x.P2, stt), reach = rate * S.dt;
           if (rate && Math.abs(want - st.x) > reach) {
             xo = st.x + Math.sign(want - st.x) * reach;
             x = elementStep(e, lawAtOpening(xo), S, st);
-          } else xo = want;
+          } else {
+            xo = want;
+            below = belowAsked(x.m, x.P1 - x.P2, stt);
+            if (below && !st.below && !S.test && s.warnBelow) net.warnOnce('warning', 'surge.warn.belowRange', s.warnBelow(jc, cvAsked(x.m, x.P1 - x.P2), { t: S.t }), 'j:' + j.id);
+          }
         }
         if (!x.ok) net.rootFailed(j.id, S);
         // a component whose curve, extrapolated beyond its last point, gives a gain: no valid result from this step on, as
@@ -727,11 +745,11 @@
           }
         }
         elementWrite(e, x);
-        b.nx = { m: x.m, P1: x.P1, P2: x.P2, V1: x.V1, V2: x.V2, state: stt, x: xo };
+        b.nx = { m: x.m, P1: x.P1, P2: x.P2, V1: x.V1, V2: x.V2, state: stt, x: xo, below };
       },
       commit() { b.st = b.nx; },
       stateName: () => b.st.state,
-      values(o) { o[0] = b.st.P1; o[1] = b.st.P2; o[2] = b.st.m; if (track) o[3] = 100 * b.st.x; },
+      values(o) { o[0] = b.st.P1; o[1] = b.st.P2; o[2] = b.st.m; if (track) o[3] = b.st.below ? NaN : 100 * b.st.x; },
       row() {
         const st = b.st, r = net.env.rho;
         // the static pressure of a side with the flow through the device, as its series records Ps1 (W-62): the mean of
@@ -743,7 +761,7 @@
         const out = { junction: jr };
         if (def.time && def.time.results === 'valves') {
           const JS = PumpIt.junctionTypes.shared;
-          out.valve = { Cv: JS.restCv(jc, st.m) ?? JS.flowCv(st.m, st.P1 - st.P2, r), open: track ? 100 * st.x : jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
+          out.valve = { Cv: JS.restCv(jc, st.m) ?? JS.flowCv(st.m, st.P1 - st.P2, r), open: track ? (st.below ? NaN : 100 * st.x) : jc.lossModel === 'opening' ? (jc.closed ? 0 : jc.open) : NaN };
         }
         return out;
       },

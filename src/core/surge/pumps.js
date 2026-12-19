@@ -296,12 +296,14 @@
     const driven = () => startable && speedMode && Number.isFinite(sTable);
     const turning = () => running || b.st.started || driven();
     // the speed shown and read by the conditions: none for a pump sizing a flow, which runs at no speed of its own (the
-    // steady state has none either; a condition on it was true at 0 % before: review of b26d626, item 14)
-    const sizing = j.state === 'on' && j.mode === 'fixedFlow';
+    // steady state has none either; a condition on it was true at 0 % before: review of b26d626, item 14). A flow of 0
+    // is a pump stopped, as in the steady state and the time simulation (pump.js time.isOn): 0 %, not unknown, so that
+    // a condition on a speed below 1 % fires (item 16 of the review of 3ceb0df)
+    const sizing = j.state === 'on' && j.mode === 'fixedFlow' && !!j.fixedFlow && j.fixedFlow.value > 0;
     const speedPct = () => (turning() ? b.st.s * 100 : sizing ? NaN : 0);
     const rotorHead = () => {
       const st = b.st;
-      if (sizing) return j.fixedFlow && j.fixedFlow.value > 0 ? (st.P2 - st.P1) / (rho * g) : 0;
+      if (sizing) return (st.P2 - st.P1) / (rho * g);
       // a machine turning backwards with its four-quadrant data still holds the head of its law (the reading was 0 below
       // zero speed, and a condition on a head under 1 m fired at 20 m; item 25 of the review of ba4ac5e); stopped, none
       if (!turning() || !(st.s > 0 || (four && st.s < 0))) return 0;
@@ -468,7 +470,7 @@
           // Hrotor: the head of its impeller, which a condition on the head of the pump reads (T-40): none stopped or at a
           // fixed flow of zero, its shutoff head held by its check, otherwise the difference across it (the 50 m a closed
           // stopped pump holds started a table; item 21 of the review of ba4ac5e)
-          pump: { speed: speedPct(), Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g), Hrotor: rotorHead() },
+          pump: { speed: speedPct(), m: st.m, Q: st.m / rho, dH: (st.P2 - st.P1) / (rho * g), Hrotor: rotorHead() },
         };
       },
     };

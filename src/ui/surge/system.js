@@ -165,7 +165,7 @@
       const p = pipes.find((x) => x.id === (o && o.pipe));
       const n = p ? nOf(p.id) : NaN;
       if (!p || !(n > 0) || !(o.x && Number.isFinite(o.x.value) && U.has('length', o.x.unit))) return '—';
-      const L = U.toSI(p.length.value, p.length.unit, 'length'), i = SG().forces.stationOf(U.toSI(o.x.value, o.x.unit, 'length'), L, n);
+      const L = U.toSI(p.length.value, p.length.unit, 'length'), i = SG().forces.stationOf(U.toSI(o.x.value, o.x.unit, 'length'), L, n, SG().forces.backOf(p));
       return tx('forceStation', { i, n, x: F.fmt(L * i / n, 5) });
     };
     // the station of the end that discharges, as the set fixes it or the run deduces it (W-57, W-72): the end the path
@@ -176,7 +176,7 @@
       const na = pa ? nOf(pa.id) : NaN, nb = pb ? nOf(pb.id) : NaN;
       if (!A || !B || !(na > 0) || !(nb > 0) || !(fs.a.x && Number.isFinite(fs.a.x.value) && U.has('length', fs.a.x.unit))) return '—';
       const La = U.toSI(pa.length.value, pa.length.unit, 'length'), Lb = U.toSI(pb.length.value, pb.length.unit, 'length');
-      const ia = SG().forces.stationOf(U.toSI(fs.a.x.value, fs.a.x.unit, 'length'), La, na);
+      const ia = SG().forces.stationOf(U.toSI(fs.a.x.value, fs.a.x.unit, 'length'), La, na, SG().forces.backOf(pa));
       const path = A === B ? null : SG().forces.pathOf(eff, A, B, SG().forces.enterFor(fs));
       if (A !== B && !path) return '—';
       const i = SG().forces.exitEnd({ i: ia, x: U.toSI(fs.a.x.value, fs.a.x.unit, 'length'), L: La }, { n: nb }, path, fs.discharge);
