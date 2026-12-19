@@ -112,6 +112,11 @@
           if (into >= 0) { inflow += into; vin = Math.max(vin, Math.abs(r.V)); } else { outflow -= into; vout = Math.max(vout, Math.abs(r.V)); }
         }
         let P0 = Pn(nd.ix);
+        // a discharge (an exit valve, a spray) has its pipe on its inside whichever way the liquid goes: its inlet static
+        // pressure takes the velocity of that pipe both ways, as in the compressible mode. A flow from outside left it at
+        // rest, its stagnation pressure, 9.5 kPa above the end of its pipe, which fired an event (item 13 of the review of
+        // 3ceb0df)
+        if (links.some((l) => l.kind === 'ext' && l.jid === j.id)) vin = Math.max(vin, vout);
         if (nd.isRes) { P0 = nd.value; vin = vout = 0; } // at the liquid surface, at rest
         const zr = nd.isRes ? nd.z : z;
         const jr = {

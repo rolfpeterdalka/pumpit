@@ -177,15 +177,18 @@
   // is the model of the scenario as it is, special conditions included (§4.4); the tables apply from step 1. In step 0 a
   // tank or a vessel whose state is unknown is a free node, without pressure and without flow of its own, at the
   // elevation of its lowest connection (§6.6, item 2 of D.10).
+  // does a table of jt apply in the step k at the time t? Not in the first step (the model as it is, T-06); the first
+  // step solved again at the crossing of an event at its own time (k = 0.5) applies the tables of the events only: a table
+  // by the clock starts at step 1, and another network lost its first sample (item 33 of the review of ba4ac5e). The
+  // relief pressure of a tank, which the gas takes before the model is built, follows the same rule (item 4 of the review
+  // of 3ceb0df: it took the clock table at the start)
+  const applies = (plan, jt, k, t) => k > 0 && !(k < 1 && jt.start === 'time' && TB().sameTime(t, plan.t0));
   function stepModel(plan, view, k, t, levels, sink) {
     const m = JSON.parse(plan.json);
     const byId = new Map(m.junctions.map((j) => [j.id, j]));
     if (k > 0) {
       for (const jt of plan.jts) {
-        // the first step solved again at the crossing of an event at its own time (k = 0.5) applies the tables of the
-        // events only: a table by the clock starts at step 1 (T-06), and another network lost its first sample (item 33 of
-        // the review of ba4ac5e)
-        if (k < 1 && jt.start === 'time' && TB().sameTime(t, plan.t0)) continue;
+        if (!applies(plan, jt, k, t)) continue;
         const s = view.trig.get(jt.jid);
         const tb = tableOf(jt, s);
         if (!tb) continue;
@@ -233,5 +236,5 @@
     for (const f of ['tank', 'vessel', 'connBy', 'liquidElev', 'time', 'gasT']) delete j[f];
   }
 
-  PumpIt.time = Object.assign(PumpIt.time || {}, { inputs: { BASES, INTERP, RESUMES, active, regimeOf, quantityOf, specialOf, check, prepare, tableOf, tauOf, stepModel } });
+  PumpIt.time = Object.assign(PumpIt.time || {}, { inputs: { BASES, INTERP, RESUMES, active, regimeOf, quantityOf, specialOf, check, prepare, tableOf, tauOf, applies, stepModel } });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -130,7 +130,7 @@
     // network saw the relief of the step before (review of d581ce0, H3)
     if (k > 0) {
       for (const jt of P.jts) {
-        if (jt.what !== 'pMax' || !P.tankIndex.has(jt.jid)) continue;
+        if (jt.what !== 'pMax' || !P.tankIndex.has(jt.jid) || !TM.inputs.applies(P, jt, k, t)) continue;
         const s = inForce(st).get(jt.jid), tb = TM.inputs.tableOf(jt, s);
         if (tb) st.pMax[P.tankIndex.get(jt.jid)] = TM.tables.valueAt(tb, TM.inputs.tauOf(jt, s, t), jt.o).v;
       }
@@ -579,14 +579,19 @@
       });
       return best;
     };
+    // The other tanks are watched while a step between is solved at the time a connection of one is uncovered: one of
+    // them may uncover a connection before it (another tank of the network took 40 L where 25 L stood above its
+    // connection; item 5 of the review of 3ceb0df). And the connections the liquid leaves by in the iteration before
+    // count too: a withdrawal a table starts left the tank at rest at the start, and the iterations turned between the
+    // connection open and shut up to the limit (item 11)
+    let sol = null;
     for (let it = 1; it <= P.maxIter; it++) {
       const hbar = h.map((x, i) => (hPrev[i] + x) / 2);
-      if (!fixed) {
-        const s = split(hbar, null, null);
-        if (s) return { ok: true, split: s };
-      }
+      const s0 = split(hbar, sol, null);
+      if (s0) return { ok: true, split: s0 };
       const out = solveStep(P, st, k, t, hbar, prev, sink);
       if (!out.ok) return out;
+      sol = out.sol;
       let conv = true;
       const lims = P.tanks.map((T, i) => {
         const Vend = st.V[i] + dt * tankFlows(T, out.sol).Qnet;
@@ -598,9 +603,19 @@
         return L;
       });
       if (conv) {
-        if (!fixed) {
-          const s = split(hbar, out.sol, lims.map((L, i) => P.tanks[i].zb + L.h));
-          if (s) return { ok: true, split: s };
+        const s = split(hbar, out.sol, lims.map((L, i) => P.tanks[i].zb + L.h));
+        if (s) return { ok: true, split: s };
+        // the step between: what left the tank by then is what stood above the connection. Its time was found with the
+        // flows at the end of the interval; a table that takes more at the time of the step between (20 L/s, where 10 L/s
+        // at the end gave 4 s) uncovers it sooner, at the time that volume gives with those flows (2 s; 80 L went out
+        // where 40 L stood, 40 L of them a deficit; item 6 of the review of 3ceb0df)
+        if (fixed) {
+          const i = fixed.i, T = P.tanks[i], Q = tankFlows(T, out.sol).Qnet, Vend = st.V[i] + dt * Q;
+          const d = TM.tanks.levelOf(T, fixed.V) - TM.tanks.levelOf(T, Math.max(Vend, 0));
+          if (Q < 0 && Vend < fixed.V && !(d <= P.absTol || d <= P.relTol * Math.abs(lims[i].h))) {
+            const ts = t0 + (fixed.V - st.V[i]) / Q;
+            if (ts > t0 && ts < t) return { ok: true, split: { t: ts, i, V: fixed.V } };
+          }
         }
         out.lims = lims;
         return out;
@@ -746,33 +761,63 @@
     if (n.cond) return !neg ? n.cond : NOT_OP[n.cond.op] ? Object.assign({}, n.cond, { op: NOT_OP[n.cond.op] }) : null;
     return n.op === 'not' && Array.isArray(n.of) && n.of.length === 1 ? single(n.of[0], !neg) : null;
   }
-  function crossing(P, st, Vn, tk, tn, tanks) {
-    const found = [];
-    for (const jt of P.jts) {
-      if (st.held && st.held.has(jt.jid)) continue; // (its table waits for the next step of the clock: fireEvents)
-      const e = TM.events.armed(jt, st.trig.get(jt.jid));
-      const c0 = e < 0 ? null : jt.conds[e];
-      const pc = c0 && c0.node ? single(c0.node) : c0;
-      if (!pc || pc.node || pc.second || !LEVELS.includes(pc.q) || !P.tankIndex.has(pc.id)) continue;
+  function crossing(P, st, Vn, tk, tn, tanks, sol, model) {
+    const found = [], tol = 1e-9 * (tn - tk);
+    // a comparison on the level or the volume of a tank over the step: its truth at tk and, where it changes before tn,
+    // the time and its truth after; null for another one, which the step reads as it is
+    const leaf = (pc) => {
+      if (!pc || pc.node || pc.second || !LEVELS.includes(pc.q) || !P.tankIndex.has(pc.id)) return null;
       const i = P.tankIndex.get(pc.id), T = P.tanks[i];
       const val = (V) => (pc.q === 'tankVolume' ? V : (pc.q === 'surfaceElev' ? T.zb : 0) + TM.tanks.levelOf(T, V));
       // the two ends compared as the events compare (valueOf): a level of 0.30000000000000004 m is not above 0.30 m, and
       // 0.7999999999999999 m reaches 0.8 m (items 41 and 63 of the review of ba4ac5e)
       const a = TM.events.snap(val(st.V[i]), pc.v), b = TM.events.snap(val(Vn[i]), pc.v);
-      if (a === b || TM.events.compare(pc.op, a, pc.v) || !TM.events.compare(pc.op, b, pc.v)) continue;
-      // the volume of the threshold (a level within the tank, since the condition holds at Vn and not at V_k)
+      const at = TM.events.compare(pc.op, a, pc.v), after = TM.events.compare(pc.op, b, pc.v);
+      if (a === b || at === after) return { at };
+      // the volume of the threshold (a level within the tank, since the comparison changes between V_k and Vn)
       const Vth = pc.q === 'tankVolume' ? pc.v : TM.tanks.volumeOf(T, Math.min(T.H, Math.max(0, pc.v - (pc.q === 'surfaceElev' ? T.zb : 0))));
       const Q = tanks[i].Qnet;
-      if (!(Q !== 0)) continue;
+      if (!(Q !== 0)) return { at };
       const t = tk + (Vth - st.V[i]) / Q;
       // at the step of the clock itself too: its tables then hold from it on (review of b26d626, item 19: the step there
       // was solved with the tables before, and a whole step of flow went in beyond the level)
       // (and at tk itself, a level that stands at the threshold of a strict comparison and moves through it: it was left
       // to the next step of the clock, and a tank took 4 m³ beyond its level; item 25 of the review of f1e1e59)
-      if (t >= tk - 1e-9 * (tn - tk) && t <= tn + 1e-9 * (tn - tk)) found.push({ t: Math.min(Math.max(t, tk), tn), jt, e });
+      if (!(t >= tk - tol && t <= tn + tol)) return { at };
+      return { at, after, t: Math.min(Math.max(t, tk), tn) };
+    };
+    const byTank = new Map(tanks.map((x) => [x.jid, x]));
+    for (const jt of P.jts) {
+      if (st.held && st.held.has(jt.jid)) continue; // (its table waits for the next step of the clock: fireEvents)
+      const s = st.trig.get(jt.jid), e = TM.events.armed(jt, s);
+      const c0 = e < 0 ? null : jt.conds[e];
+      if (!c0) continue;
+      const pc = c0.node ? single(c0.node) : c0;
+      if (pc && !pc.node) {
+        // one comparison: the time its level reaches the threshold, the comparison false at tk and true at tn
+        const x = leaf(pc);
+        if (x && x.t !== undefined && x.after) found.push({ t: x.t, jt, e });
+        continue;
+      }
+      if (!c0.node) continue;
+      // an event of and, or and not on levels: the times its levels cross their thresholds, in order, and the first at
+      // which the whole event holds, in three values, its other comparisons as the step reads them. Only an event of one
+      // comparison was followed, so "A or B" fired at the next step of the clock and 80 L went into each tank beyond the
+      // level of A (item 7 of the review of 3ceb0df)
+      const S = { t: tk, ta: s.ta, sol, model, si: P.si, tank: (id) => byTank.get(id) };
+      const parts = new Map();
+      const walk = (n) => { if (n.cond) parts.set(n.cond, leaf(n.cond)); else (n.of || []).forEach(walk); };
+      walk(c0.node);
+      const holdsAt = (n, t) => {
+        if (n.cond) { const x = parts.get(n.cond); return !x ? TM.events.truth(n.cond, S) : x.t !== undefined && t >= x.t ? x.after : x.at; }
+        return TM.events.join(n.op, n.of.map((y) => holdsAt(y, t)));
+      };
+      const times = [...new Set([...parts.values()].filter((x) => x && x.t !== undefined).map((x) => x.t))].sort((p, q) => p - q);
+      const t = times.find((x) => holdsAt(c0.node, x) === true);
+      if (t !== undefined) found.push({ t, jt, e });
     }
     if (!found.length) return null;
-    const t = Math.min(...found.map((x) => x.t)), tol = 1e-9 * (tn - tk);
+    const t = Math.min(...found.map((x) => x.t));
     return { t, fired: found.filter((x) => x.t - t <= tol).map(({ jt, e }) => ({ jt, e })) };
   }
 
@@ -821,7 +866,10 @@
     }
 
     // the step solved now: k of the clock, or the exact time of an event between k and k + 1 (sub, at tSub)
-    let sub = false, tSub = NaN;
+    // redo: the first step solved again at its own time with the tables of the events of a crossing there (k = 0.5), its
+    // sample still that of step 0: as a step between, run.indexOf(0) and run.snapshot(0) found no step 0 (review of
+    // 3ceb0df, TODO)
+    let sub = false, tSub = NaN, redo = false;
     // the phases seen at the crossings solved again at one time: a phase seen twice there is a cycle that never moves the
     // time on (two levels of on and off equal: each table makes the other condition true at once, and the run turned
     // forever at 2 s; item 32 of the review of ba4ac5e)
@@ -830,16 +878,16 @@
     // the step between solved now (centralStep)
     let tLast = P.t0, fixedEnd = null;
     function advance() {
-      if (!sub) st.held = null;
+      if (!sub && !redo) st.held = null;
       const tk = sub ? tSub : P.timeOf(k);
-      const kk = sub ? k + 0.5 : k; // a step between two of the clock is never the first one
+      const kk = sub || redo ? k + 0.5 : k; // a step between two of the clock is never the first one
       const central = P.method === 'central' && k > 0, implicit = P.method === 'implicit' && k > 0;
       const levels = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
       let out = central ? centralStep(P, st, k, tk, prev, sink, tLast, sub ? fixedEnd : null) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
       if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
       // a connection uncovered within the interval of the central method: the step between, at that time, comes first
       if (out.split) { sub = true; tSub = out.split.t; fixedEnd = out.split; return; }
-      if (k === 0 && !sub) {
+      if (k === 0 && !sub && !redo) {
         const err = resolveStart(P, st, R, out);
         if (err) return finish({ k, t: tk, reason: 'error', errors: [err] });
         // the first step again, with the tanks and vessels at the state found (own review of 8d6f206): their free node
@@ -860,7 +908,7 @@
       // the forward method: a relief or a vent that acts at tk (a relief pressure a table lowered there) lets the gas out
       // at tk, so the interval starts from the gas the step was solved with, and the log tells it at tk (review of b96997b,
       // item 4). A step that only confirms the valve of the interval before changes nothing
-      if (P.method === 'forward' && (k > 0 || sub)) {
+      if (P.method === 'forward' && (k > 0 || sub || redo)) {
         out.gas.forEach((g, i) => {
           if (!g || !g.valve) return;
           st.C[i] = g.C;
@@ -884,17 +932,26 @@
       const logN = R.events.length;
       if (!last) fireEvents(P, st, R, out, tk, tanks);
       // the events seen at a step of the clock wait for the next one also through the steps between
-      if (!sub) {
+      if (!sub && !redo) {
         st.held = new Map();
         for (const [id, x] of raw) if (JSON.stringify(st.trig.get(id)) !== JSON.stringify(x)) st.held.set(id, x);
       }
       // the end of the interval this step stands for: the next step of the clock, or with the exact time of events the
       // crossing of a level before it (forward method)
-      let tn = last ? tk : P.timeOf(k + 1), cross = null;
+      let tn = last ? tk : P.timeOf(k + 1), cross = null, uncover = null;
+      // a connection of a tank uncovered before the end of the interval (the forward method): the interval stops there
+      // (item 40 of the review of ba4ac5e). It comes first, so that the crossings of the events are sought within that
+      // interval, at the volumes it reaches: the level was taken on below the connection, and a level "below" the
+      // connection, which it never was, fired there (item 8 of the review of 3ceb0df)
+      if (P.method === 'forward' && !last) {
+        uncover = uncovering(P, st.V, out.sol, tk, tn);
+        if (uncover) tn = uncover.t;
+      }
       if (P.exact && !last) {
         const Vn = P.tanks.map((T, i) => limit(T, st.V[i] + (tn - tk) * tanks[i].Qnet).V);
-        cross = crossing(P, st, Vn, tk, tn, tanks);
-        if (cross) tn = cross.t;
+        cross = crossing(P, st, Vn, tk, tn, tanks, out.sol, out.model);
+        // a crossing before the connection is uncovered comes first (the connection is sought again after it)
+        if (cross) { if (uncover && cross.t < tn - 1e-9 * (tn - tk)) uncover = null; tn = cross.t; }
         // the crossing at tk itself: its events fire there, and the step at tk is solved again with their tables before
         // the interval (nothing of this step is recorded yet)
         if (cross && tn <= tk) {
@@ -911,18 +968,11 @@
             return finish({ k, t: tk, reason: 'error', errors: [tr('core.time.eventLoop', { ids, t: fmtT(tk) })] });
           }
           loopSeen.add(seen);
-          // (the step of the clock stays one: solved again as itself, its sample not an exact one; the first step only
-          // as a step between, which is never the first one)
-          if (!sub && k === 0) { sub = true; tSub = tk; }
+          // (the step of the clock stays one: solved again as itself, its sample not an exact one; the first step with the
+          // tables of those events, which a first step never takes)
+          if (!sub && k === 0) redo = true;
           return;
         }
-      }
-      // a connection of a tank uncovered before the end of the interval (the forward method): the interval stops there
-      // (item 40 of the review of ba4ac5e)
-      let uncover = null;
-      if (P.method === 'forward' && !last) {
-        uncover = uncovering(P, st.V, out.sol, tk, tn);
-        if (uncover) { tn = uncover.t; cross = null; }
       }
       // the interval this step stands for: [t_k, t_k+1] with the forward method, [t_k−1, t_k] with the central and the
       // implicit ones (whose first step stands for no interval)
@@ -939,11 +989,14 @@
       TM.record.recordExtremes(R, tk, out.sol, tanks);
       TM.record.recordStepWarnings(R, tk, out.sol);
       if (sub || TM.record.isRecorded(k, P.N, P.saveEvery)) {
-        TM.record.recordSeries(R, k, tk, out.sol, tanks, P.jts.map((jt) => ({ jid: jt.jid, v: st.used.get(jt.jid) })), sub);
-        R.snaps.push({ k, sub, t: tk, levels: out.levels, press: out.press, vessels: out.vessels, trig, closed: [...st.closed], states: out.sol.states, tanks });
+        // a step between stands between two steps of the clock, the first of them recorded: k and k + 1 with the forward
+        // method, k − 1 and k with the central one, whose interval ends at step k (its split of the first interval read
+        // between steps 1 and 2; review of 3ceb0df, TODO)
+        TM.record.recordSeries(R, sub && central ? k - 1 : k, tk, out.sol, tanks, P.jts.map((jt) => ({ jid: jt.jid, v: st.used.get(jt.jid) })), sub);
+        R.snaps.push({ k, sub, again: redo, t: tk, levels: out.levels, press: out.press, vessels: out.vessels, trig, closed: [...st.closed], states: out.sol.states, tanks });
       }
       if (k === 0 && !sub) memoryCheck(P, R, out.sol);
-      tLast = tk;
+      tLast = tk; redo = false;
       // (a step between of the central method comes before step k, whose interval it splits: k is solved next)
       if (fixedEnd) { fixedEnd = null; sub = false; prev = out; return; }
       if (last) return finish(null);
@@ -1048,7 +1101,7 @@
         const s = R.snaps[i];
         if (!s) return null;
         const view = { trig: new Map(s.trig), closed: new Set(s.closed), press: s.press, vessels: s.vessels };
-        return TM.inputs.stepModel(P, view, s.sub ? s.k + 0.5 : s.k, s.t, s.levels, null);
+        return TM.inputs.stepModel(P, view, s.sub || s.again ? s.k + 0.5 : s.k, s.t, s.levels, null);
       },
     };
     return run;

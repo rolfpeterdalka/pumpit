@@ -143,23 +143,20 @@
     const jById = new Map(eff.junctions.map((j) => [j.id, j]));
     const pp = pipeData(eff, si, errors, warnings); // pipe data in SI
 
-    // laminar correction factor of the K values, against the Crane fT or the pipe's own turbulent f; continuous at Re_lam
-    // and Re_turb
+    // laminar correction factor of the K values, against the Crane fT or the pipe's own turbulent f (H.laminarKFactor:
+    // the loss continuous and growing with the flow through the transition)
     function kTerm(K, P, V) {
       if (!K) return 0;
       const aV = Math.abs(V);
       const base = K * rho * V * aV / 2;
       if (lamMode === 'none') return base;
       const Re = rho * aV * P.Dh / mu;
-      if (Re >= reTurb) return base;
       const fref = lamMode === 'craneFt' ? P.fT : P.fTurb;
       if (Re < reLam) {
         const lam = K * 32 * mu * V / (P.Dh * fref); // = K·(64/Re)/f_ref·ρV|V|/2, finite as V → 0
         return Math.abs(lam) > Math.abs(base) ? lam : base;
       }
-      const cl = Math.max(1, (64 / reLam) / fref);
-      const w = (Re - reLam) / (reTurb - reLam);
-      return base * ((1 - w) * cl + w);
+      return base * H.laminarKFactor(Re, fref, reLam, reTurb);
     }
 
     function pipeLoss(P, m, endK) {

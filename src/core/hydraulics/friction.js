@@ -64,6 +64,21 @@
   const EPS_CRANE = 0.0018 * 0.0254;
   const craneFT = (Dm) => fullyTurbulent(EPS_CRANE / Dm);
 
+  // The laminar correction factor of a K value at the Reynolds number Re, against the reference friction factor fref
+  // (Crane's f_T or the turbulent f of the pipe): laminar (64/Re)/fref, at least 1; turbulent 1. In the transition the
+  // loss K·factor·ρV²/2 goes in a straight line in Re from its laminar value at reLam to its turbulent one at reTurb, so it
+  // is continuous and grows with the flow. The factor in a straight line multiplied the square of the velocity, and the
+  // loss fell as the flow rose over part of the transition: a line brought back to its pressure found another root, 25 %
+  // below the first (item 25 of the review of 3ceb0df). Where the laminar loss at reLam passes the turbulent one at
+  // reTurb (a very large pipe, a narrow transition), the loss holds there until the turbulent one reaches it
+  function laminarKFactor(Re, fref, reLam = 2300, reTurb = 4000) {
+    if (Re < reLam) return Math.max(1, (64 / Re) / fref);
+    const dL = Math.max(1, (64 / reLam) / fref) * reLam * reLam, dT = reTurb * reTurb;
+    if (dT < dL) return Math.max(1, dL / (Re * Re));
+    if (Re >= reTurb) return 1;
+    return (dL + (dT - dL) * (Re - reLam) / (reTurb - reLam)) / (Re * Re);
+  }
+
   // Hazen-Williams: V = k·C·Rh^0.63·S^0.54 (SI) → S (m/m). Classic exponents; k = 0.848684 was calibrated
   // against recorded reference results (inferred; the classic 0.8492 gives a loss about 0.1% lower)
   const HW_K = 0.848684;
@@ -72,5 +87,5 @@
     return Math.pow(Math.abs(V) / (HW_K * C * Math.pow(Rh, 0.63)), 1 / 0.54);
   }
 
-  PumpIt.hyd = Object.assign(PumpIt.hyd || {}, { colebrook, frictionFactor, annulusLaminar, rectLaminar, fullyTurbulent, craneFT, EPS_CRANE, hazenWilliamsS, HW_K });
+  PumpIt.hyd = Object.assign(PumpIt.hyd || {}, { colebrook, frictionFactor, annulusLaminar, rectLaminar, fullyTurbulent, craneFT, EPS_CRANE, laminarKFactor, hazenWilliamsS, HW_K });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -184,11 +184,8 @@
   }
   // laminar correction of the K values (the factor of the incompressible kTerm, network.js)
   function kFactor(lam, Re) {
-    if (!lam || lam.mode === 'none' || Re >= lam.reTurb) return 1;
-    const fref = lam.mode === 'craneFt' ? lam.fT : lam.fTurb;
-    if (Re < lam.reLam) return max(1, (64 / Re) / fref);
-    const cl = max(1, (64 / lam.reLam) / fref), w = (Re - lam.reLam) / (lam.reTurb - lam.reLam);
-    return (1 - w) * cl + w;
+    if (!lam || lam.mode === 'none') return 1;
+    return H.laminarKFactor(Re, lam.mode === 'craneFt' ? lam.fT : lam.fTurb, lam.reLam, lam.reTurb);
   }
 
   // outlet of a duct for a mass flux G entering from the node `up`: { ok, P1, T1, M1, P2, T2, M2, f, Re, K, choked }
