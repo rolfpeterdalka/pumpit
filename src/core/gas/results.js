@@ -230,8 +230,16 @@
       // the K a valve would need for them (G-49); the drop over the inlet dynamic pressure where it chokes or adds pressure
       if (el && el.rel === 'duct' && el.d && !(el.d.L > 0) && m && !jr.choked && !(jn.in.isolated && jn.out.isolated)) {
         const dir = m > 0 ? 1 : -1, up = nodeOf(dir > 0 ? el.a : el.b), dn = nodeOf(dir > 0 ? el.b : el.a);
-        const Ke = Fw.elementK(cx, el.d, dir, up, Math.abs(m) / (el.d.A[dir > 0 ? 0 : 1] * (el.d.N || 1)), dn.P, dn.pk);
-        if (Number.isFinite(Ke)) jr.K = Ke;
+        // an open element without a loss between two equal sections, on the relation of its loss (not that of a control
+        // valve that controls), has no K to find: the 0 given, not the K the rounding of its pressures gives (1.5·10⁻⁸ for
+        // a valve of K 0 between pipes of 10 m, a Cv of 3.7 million that fired an event on a Cv above 100; item 2 of the
+        // review of 3ceb0df)
+        const ownLoss = el.mode === 'loss' || (el.con !== undefined && el.con === el.lossCon);
+        if (ownLoss && !(el.d.K[dir > 0 ? 0 : 1] > 0) && Math.abs(el.d.A[1] - el.d.A[0]) <= 1e-12 * el.d.A[0]) jr.K = 0;
+        else {
+          const Ke = Fw.elementK(cx, el.d, dir, up, Math.abs(m) / (el.d.A[dir > 0 ? 0 : 1] * (el.d.N || 1)), dn.P, dn.pk);
+          if (Number.isFinite(Ke)) jr.K = Ke;
+        }
       }
       // a generic component and a flow control valve read their volume flow at the node the gas comes from, at rest
       // (stagnation in the adiabatic model), as their curve and set flow are solved; the volume flow and the density of

@@ -100,6 +100,7 @@
         const s = Fw.ductOut(cx, d, -1, nb, -m / (d.A[1] * d.N));
         return s.ok ? na.P - Fw.outEq(cx, s, na.pk) : NaN;
       };
+      lk.lossCon = lk.con;
     }
     // the stagnation pressure of a node for the flow m through the area A (a node of static pressure, isothermal model)
     const stagOf = (nd, m, A) => (nd.pk === 'stagnation' || !(A > 0) ? nd.P : PumpIt.gas.flow.p0Of(cx, nd.P, PumpIt.gas.flow.machOf(cx, Math.abs(m) / A, nd.P, PumpIt.gas.flow.tempOf(cx, nd))));
@@ -107,6 +108,7 @@
     function tie(lk) {
       lk.mode = 'dP'; lk.value = 0;
       lk.con = (m, na, nb) => na.P - nb.P; lk.conScale = 'P';
+      lk.lossCon = lk.con; // (the relation of its loss, which a control valve that controls replaces)
     }
 
     // what a junction type sees while it builds its part of the gas network

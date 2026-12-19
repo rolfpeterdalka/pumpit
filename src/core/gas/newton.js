@@ -176,7 +176,7 @@
     }
     if (!first) return { ok: false, error: t('core.solver.diverged'), it: 0, hist, choked: [...choked] };
     choked.clear(); // a first flow too large does not make a pipe choked
-    let nrm = norm(R), fit = misfit(R), converged = n === 0 || fit.worst <= 1e-8, it = 0, haveJ = true;
+    let nrm = norm(R), fit = misfit(R), converged = n === 0 || fit.worst <= 1e-8, it = 0, haveJ = true, flat = 0;
     for (it = 1; it <= opts.maxIter && !converged; it++) {
       if (!haveJ) evaluate(x, R, J);
       const b = new Float64Array(n);
@@ -216,11 +216,17 @@
         // no decrease along the Newton direction: take the smallest step anyway (the residual may grow for a moment)
         if (!evaluate(xt, Rt, null)) return { ok: false, error: t('core.solver.diverged'), it, hist, choked: [...choked] };
         nt = norm(Rt); haveJ = false;
-      }
+        // the residual where it was after five such steps in a row: a numerical stall, which ends the attempt (not
+        // converged) so that the caller tries its other start. The adiabatic start from the static pressures of the
+        // isothermal solution held its residual for the 500 iterations, a page blocked for half a minute, where the start
+        // from the stagnation pressures converged in five (item 1 of the review of 3ceb0df)
+        flat = abs(nt - nrm) <= 1e-9 * nrm ? flat + 1 : 0;
+      } else flat = 0;
       x.set(xt); R.set(Rt); nrm = nt;
       fit = misfit(R);
       hist.push({ it, maxRel: fit.worst, step: a, norm: nt, worst: fit.who });
       if (fit.worst <= 1e-8) converged = true;
+      else if (flat >= 5) break;
     }
     // final state, with the derivatives (the review of devices and the results read them)
     evaluate(x, R, null);

@@ -220,13 +220,35 @@
     // A difference carries the rounding of both readings: 2.18 bar(a) less 218 kPa(a) is 2.9·10⁻¹¹ Pa, not zero, and a
     // difference > 0 cut a flow between two equal reservoirs (item 36 of the review of ba4ac5e); its scale is that of
     // the readings
-    const a = read(pc.q, pc, S), b = pc.second ? read(pc.q, pc.second, S) : 0, x = pc.second ? a - b : a;
+    // A flow whose mass flow is within the floor of the balance of a node (10⁻⁹ kg/s, the mass balance of the results)
+    // is at rest, and reads zero in mass, in volume and in velocity alike: a line between two equal pressures read
+    // 1.1·10⁻²⁴ kg/s, above a limit of zero, and its own table pressurized it to 17 L/s (item 21 of the review of 3ceb0df)
+    const rest = (y, ob) => (FLOWS.has(pc.q) && Number.isFinite(y) && Math.abs(massOf(pc.q, ob, S)) <= 1e-9 ? 0 : y);
+    const a = rest(read(pc.q, pc, S), pc), b = pc.second ? rest(read(pc.q, pc.second, S), pc.second) : 0, x = pc.second ? a - b : a;
     // A flow is found by the solver, its continuity closed to its tolerance, not to the rounding: the pipe before a valve
     // read 0.3999999974 kg/s where the one after it read 0.4, and a condition of at least 0.4 kg/s on the first never
-    // fired (item 65 of the review of ba4ac5e); a flow within 10⁻⁶ of the value is that value
+    // fired (item 65 of the review of ba4ac5e); a flow within 10⁻⁶ of the value is that value, its velocity and the flow
+    // of a machine too (a compressor at a fixed 20 L/s read 19.999999994 L/s, which its volume flow met and its pump
+    // flow did not; item 19). The pressures and the grade lines of the network carry the closure of its balances, 10⁻⁸
+    // in the compressible mode (R-40): two equal pipes at a junction read 1.5·10⁻⁴ Pa apart, a difference above zero, and
+    // a compressor held at a suction of 499 kPa(a) read 5·10⁻⁷ Pa below it (items 3 and 18); within 10⁻⁸ of the scale
+    // they are the value, and 1 Pa at 1 MPa still counts
     const scale = Math.max(Math.abs(x), Math.abs(pc.v), pc.second ? Math.max(Math.abs(a), Math.abs(b)) : 0);
-    const tol = pc.q === 'flowVol' || pc.q === 'flowMass' ? 1e-6 : 1e-12;
+    const tol = FLOWS.has(pc.q) ? 1e-6 : SOLVED.has(pc.q) ? 1e-8 : 1e-12;
     return Number.isFinite(x) && Number.isFinite(pc.v) && Math.abs(x - pc.v) <= tol * scale ? pc.v : x;
+  }
+  const FLOWS = new Set(['flowVol', 'flowMass', 'velocity', 'pumpFlow']);
+  const SOLVED = new Set(['pStatic', 'pStag', 'hgl', 'egl']);
+  // the mass flow behind a reading of a flow: that of the object, of the end of its inlet pipe for the velocity of a
+  // junction, of the machine for its flow
+  function massOf(q, x, S) {
+    const sol = S.sol;
+    if (q === 'velocity' && x.kind !== 'p') {
+      const r = x.inPipe !== null && x.inPipe !== undefined ? sol.pipes[x.inPipe] : null;
+      return r ? (x.inEnd === 'out' && r.mout !== undefined ? r.mout : r.m) : NaN;
+    }
+    const r = q === 'pumpFlow' ? sol.pumps[x.id] : x.kind === 'p' ? sol.pipes[x.id] : sol.junctions[x.id];
+    return r ? r.m : NaN;
   }
   // a number of a condition equal to its value but for the rounding is that value (valueOf, and the crossings of a level
   // between two steps: src/core/time/simulate.js)
@@ -254,12 +276,14 @@
     }
   }
   function truthNode(n, S) {
-    if (n.cond) return truth(n.cond, S);
-    const v = n.of.map((x) => truthNode(x, S));
+    return n.cond ? truth(n.cond, S) : join(n.op, n.of.map((x) => truthNode(x, S)));
+  }
+  // the truths of the parts of a combined event joined by its operator, in three values (truth)
+  function join(op, v) {
     const any = v.includes(true), unknown = v.includes(null), all = v.every((x) => x === true);
-    if (n.op === 'and') return v.includes(false) ? false : all ? true : null;
+    if (op === 'and') return v.includes(false) ? false : all ? true : null;
     const or = any ? true : unknown ? null : false;
-    return n.op === 'or' ? or : or === null ? null : !or;
+    return op === 'or' ? or : or === null ? null : !or;
   }
 
   // ---------- the named events of the model (§5.4): the same in every scenario
@@ -339,7 +363,7 @@
   PumpIt.time = Object.assign(PumpIt.time || {}, {
     events: {
       QUANTITIES, OPS, NUMERIC_OPS, STATE_OPS, STARTS, EVENTS, TABLES, JOINS, canDiffer, hasSecond, inRegime, valueCat, needsEnd, fits, objectOf, check,
-      prepare, valueOf, snap, truth, holds, compare, checkNamed, namedOk, findNamed, reach, prepareNamed, initial, armed, after,
+      prepare, valueOf, snap, truth, join, holds, compare, checkNamed, namedOk, findNamed, reach, prepareNamed, initial, armed, after,
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
