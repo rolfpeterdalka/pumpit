@@ -3682,5 +3682,260 @@ console.log('\nThe UX items of the TODO: sorting, finding, a profile through a j
   ok('U24 the arrows, Home and End run through the tabs, past a hidden one and round the ends, the selected tab alone in the order of the focus',
     seq.join(' ') === 'b/b/true d/d/true a/a/true d/d/true a/a/true d/d/true' && tabs[3].attrs['aria-selected'] === 'true' && tabs[3].tabIndex === 0 && tabs[0].tabIndex === -1 && tabs[0].attrs.role === 'tab', seq.join(' '));
 }
+// ------------------------------------------------------------ review of 3ceb0df: the interface
+console.log('\nReview of 3ceb0df: tables, restores, a paste after a reversal, a converted value and a press');
+{
+  const c9 = loadContext(['src/ui/namespace.js', 'src/ui/common/format.js', 'src/ui/common/dom.js', 'src/ui/common/num-cell.js']);
+  const P9 = c9.PumpIt, UI = P9.ui, M = P9.model, q = M.q;
+  const sections = [], built = [];
+  let confirmed = 0, answer = true;
+  UI.dialogs = { toast() {}, modal() {}, confirmBox: (t, x, o, fn) => { confirmed++; if (answer) fn(); } };
+  UI.canvas = { dropDraft() {} };
+  UI.scene3d = { carryView() {}, ensureVisible() {}, elevationM: () => 0 };
+  UI.inspector = { addSection: (kind, fn) => sections.push(fn) };
+  const div = () => new Node('div');
+  UI.forms = { section: div, hint: div, chk: div, sel: div, qty: div, num: div, readout: div, unitOptions: () => '', wrap: (k, p, l, ctl, opts) => { const d = div(); d.appendChild(ctl); d.opts = opts || {}; return d; } };
+  UI.pointTable = { build: (o) => { built.push(o); return div(); } };
+  UI.junctionTypes = { get: () => ({}) };
+  c9.navigator = { clipboard: { writeText: () => ({ catch() {} }) } };
+  const run = (f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c9, { filename: f });
+  run('src/ui/app/state.js');
+  const app = P9.app;
+  run('src/ui/app/editing.js');
+  run('src/ui/app/clipboard.js');
+  run('src/ui/time/data-section.js');
+  run('src/ui/surge/junction-section.js');
+  run('src/ui/inspector/value-convert.js');
+  Object.assign(app, { changed: () => { app.version++; }, pruneSelection() {}, renderAll() {}, save() {}, savePrefs() {}, recalc() {}, hitOf: (k) => ({ key: k }), okResults: () => null, timeOn: () => true, surgeOn: () => true, timeRun: () => null, surgeRun: () => null });
+  app.eff = () => M.effective(app.model, app.model.scenarios.current);
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));
+  const render = (id) => { const host = div(); built.length = 0; sections.forEach((fn) => { try { fn(host, id); } catch (e) { host.err = e; } }); return host; };
+  const pick = (id, v, jid) => { const sel = find(render(jid), id); sel.value = v; (sel.listeners.change || []).forEach((fn) => fn()); };
+  const table = (id, jid) => { render(jid); return built.find((b) => b.id === id); };
+  const restore = (id, jid) => find(render(jid), id).parent.opts.restore();
+  const tick = (jid) => { const c = find(render(jid), `td-${jid}-second`); c.checked = !c.checked; (c.listeners.change || []).forEach((fn) => fn()); };
+  const liquid = (m) => { m.system.fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') }; m.system.patm = q(101.325, 'kPa(a)'); };
+  const air = (m, mode) => Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+  // J1 → 10 m → J2 (a valve: linear, Cv 100, 50 %, or a plain junction) → 10 m → J3
+  const line = (j1, j2, P3, stop = 10) => {
+    const m = M.newModel();
+    liquid(m);
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(stop, 's'), step: q(1, 's'), method: 'forward' });
+    m.junctions.push(Object.assign(M.newJunction(j1.type, 1, 0, 0), { elevation: q(0, 'm') }, j1));
+    m.junctions.push(Object.assign(M.newJunction('valve', 2, 0, 0), { elevation: q(0, 'm'), lossModel: 'opening', CvMax: 100, char: 'linear', R: 50, open: 50 }, j2 || {}));
+    m.junctions.push(Object.assign(M.newJunction('pressure', 3, 0, 0), { elevation: q(0, 'm'), P: q(P3, 'kPa(a)'), ptype: 'stagnation' }));
+    for (const [id, a, b] of [[1, 1, 2], [2, 2, 3]]) { const p = M.newPipe(id, a, b); p.length = q(10, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); }
+    m.nextId = { p: 3, j: 4 };
+    return m;
+  };
+  const P500 = { type: 'pressure', P: q(500, 'kPa(a)'), ptype: 'stagnation' };
+  const flows = (sid = app.model.scenarios.current, f = 'm') => { const eff = M.effective(app.model, sid); if (!M.validate(eff).ok) return 'invalid'; return [...P9.time.run(eff).series.pipes[1][f]].map((x) => x.toFixed(9)).join(); };
+  const data = (jid, sid = app.model.scenarios.current, path = 'time') => M.getObj(M.effective(app.model, sid), 'j:' + jid)[path];
+  const start = (m) => { app.model = m; app.undoStack = []; app.redoStack = []; app.model.scenarios.current = 'base'; };
+  const clock = (t, v) => ({ use: true, what: 'open', basis: 'absolute', start: 'time', when: [], tables: [{ t, v, tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' });
+
+  // item 17: a closure by the clock at 5 and 6 s, tried after an event: an opening typed and typed back, or the unit of
+  // the times changed and back, and the clock again: 5 and 6 s, and the run of before
+  const trial = (edits) => {
+    start(line(P500, { time: clock([5, 6], [50, 0]) }, 400));
+    const f0 = flows();
+    pick('td-2-start', 'single', 2);
+    edits.forEach((x) => table('td-2-t0', 2).onChange(Object.assign({ yUnit: '%' }, x)));
+    pick('td-2-start', 'time', 2);
+    return [data(2).tables[0].t.join(), flows() === f0 && f0 !== 'invalid'];
+  };
+  const typed = trial([{ xs: [0, 1], ys: [50, 10], xUnit: 's' }, { xs: [0, 1], ys: [50, 0], xUnit: 's' }]);
+  const units = trial([{ xs: [0, 1 / 60], ys: [50, 0], xUnit: 'min' }, { xs: [0, 1], ys: [50, 0], xUnit: 's' }]);
+  const plain = trial([]);
+  ok('3ceb0df-17 a closure at 5 and 6 s tried after an event, an opening typed and back, the unit of the times to min and back, or no edit: by the clock again 5 and 6 s and the run of before (0 and 1 s, 11.736 L instead of 70.418 L)',
+    [typed, units, plain].every(([t, same]) => t === '5,6' && same), JSON.stringify([typed, units, plain]));
+  start(line(P500, { surge: clock([0.5, 0.6], [50, 0]) }, 400));
+  pick('sd-2-start', 'single', 2);
+  const sz = data(2, 'base', 'surge').tables[0].t.join();
+  table('sd-2-t0', 2).onChange({ xs: [0, 0.1], ys: [50, 10], xUnit: 's', yUnit: '%' });
+  table('sd-2-t0', 2).onChange({ xs: [0, 0.1], ys: [50, 0], xUnit: 's', yUnit: '%' });
+  pick('sd-2-start', 'time', 2);
+  const st = data(2, 'base', 'surge').tables[0].t.map((x) => +x.toFixed(12)).join();
+  ok('3ceb0df-17 … and the table of the water hammer: 0.5 and 0.6 s again after an edit typed back', sz === '0,0.1' && st === '0.5,0.6', `${sz} → ${st}`);
+
+  // item 20: a scenario with only its own opening (10 % at 6 s) follows the base to an event: 0 and 1 s, valid, the
+  // opening held through the 10 s of the run; one undo puts 5 and 6 s back, a redo the event again
+  start(line(P500, { time: clock([5, 6], [50, 0]) }, 400));
+  const S = M.addScenario(app.model, 'base', 'S').id;
+  M.setField(app.model, S, 'j:2', 'time.tables', [{ t: [5, 6], v: [50, 10], tUnit: 's', vUnit: '%' }]);
+  const I = M.addScenario(app.model, 'base', 'I').id;
+  M.setField(app.model, I, 'j:2', 'time.start', 'time', true);
+  M.setField(app.model, I, 'j:2', 'time.tables', [{ t: [5, 6], v: [50, 20], tUnit: 's', vUnit: '%' }]);
+  pick('td-2-start', 'single', 2);
+  const child = data(2, S), held = flows(S, 'Q');
+  const steady = (+held.split(',')[0]) * 1e3;
+  const valid = (sid) => M.validate(M.effective(app.model, sid)).ok;
+  const own = data(2, I);
+  app.undo();
+  const undone = data(2, S).tables[0].t.join();
+  app.redo();
+  ok('3ceb0df-20 the base to an event: the scenario with its own opening at 5 and 6 s takes 0 and 1 s (50 and 10 %), valid, its 11.7364 L/s held through the 10 s; one with its own start keeps 5 and 6 s; undo gives 5 and 6 s back, redo the event',
+    child.start === 'single' && child.tables[0].t.join() === '0,1' && child.tables[0].v.join() === '50,10' && held !== 'invalid' && held.split(',').every((x) => x === held.split(',')[0]) && near(steady, 11.7364, 1e-4)
+      && own.start === 'time' && own.tables[0].t.join() === '5,6' && undone === '5,6' && data(2, S).tables[0].t.join() === '0,1' && valid(S) && valid(I), `${JSON.stringify(child.tables)} ${steady} ${undone}`);
+  start(line(P500, { time: clock([0, 1], [50, 0]) }, 400));
+  const S2 = M.addScenario(app.model, 'base', 'S').id;
+  M.setField(app.model, S2, 'j:2', 'time.tables', [{ t: [0, 1], v: [50, 10], tUnit: 's', vUnit: '%' }]);
+  pick('td-2-start', 'dualSequential', 2);
+  const two = data(2, S2);
+  ok('3ceb0df-20 the base to two events in sequence: the scenario gets a second table from its own (one table for two events failed its checklist)',
+    two.tables.length === 2 && two.tables[1].v.join() === '50,10' && valid(S2), JSON.stringify(two.tables));
+
+  // item 26: a scenario that chose the level and typed 50 %: the dot of the quantity asks before it drops the numbers,
+  // and then gives the surface pressure of the base at 100 %; cancelled, the level stays
+  const tank = () => {
+    const m = line({ type: 'reservoir', liquidElev: q(1, 'm'), surfP: q(500, 'kPa(a)') }, { open: 100 }, 400, 3);
+    m.junctions[0].time = { use: true, what: 'surfP', basis: 'relative', start: 'time', when: [], tables: [{ t: [0, 1], v: [100, 100], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' };
+    start(m);
+    const sid = M.addScenario(app.model, 'base', 'S').id;
+    app.model.scenarios.current = sid;
+    pick('td-1-what', 'level', 1);
+    table('td-1-t0', 1).onChange({ xs: [0, 1], ys: [100, 50], xUnit: 's', yUnit: '%' });
+    return sid;
+  };
+  answer = false; confirmed = 0;
+  let sid = tank();
+  const typed50 = flows();
+  confirmed = 0;
+  restore('td-1-what', 1);
+  const kept = [data(1).what, data(1).tables[0].v.join(), flows() === typed50, confirmed];
+  answer = true; confirmed = 0;
+  sid = tank();
+  restore('td-1-what', 1);
+  const back = [data(1).what, data(1).tables[0].v.join(), flows() === flows('base'), confirmed, M.isOverridden(app.model, sid, 'j:1', 'time.what')];
+  ok('3ceb0df-26 the dot of the quantity of a scenario with a level of 50 % asks first: cancelled the level stays; confirmed the surface pressure at 100 % and the run of the base (500 and 250 kPa(a) reversed the flow)',
+    kept.join('|') === 'level|100,50|true|1' && back.join('|') === 'surfP|100,100|true|1|false', `${kept} / ${back}`);
+
+  // item 27: the dot of the basis converts the tables: 40 % of a steady opening of 50 % is an opening of 20 %
+  const valve = (path) => {
+    start(line(P500, { [path]: clock(path === 'time' ? [0, 1] : [0, 0.1], [50, 20]) }, 400, 3));
+    const s = M.addScenario(app.model, 'base', 'S').id;
+    app.model.scenarios.current = s;
+    const pre = path === 'time' ? 'td' : 'sd';
+    pick(`${pre}-2-basis`, 'relative', 2);
+    const rel = data(2, s, path).tables[0].v.join();
+    restore(`${pre}-2-basis`, 2);
+    return [rel, data(2, s, path).basis, data(2, s, path).tables[0].v.map((x) => +x.toFixed(9)).join(), path === 'time' ? flows() === flows('base') : true];
+  };
+  const tv = valve('time'), sv = valve('surge');
+  start(line(P500, { time: clock([0, 1], [50, 20]) }, 400, 3));
+  const s27 = M.addScenario(app.model, 'base', 'S').id;
+  app.model.scenarios.current = s27;
+  pick('td-2-basis', 'relative', 2);
+  table('td-2-t0', 2).onChange({ xs: [0, 1], ys: [100, 60], xUnit: 's', yUnit: '%' });
+  restore('td-2-basis', 2);
+  const own60 = data(2).tables[0].v.map((x) => +x.toFixed(9)).join();
+  ok('3ceb0df-27 the dot of the basis back to absolute converts: 100 and 40 % are 50 and 20 % again, the run of the base (9.4655 L/s as openings of 40 %), in the water hammer too; 60 % typed is 30 %',
+    tv.join('|') === '100,40|absolute|50,20|true' && sv.join('|') === '100,40|absolute|50,20|true' && own60 === '50,30', `${tv} / ${sv} / ${own60}`);
+
+  // items 9 and 10: a temperature column switched off counts as typed, and a row removed takes its own value away
+  const gasSource = (type, t, v, v2) => {
+    const m = line(type === 'reservoir' ? { type, liquidElev: q(0, 'm'), surfP: q(300, 'kPa(a)') } : { type, P: q(300, 'kPa(a)'), ptype: 'stagnation' }, null, 200, 3);
+    air(m, 'adiabatic');
+    m.junctions[0].time = { use: true, what: type === 'reservoir' ? 'surfP' : 'P', basis: 'absolute', start: 'time', when: [], tables: [{ t, v, tUnit: 's', vUnit: 'kPa(a)', v2, v2Unit: 'K' }], repeat: false, interp: 'step' };
+    start(m);
+  };
+  gasSource('reservoir', [0, 1, 2, 3], [300, 300, 300, 300], [300, 300, 900, 900]);
+  const g0 = flows();
+  tick(1);
+  answer = false; confirmed = 0;
+  pick('td-1-what', 'level', 1);
+  const asked = confirmed;
+  tick(1);
+  ok('3ceb0df-9 a quantity changed with the temperatures switched off asks first (they went without a word and 0.629907 kg/s at 2 s); cancelled, the column on again has 300, 300, 900 and 900 K and the run of before',
+    asked === 1 && data(1).what === 'surfP' && (data(1).tables[0].v2 || []).join() === '300,300,900,900' && flows() === g0 && g0 !== 'invalid', `${asked} ${data(1).tables[0].v2}`);
+  answer = true;
+  const removal = (k, hidden) => {
+    gasSource('pressure', [0, 2, 2, 3], [300, 310, 300, 300], [300, 300, 900, 900]);
+    if (hidden) tick(1);
+    const t = [0, 2, 2, 3].filter((_, r) => r !== k), v = [300, 310, 300, 300].filter((_, r) => r !== k), v2 = [300, 300, 900, 900].filter((_, r) => r !== k);
+    table('td-1-t0', 1).onChange(Object.assign({ xs: t, ys: v, xUnit: 's', yUnit: 'kPa(a)', op: { removed: k } }, hidden ? {} : { ys2: v2, y2Unit: 'K' }));
+    if (hidden) tick(1);
+    return [data(1).tables[0].v2.join(), flows()];
+  };
+  const r1 = [removal(1, true), removal(1, false)], r2 = [removal(2, true), removal(2, false)];
+  ok('3ceb0df-10 the row of 310 kPa(a) at 2 s removed with the temperatures off: 300, 900 and 900 K, as with them shown (300 K at 2 s before); the second row of 2 s removed: 300, 300 and 900 K',
+    r1[0][0] === '300,900,900' && r1[0][0] === r1[1][0] && r1[0][1] === r1[1][1] && r2[0][0] === '300,300,900' && r2[0][0] === r2[1][0] && r2[0][1] === r2[1][1], JSON.stringify([r1.map((x) => x[0]), r2.map((x) => x[0])]));
+
+  // item 22: a condition on the end of a pipe left out of a copy reads the same junction in the paste, however the pipe
+  // was reversed between the copy and the paste
+  const meter = () => {
+    const m = M.newModel();
+    liquid(m);
+    Object.assign(m.solution.time, { on: true, start: q(0, 's'), stop: q(3, 's'), step: q(1, 's'), method: 'forward' });
+    const J = (type, id, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(0, 'm') }, props));
+    J('pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation' }); J('pressure', 2, { P: q(300, 'kPa(a)'), ptype: 'stagnation' });
+    J('pressure', 3, { P: q(500, 'kPa(a)'), ptype: 'stagnation' });
+    J('flow', 4, { Q: q(10, 'L/s'), dir: 'out', time: { use: true, what: 'Q', basis: 'absolute', start: 'single', when: [{ q: 'pStag', obj: 'p:1', end: 'in', op: '>', value: q(400, 'kPa(a)') }], tables: [{ t: [0, 1], v: [10, 2], tUnit: 's', vUnit: 'L/s' }], repeat: false, interp: 'step' } });
+    for (const [id, a, b] of [[1, 1, 2], [2, 3, 4]]) { const p = M.newPipe(id, a, b); p.length = q(100, 'm'); p.geometry.d = q(0.1, 'm'); p.friction = { model: 'explicitF', f: 0.02 }; m.pipes.push(p); }
+    m.nextId = { p: 3, j: 5 };
+    start(m);
+  };
+  const atJ1 = (jid) => { const j = app.model.junctions.find((x) => x.id === jid), c = j.time.when[0], p = app.model.pipes.find((x) => x.id === 1); return c.obj === 'p:1' && (c.end === 'in' ? p.up : p.down) === 1; };
+  const copyOf = () => app.model.junctions.find((j) => j.id > 4 && j.type === 'flow').id;
+  meter(); app.selSet = new Set(['p:2']); app.copySelection(); app.reversePipe(1); app.paste();
+  const a1 = [atJ1(4), atJ1(copyOf())];
+  meter(); app.selSet = new Set(['p:2']); app.copySelection(); app.paste(); app.reversePipe(1);
+  const a2 = [atJ1(4), atJ1(copyOf())];
+  meter(); app.selSet = new Set(['p:2']); app.copySelection(); app.reversePipe(1); app.undo(); app.paste();
+  const a3 = [atJ1(4), atJ1(copyOf())];
+  ok('3ceb0df-22 a paste after P1 was reversed reads the end at J1 as the original does (it read J2, and drew 10 L/s instead of 2), and so a paste before the reversal and one after the reversal undone',
+    [a1, a2, a3].every((x) => x.join() === 'true,true'), JSON.stringify([a1, a2, a3]));
+
+  // item 28: a value converted is written with the digits that give it back: 300 kPa(a) to kgf/cm²(a) fires a limit of
+  // 300 kPa(a) still
+  const U = P9.units, x = UI.valueConvert.stored(U.fromSI(300000, 'kgf/cm²(a)', 'pressure'), 'kgf/cm²(a)', 300, 'kPa(a)', 'pressure', {});
+  const back300 = U.toSI(x, 'kgf/cm²(a)', 'pressure');
+  start(line({ type: 'pressure', P: q(x, 'kgf/cm²(a)'), ptype: 'stagnation' }, { time: { use: true, what: 'open', basis: 'absolute', start: 'single', when: [{ q: 'pStag', obj: 'j:1', end: 'out', op: '>=', value: q(300, 'kPa(a)') }], tables: [{ t: [0, 1], v: [50, 0], tUnit: 's', vUnit: '%' }], repeat: false, interp: 'step' } }, 200, 3));
+  const fired = P9.time.run(app.eff()).events.filter((e) => e.key === 'core.time.log.table.started').length;
+  app.model.junctions[0].P = q(299.999, 'kPa(a)');
+  const notFired = P9.time.run(app.eff()).events.filter((e) => e.key === 'core.time.log.table.started').length;
+  ok('3ceb0df-28 300 kPa(a) converted to kgf/cm²(a) is written so that it reads 300 kPa(a) again (3.05914863893 was 299 999.99999963 Pa) and the closure at 300 kPa(a) still fires; 1 Pa below it does not',
+    x !== 3.05914863893 && Math.abs(back300 - 300000) <= 1e-9 && fired === 1 && notFired === 0, `${x} → ${back300} Pa, ${fired} ${notFired}`);
+}
+{
+  // TODO c: a panel drawn again while one of its buttons is pressed (a calculation that ends meanwhile) waits for the
+  // click, which then reaches the button; the click's own redraw goes at once
+  const ls = {};
+  const on = (k) => (t, fn) => (ls[k + t] = ls[k + t] || []).push(fn);
+  const queue = [];
+  const ctx = vm.createContext({ console, PumpIt: { ui: {} }, document: { addEventListener: on('d:'), activeElement: null, querySelectorAll: () => [] }, setTimeout: (fn) => queue.push(fn) });
+  ctx.window = ctx; ctx.addEventListener = on('w:');
+  const matches = (n, sel) => sel.split(',').some((s) => { const r = /^([a-z]+)(?:\[(\w+)(?:="([^"]*)")?\])?$/.exec(s.trim()); return !!r && n.tag === r[1] && (!r[2] || (r[3] === undefined ? n[r[2]] !== undefined : n[r[2]] === r[3])); });
+  const node = (tag, parent, props = {}) => Object.assign({ tag, parent, contains(x) { for (let n = x; n; n = n.parent) if (n === this) return true; return false; },
+    closest(sel) { for (let n = this; n; n = n.parent) if (matches(n, sel)) return n; return null; }, matches(sel) { return matches(this, sel); } }, props);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/ui/common/focus-keep.js'), 'utf8'), ctx, { filename: 'focus-keep.js' });
+  const FK = ctx.PumpIt.ui.focusKeep;
+  const fire = (k, e) => (ls[k] || []).forEach((fn) => fn(e));
+  const drain = () => { while (queue.length) queue.shift()(); };
+  const host = node('div', null), len = node('input', host, { type: 'text', id: 'f-p_2-length' }), rev = node('button', host), pane = node('div', host);
+  let drawn = 0;
+  const redraw = () => { drawn++; };
+  // the length typed, then a press on "Reverse direction": the change of the field at the press, a run that ends during
+  // the press, the click, the release
+  fire('d:pointerdown', { target: rev });
+  fire('d:change', { target: len });
+  const atChange = FK.defer(host, redraw);
+  fire('w:change', {});
+  drain();
+  const late = FK.defer(host, redraw);
+  fire('d:click', { target: rev });
+  const own = FK.defer(host, redraw);
+  fire('d:pointerup', { target: rev });
+  drain();
+  const flushed = drawn;
+  fire('d:pointerdown', { target: pane });
+  const plain = FK.defer(host, redraw);
+  fire('d:pointerup', { target: pane });
+  drain();
+  ok('TODO c a redraw of the panel during a press on its button waits for the click (the first click on "Reverse direction" after a length typed was lost), the redraw of the click goes at once, a press elsewhere waits for nothing',
+    atChange === true && late === true && own === false && flushed === 1 && plain === false, `${atChange} ${late} ${own} ${flushed} ${plain}`);
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

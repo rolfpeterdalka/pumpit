@@ -6,7 +6,7 @@
 //    of the field (found by its id) to the next or the previous control, as the key asked;
 //  - a click on another control of the same panel: the field's change comes at the press, before the click; the panel
 //    is drawn again only once the click has reached its control (a list opened by the press stays open until it
-//    closes);
+//    closes); so is a panel drawn again while one of its buttons is pressed (a calculation that ends meanwhile);
 //  - any other redraw: the control that had the focus gets it back in its new copy (by its id), with its text
 //    selection, and the panel keeps its scroll.
 // It also lists the controls Tab reaches, for the dialogs that keep the focus inside them (dialogs.js).
@@ -15,6 +15,7 @@
 
   let nav = null;      // { id, back }: Tab pressed on a control with an id, while that key press lasts
   let press = null;    // the element pressed, until its click has been delivered
+  let clicked = false; // the click of that press has reached its control (its own redraws go at once)
   let changing = null; // the text field whose change is being dispatched
   const waiting = new Map(); // panel host → its redraw, waiting for the press to end
 
@@ -47,7 +48,8 @@
     setTimeout(() => { changing = null; }, 0);
   }, true);
   root.addEventListener('change', () => { changing = null; }); // after the handlers of the field
-  document.addEventListener('pointerdown', (e) => { press = e.target; }, true);
+  document.addEventListener('pointerdown', (e) => { press = e.target; clicked = false; }, true);
+  document.addEventListener('click', () => { clicked = true; }, true);
   const released = () => setTimeout(flush, 0); // after the click that follows the release
   document.addEventListener('pointerup', released, true);
   document.addEventListener('pointercancel', released, true);
@@ -55,8 +57,15 @@
 
   // ------------------------------------------------------------ a press on another control of the panel
   // true when the redraw of host must wait: a text field of host is being left for a control of host just pressed
+  // (and a button of host pressed whose click has not come yet: a calculation that ends during the press, the water
+  // hammer or the time simulation, drew the panel again under the button, and the click was lost; the first click on
+  // "Reverse direction" after a length typed only confirmed the length: TODO c of the review of 3ceb0df)
+  const PRESSABLE = 'button, summary, a[href], input[type="checkbox"], input[type="radio"]';
   function defer(host, redraw) {
-    if (!changing || !press || !host.contains(changing) || !host.contains(press) || changing.contains(press)) return false;
+    if (!press || !host.contains(press)) return false;
+    const leaving = !!changing && host.contains(changing) && !changing.contains(press);
+    const button = !!press.closest && press.closest(PRESSABLE);
+    if (!leaving && !(button && !clicked && host.contains(button))) return false;
     waiting.set(host, redraw);
     return true;
   }

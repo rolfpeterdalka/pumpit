@@ -21,6 +21,9 @@
     const events = namedOfCopy(eff, junctions);
     // gen: the model the copy comes from (app.modelGen), whose objects left out of the copy mean nothing in another one
     app.clipboard = { junctions: M.clone(junctions), pipes: M.clone(pipes), events: M.clone(events), pastes: 0, gen: app.modelGen };
+    const inCopy = new Set(pipes.map((p) => p.id));
+    for (const j of app.clipboard.junctions) for (const f of CONDITIONS) { const d = j[f]; if (d && typeof d === 'object' && Array.isArray(d.when)) d.when.forEach((c) => pinEnds(c, eff, inCopy)); }
+    for (const e of app.clipboard.events) if (e && e.cond && typeof e.cond === 'object') pinEnds(e.cond, eff, inCopy);
     try { navigator.clipboard.writeText(JSON.stringify({ pumpit: 1, junctions, pipes, events })).catch(() => {}); } catch (e) { /* internal clipboard only */ }
     toast(t('app.clipboard.copied', { junctions: junctions.length, pipes: pipes.length }));
   };
@@ -39,10 +42,37 @@
     }
   }
   function retargetCondition(c, keyOf, lost) {
-    for (const k of ['obj', 'obj2']) {
+    for (const [k, e] of SIDES) {
+      const at = c[AT + e];
+      delete c[AT + e];
       if (!(k in c)) continue;
-      const to = keyOf(c[k]);
-      if (to === null) { lost(c[k]); c[k] = ''; } else c[k] = to;
+      const from = c[k], to = keyOf(from);
+      if (to === null) { lost(from); c[k] = ''; continue; }
+      c[k] = to;
+      // an end of a pipe left out of the copy: the end at the junction it read when it was copied (pinEnds), however
+      // the pipe is drawn now; a pipe no longer at that junction loses the reference, which the checklist asks for
+      if (to === from && Number.isFinite(at) && typeof from === 'string' && from.startsWith('p:')) {
+        const p = app.model.pipes.find((x) => x.id === Number(from.slice(2)));
+        const side = p && p.up === at ? 'in' : p && p.down === at ? 'out' : null;
+        if (side) c[e] = side; else { lost(from); c[k] = ''; }
+      }
+    }
+  }
+  // The end of a pipe left out of the copy that a condition reads ('in' or 'out' of the drawing), pinned to the junction
+  // there when it is copied: a reversal of that pipe before the paste moved the end of the original (reverseRefs) and
+  // not that of the copy, which read the other end, 300 kPa(a) instead of 500, and drew five times its demand (item 22
+  // of the review of 3ceb0df). A pipe of the copy keeps its own drawing, and its ends with it.
+  const AT = '__pin_', SIDES = [['obj', 'end'], ['obj2', 'end2']];
+  function pinEnds(c, eff, inCopy) {
+    if (!c || typeof c !== 'object') return;
+    for (const [k, e] of SIDES) {
+      const key = c[k];
+      if (typeof key !== 'string' || !key.startsWith('p:') || (c[e] !== 'in' && c[e] !== 'out')) continue;
+      const id = Number(key.slice(2));
+      if (inCopy.has(id)) continue;
+      const p = eff.pipes.find((x) => x.id === id);
+      const at = p ? (c[e] === 'in' ? p.up : p.down) : null;
+      if (Number.isFinite(at)) c[AT + e] = at;
     }
   }
   // the key of an object in the pasted model: its copy, the same object in the same model, or null (another model)

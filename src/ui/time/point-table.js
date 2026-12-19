@@ -4,7 +4,9 @@
 // the caller, which writes it into the model.
 //
 //   build({ id, x: { label, cat, unit, only }, y: { label, cat, unit, only }, y2 (optional, the same), xs, ys, ys2, steps,
-//           xEnd, onChange({ xs, ys, ys2, xUnit, yUnit, y2Unit }) })
+//           xEnd, onChange({ xs, ys, ys2, xUnit, yUnit, y2Unit, op }) })
+//   op (when a row was removed by its button): { removed: its index }, so that a caller keeping columns of its own (a
+//   column not shown) removes the same row
 //   only (optional): a test of the units offered for a column
 //   xEnd (optional): where the plot ends, its last value held up to there (the end of the day of a tariff)
 //   cat 'none': a number without unit; cat '%': a percentage (no choice of unit)
@@ -23,7 +25,7 @@
     const ys2 = two ? (o.ys2 || []).slice() : null;
     if (two) while (ys2.length < xs.length) ys2.push(ys2.length ? ys2[ys2.length - 1] : 0);
     let xUnit = o.x.unit, yUnit = o.y.unit, y2Unit = two ? o.y2.unit : undefined;
-    const save = () => o.onChange(two ? { xs, ys, ys2, xUnit, yUnit, y2Unit } : { xs, ys, xUnit, yUnit });
+    const save = (op) => o.onChange(Object.assign(two ? { xs, ys, ys2, xUnit, yUnit, y2Unit } : { xs, ys, xUnit, yUnit }, op ? { op } : {}));
     const wrap = el('div', { class: 'pt-table' });
     const unitSel = (axis, cat, unit, label) => {
       if (cat === 'none' || cat === '%') return null;
@@ -58,7 +60,7 @@
         const td = el('td'); td.appendChild(inp); return td;
       };
       const x = el('button', { class: 'row-btn', type: 'button', 'aria-label': tx('remove', { n: i + 1 }) }, '×');
-      x.addEventListener('click', () => { xs.splice(i, 1); ys.splice(i, 1); if (two) ys2.splice(i, 1); save(); });
+      x.addEventListener('click', () => { xs.splice(i, 1); ys.splice(i, 1); if (two) ys2.splice(i, 1); save({ removed: i }); });
       const tdx = el('td', { class: 'x' }); tdx.appendChild(x);
       tr.append(cell(xs, 'x', tx('pointX', { name: o.x.label, n: i + 1 })), cell(ys, 'y', tx('pointY', { name: o.y.label, n: i + 1 })));
       if (two) tr.appendChild(cell(ys2, 'y2', tx('pointY', { name: o.y2.label, n: i + 1 })));

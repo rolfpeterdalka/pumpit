@@ -91,13 +91,25 @@
           label: tx('apply'), primary: true,
           onClick: () => {
             if (result === null) return false;
-            // 12 significant digits drop the noise of the binary arithmetic (15 m → 15000.000000000002 mm)
-            convertKeeping(objKey, path, cat, { value: Number(result.toPrecision(12)), unit: sel.value });
+            convertKeeping(objKey, path, cat, { value: stored(result, sel.value, v, from, cat, c.ctx), unit: sel.value });
           },
         },
       ],
     });
     update();
+  }
+
+  // The number written for a conversion: the fewest significant digits, from 12, that give back the quantity it had to
+  // the last bits of a double. Twelve drop the noise of the binary arithmetic (15 m → 15000.000000000002 mm), but 300
+  // kPa(a) written as 3.05914863893 kgf/cm²(a) is 299 999.99999963 Pa, below an event of 300 kPa(a) that then never
+  // fired (item 28 of the review of 3ceb0df)
+  function stored(result, to, v, from, cat, ctx) {
+    const was = U.toSI(v, from, cat, ctx);
+    for (let d = 12; d <= 17; d++) {
+      const x = Number(result.toPrecision(d));
+      if (Math.abs(U.toSI(x, to, cat, ctx) - was) <= 4 * Number.EPSILON * Math.abs(was)) return x;
+    }
+    return result;
   }
 
   // The pair written in the current scenario, while every descendant keeps the quantity it had: a conversion that needs
@@ -128,5 +140,5 @@
     if (kept) app.changed();
   }
 
-  PumpIt.ui.valueConvert = { open, context, reason, convertKeeping };
+  PumpIt.ui.valueConvert = { open, context, reason, convertKeeping, stored };
 })(window);

@@ -88,29 +88,32 @@
     const qt = qs.find((x) => x.what === d.what) || null;
     // the quantity: its tables start again at its steady value, the trigger and its conditions stay when the new quantity
     // takes them; tables the user typed go only after a confirmation (item 9 of the review of f309c58)
+    // (the dot of the field puts the quantity of the parent back the same way: item 26 of the review of 3ceb0df)
+    const toQuantity = (n, lo, nq) => {
+      const fresh = newData(lo, nq), oq = qs.find((x) => x.what === n.what);
+      const keepStart = nq.noTable ? SI().TRIP_STARTS.includes(n.start) : E().STARTS.includes(n.start);
+      // a copy of the data before: n is cleared below (it kept nothing, so the program lost its use and trigger: review of
+      // b26d626, item 1)
+      const was = M.clone(n);
+      for (const k of Object.keys(n)) delete n[k];
+      Object.assign(n, fresh, { use: was.use });
+      if (keepStart) {
+        n.start = was.start; n.when = M.clone(was.when || []);
+        if (was.combined !== undefined) n.combined = was.combined;
+      }
+      if (nq.noTable) { if (n.start === 'time') n.at = was.at && oq && oq.noTable ? was.at : n.at || { value: 0, unit: 's' }; return; }
+      if (oq && !oq.noTable && Array.isArray(was.tables)) {
+        Object.assign(n, { basis: was.basis, repeat: was.repeat, interp: was.interp });
+        if (was.resume !== undefined) n.resume = was.resume;
+        n.tables = UI.timeData.freshTables(lo, nq, was, steadyIn, unitFor);
+      }
+      while (n.when.length < (E().EVENTS[n.start] || 0)) n.when.push(newCondition());
+      while (n.tables.length < (E().TABLES[n.start] || 1)) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
+    };
+    const restoreWhat = () => { const pd = parentData(); if (pd) UI.timeData.changeQuantity(key, 'surge', qs, pd.what, steadyIn, toQuantity, true); };
     s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => {
-      UI.timeData.changeQuantity(key, 'surge', qs, v, steadyIn, (n, lo, nq) => {
-        const fresh = newData(lo, nq), oq = qs.find((x) => x.what === n.what);
-        const keepStart = nq.noTable ? SI().TRIP_STARTS.includes(n.start) : E().STARTS.includes(n.start);
-        // a copy of the data before: n is cleared below (it kept nothing, so the program lost its use and trigger: review of
-        // b26d626, item 1)
-        const was = M.clone(n);
-        for (const k of Object.keys(n)) delete n[k];
-        Object.assign(n, fresh, { use: was.use });
-        if (keepStart) {
-          n.start = was.start; n.when = M.clone(was.when || []);
-          if (was.combined !== undefined) n.combined = was.combined;
-        }
-        if (nq.noTable) { if (n.start === 'time') n.at = was.at && oq && oq.noTable ? was.at : n.at || { value: 0, unit: 's' }; return; }
-        if (oq && !oq.noTable && Array.isArray(was.tables)) {
-          Object.assign(n, { basis: was.basis, repeat: was.repeat, interp: was.interp });
-          if (was.resume !== undefined) n.resume = was.resume;
-          n.tables = UI.timeData.freshTables(lo, nq, was, steadyIn, unitFor);
-        }
-        while (n.when.length < (E().EVENTS[n.start] || 0)) n.when.push(newCondition());
-        while (n.tables.length < (E().TABLES[n.start] || 1)) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
-      });
-    }), {}, 'what'));
+      UI.timeData.changeQuantity(key, 'surge', qs, v, steadyIn, toQuantity);
+    }), inherits ? { restore: restoreWhat } : {}, 'what'));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
     const conditions = (n) => {
       const live = (e) => () => { const lo = app.effObj(key); return lo && lo.surge && (lo.surge.when || [])[e]; };
@@ -138,25 +141,17 @@
     } else {
       // absolute or relative values: the numbers of every table follow in one edit, by the steady value the water hammer
       // reads (the same conversion as the time data); without it the tables and the basis stay, and a message tells why
-      s.appendChild(field(tx('basis'), select('basis', SI().BASES.map((b) => [b, t('time.data.bases.' + b)]), d.basis, (v) => {
-        let none = false;
-        write((x, lo) => {
-          if (x.basis === v) return;
-          const tables = UI.timeData.rebase(lo, qt, x.tables || [], v);
-          if (!tables) { none = true; return; }
-          x.tables = tables; x.basis = v;
-        });
-        if (none) { app.toast(t('time.data.basisNoSteady')); app.renderAll(); }
-      }), { info: t('time.data.basisHint') }, 'basis'));
+      // (by the selector or by the dot of the field: item 27 of the review of 3ceb0df)
+      s.appendChild(field(tx('basis'), select('basis', SI().BASES.map((b) => [b, t('time.data.bases.' + b)]), d.basis, (v) => UI.timeData.toBasis(key, 'surge', qt, v)),
+        Object.assign({ info: t('time.data.basisHint') }, inherits ? { restore: () => { const pd = parentData(); if (pd) UI.timeData.toBasis(key, 'surge', qt, pd.basis, true); } } : {}), 'basis'));
       const startAt = (x, v) => {
         x.start = v;
         x.when = x.when || [];
         while (x.when.length < E().EVENTS[v]) x.when.push(newCondition());
-        while (x.tables.length < E().TABLES[v]) x.tables.push(M.clone(x.tables[x.tables.length - 1]));
         // a table moved to start at zero after an event keeps where it started, and by the clock again it is back there
-        // (as in the time data, T-40; item 10 of the review of ba4ac5e: a closure from 5 s came back at 0 s)
-        if (v !== 'time') for (const tb of x.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((y) => y - t0); tb.origin = t0 + (tb.origin || 0); }
-        if (v === 'time') for (const tb of x.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((y) => y + t0); delete tb.origin; }
+        // (as in the time data, T-40; item 10 of the review of ba4ac5e: a closure from 5 s came back at 0 s), through an
+        // edit of the table too (UI.timeData.retime)
+        x.tables = UI.timeData.retime(x.tables || [], v);
       };
       s.appendChild(field(tx('start'), select('start', E().STARTS.map((x) => [x, t('time.data.starts.' + x)]), d.start, (v) => write((x) => startAt(x, v))),
         Object.assign({ info: tx('startHint') }, startPaths(startAt)), 'start'));
@@ -174,7 +169,7 @@
           x: { label: t('time.data.time'), cat: 'time', unit: tb.tUnit },
           y: { label: tx('whats.' + d.what), cat: valueCat(qt, d.basis) === '%' ? '%' : qt.cat, unit: tb.vUnit },
           xs: tb.t, ys: tb.v, steps: d.interp === 'step',
-          onChange: (x) => write((n) => { n.tables[i] = { t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit }; }),
+          onChange: (x) => write((n) => { n.tables[i] = UI.timeData.keepOrigin({ t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit }, n.tables[i]); }),
         }));
         s.appendChild(box);
       }

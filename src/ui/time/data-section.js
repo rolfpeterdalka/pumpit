@@ -104,6 +104,36 @@
     } catch (e) { return null; }
   }
 
+  // The tables of data whose start becomes v: as many as the start needs (a copy of the last), and their times. A table
+  // moved to start at zero after an event keeps where it started (origin, in seconds), and by the clock again it is back
+  // there (item 37 of the review of f1e1e59: a trial of an event moved a closure at 6 s to 1 s); the origin stays through
+  // an edit of the table (item 17 of the review of 3ceb0df: an opening typed and typed back dropped it, and the closure
+  // came at 1 s), and in seconds (originS) it stays through a change of the unit of the times; origin, in the unit of
+  // the times, is that of the versions before
+  const originOf = (tb) => (Number.isFinite(tb.originS) ? tb.originS : Number.isFinite(tb.origin) ? U.toSI(tb.origin, tb.tUnit, 'time') : null);
+  function retime(tables, v) {
+    const ts = tables.map((tb) => M.clone(tb));
+    while (ts.length && ts.length < (E().TABLES[v] || 1)) ts.push(M.clone(ts[ts.length - 1]));
+    for (const tb of ts) {
+      if (!Array.isArray(tb.t)) continue;
+      const was = originOf(tb);
+      if (v !== 'time' && tb.t.length && tb.t[0] !== 0) {
+        const t0 = tb.t[0];
+        tb.t = tb.t.map((x) => +(x - t0).toPrecision(15));
+        tb.originS = U.toSI(t0, tb.tUnit, 'time') + (was === null ? 0 : was);
+        delete tb.origin;
+      }
+      if (v === 'time' && was !== null) {
+        const t0 = +U.fromSI(was, tb.tUnit, 'time').toPrecision(15);
+        tb.t = tb.t.map((x) => +(x + t0).toPrecision(15));
+        delete tb.origin; delete tb.originS;
+      }
+    }
+    return ts;
+  }
+  // a table written from the point table over the table was: its origin stays (retime)
+  const keepOrigin = (tb, was) => { const o = was ? originOf(was) : null; if (o !== null && tb.t.length) tb.originS = o; return tb; };
+
   // new time data: the first quantity of the junction, by the clock, its steady value held for an hour
   function newData(j, qt) {
     const unit = unitFor(qt.cat, 'absolute');
@@ -138,7 +168,12 @@
     const fields = ['what', 'basis'].filter((x) => !M.deepEqual(d[x], next[x])).concat(whole ? Object.keys(d).filter((x) => next[x] === undefined && x !== 'tables') : []);
     const tablesKey = key + '|' + path + '.tables';
     const ownTables = (id) => Object.keys((m.scenarios.list.find((x) => x.id === id) || {}).overrides || {}).some((k) => k === tablesKey || k.startsWith(tablesKey + '.'));
-    const desc = fields.length ? M.descendants(m, sid).filter(ownTables) : [];
+    // (and the tables of its own follow a start it takes from above, as the tables there do: an event, to zero, with
+    // their origin; two events, a second table from its own; its tables at 5 and 6 s failed the checklist after the start
+    // above became an event, and it ran with one table for two events; item 20 of the review of 3ceb0df). A scenario with
+    // its own start keeps it and its tables
+    const moved = !whole && !M.deepEqual(d.start, next.start);
+    const desc = fields.length || moved ? M.descendants(m, sid).filter(ownTables) : [];
     const seen = (id) => { const lo = M.getObj(M.effective(m, id), key); return lo && lo[path] && typeof lo[path] === 'object' ? lo[path] : null; };
     const before = desc.map(seen);
     app.setVals(key, pairs);
@@ -147,16 +182,40 @@
       const was = before[n], now = seen(id);
       if (!was || !now) return;
       for (const x of fields) if (!M.deepEqual(was[x], now[x])) { M.setField(m, id, key, path + '.' + x, M.clone(was[x])); kept = true; }
+      if (moved && was.start !== now.start && Array.isArray(now.tables) && now.tables.length) {
+        const tables = retime(now.tables, now.start);
+        if (!M.deepEqual(tables, now.tables)) { M.setField(m, id, key, path + '.tables', tables); kept = true; }
+      }
     });
     if (kept) app.changed();
   }
+  // the values of the data of key (path 'time' or 'surge') in the basis v, the numbers of the tables following (rebase);
+  // without the steady value they stay, and a message tells why. restore: the dot of the field, the basis of the parent
+  // back the same way and then followed, in the same undo step (item 27 of the review of 3ceb0df: it put the basis back
+  // alone, and a relative 40 % of an opening of 50 % became an opening of 40 %)
+  function toBasis(key, path, qt, v, restore) {
+    const o = app.effObj(key), d = o && o[path];
+    if (!d || d.basis === v) { if (restore) app.clearOv(key, path + '.basis'); return; }
+    let none = false;
+    writeData(key, path, (n, lo) => {
+      const tables = rebase(lo, qt, n.tables || [], v);
+      if (!tables) { none = true; return; }
+      n.tables = tables; n.basis = v;
+    });
+    if (none) { app.toast(t('time.data.basisNoSteady')); app.renderAll(); return; }
+    if (restore) { M.clearOverride(app.model, app.model.scenarios.current, key, path + '.basis'); app.changed(); }
+  }
+
   // whether the tables of data d still hold the steady value of their quantity qt (as new data start), so that another
-  // quantity loses nothing the user typed; steady(j, qt, unit): the steady value in a unit
+  // quantity loses nothing the user typed; steady(j, qt, unit): the steady value in a unit. A second column switched off
+  // and kept aside (v2Off) is typed content too: a pressure at its steady value went to the level and back without a
+  // question, and the temperatures of 900 K kept aside came back as 300 K (item 9 of the review of 3ceb0df)
   function untouched(j, qt, d, steady) {
     if (!qt || qt.noTable || !Array.isArray(d.tables)) return true;
     return d.tables.every((tb) => {
       const x = d.basis === 'relative' ? 100 : steady(j, qt, tb.vUnit);
-      return Number.isFinite(x) && (tb.v || []).every((v) => Math.abs(v - x) <= 1e-9 * Math.max(1, Math.abs(x))) && !PumpIt.time.tables.hasSecond(tb);
+      return Number.isFinite(x) && (tb.v || []).every((v) => Math.abs(v - x) <= 1e-9 * Math.max(1, Math.abs(x))) && !PumpIt.time.tables.hasSecond(tb)
+        && !(Array.isArray(tb.v2Off) && tb.v2Off.length);
     });
   }
   // the tables of data d for another quantity nq: the times kept, the values at its steady value (100 % in a relative
@@ -169,11 +228,15 @@
   // a change of the quantity of the data of key (path 'time' or 'surge') to nq: the trigger, its conditions, the
   // repetition and the interpolation stay; the tables start again at the steady value of nq, after a confirmation when
   // they hold values of the user (item 9 of the review of f309c58). build(next, o) completes the data for nq.
-  function changeQuantity(key, path, qs, v, steady, build) {
+  // restore: the dot of the field, the quantity of the parent back the same way, and then followed (item 26 of the
+  // review of 3ceb0df: it put the quantity back alone, and 50 % typed for a level drove the surface pressure to half),
+  // in the same undo step
+  function changeQuantity(key, path, qs, v, steady, build, restore) {
     const o = app.effObj(key), d = o && o[path];
     const nq = qs.find((x) => x.what === v);
-    if (!d || !nq || d.what === v) return;
-    const apply = () => writeData(key, path, (n, lo) => build(n, lo, nq));
+    if (!d || !nq || d.what === v) { if (restore) app.clearOv(key, path + '.what'); return; }
+    const follow = () => { if (restore) { M.clearOverride(app.model, app.model.scenarios.current, key, path + '.what'); app.changed(); } };
+    const apply = () => { writeData(key, path, (n, lo) => build(n, lo, nq)); follow(); };
     const qt = qs.find((x) => x.what === d.what);
     if (untouched(o, qt, d, steady)) { apply(); return; }
     app.renderAll(); // the selector shows the quantity in use until the user confirms
@@ -222,33 +285,23 @@
     s.appendChild(UI.forms.chk(key, 'time.use', tx('use')));
     const qt = qs.find((x) => x.what === d.what) || null;
     // the quantity: its tables start again at its steady value (the numbers of a level are no pressure), the trigger
-    // stays; tables the user typed go only after a confirmation
+    // stays; tables the user typed go only after a confirmation (by the selector or by the dot of the field)
+    const toQuantity = (n, lo, nq) => { n.what = nq.what; n.tables = freshTables(lo, nq, n, steadyIn, unitFor); };
+    const restoreWhat = () => { const pd = parentData(); if (pd) changeQuantity(key, 'time', qs, pd.what, steadyIn, toQuantity, true); };
     s.appendChild(field(tx('what'), select('what', (qt ? [] : [[d.what, '—']]).concat(qs.map((x) => [x.what, tx('whats.' + x.what)])), d.what, (v) => {
-      changeQuantity(key, 'time', qs, v, steadyIn, (n, lo, nq) => { n.what = nq.what; n.tables = freshTables(lo, nq, n, steadyIn, unitFor); });
-    }), {}, 'what'));
+      changeQuantity(key, 'time', qs, v, steadyIn, toQuantity);
+    }), inherits ? { restore: restoreWhat } : {}, 'what'));
     if (!qt) { s.appendChild(UI.forms.hint(F.esc(tx('whatGone')))); return; }
-    // absolute or relative values: the numbers of the tables follow, when the steady value is known
-    s.appendChild(field(tx('basis'), select('basis', PumpIt.time.inputs.BASES.map((b) => [b, tx('bases.' + b)]), d.basis, (v) => {
-      let none = false;
-      write((n, lo) => {
-        if (n.basis === v) return;
-        const tables = rebase(lo, qt, n.tables || [], v);
-        if (!tables) { none = true; return; }
-        n.tables = tables; n.basis = v;
-      });
-      if (none) { app.toast(tx('basisNoSteady')); app.renderAll(); }
-    }), { info: tx('basisHint') }, 'basis'));
+    // absolute or relative values: the numbers of the tables follow, when the steady value is known (by the selector or
+    // by the dot of the field)
+    s.appendChild(field(tx('basis'), select('basis', PumpIt.time.inputs.BASES.map((b) => [b, tx('bases.' + b)]), d.basis, (v) => toBasis(key, 'time', qt, v)),
+      Object.assign({ info: tx('basisHint') }, inherits ? { restore: () => { const pd = parentData(); if (pd) toBasis(key, 'time', qt, pd.basis, true); } } : {}), 'basis'));
     // how the tables start: the conditions and the tables the trigger needs are added
     const startAt = (n, v) => {
       n.start = v;
       n.when = n.when || [];
       while (n.when.length < E().EVENTS[v]) n.when.push(newCondition());
-      while (n.tables.length < E().TABLES[v]) n.tables.push(M.clone(n.tables[n.tables.length - 1]));
-      // a table moved to start at zero after an event keeps where it started, and by the clock again it is back there
-      // (item 37 of the review of f1e1e59: a trial of an event moved a closure at 6 s to 1 s); an edit of the table
-      // drops it
-      if (v !== 'time') for (const tb of n.tables) if (tb.t.length && tb.t[0] !== 0) { const t0 = tb.t[0]; tb.t = tb.t.map((x) => x - t0); tb.origin = t0 + (tb.origin || 0); }
-      if (v === 'time') for (const tb of n.tables) if (Number.isFinite(tb.origin)) { const t0 = tb.origin; tb.t = tb.t.map((x) => x + t0); delete tb.origin; }
+      n.tables = retime(n.tables || [], v);
     };
     // the start of the parent back, with its conditions and its named event; the tables of the scenario stay its own
     const restoreStart = () => write((n) => {
@@ -308,7 +361,7 @@
         xs: tb.t, ys: tb.v, ys2: second ? tb.v2 : undefined, steps: d.interp === 'step',
         onChange: (x) => write((n) => {
           const was = n.tables[i];
-          n.tables[i] = { t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit };
+          n.tables[i] = keepOrigin({ t: x.xs, v: x.ys, tUnit: x.xUnit, vUnit: rel || qt.cat === 'percent' ? '%' : x.yUnit }, was);
           if (second) Object.assign(n.tables[i], { v2: x.ys2, v2Unit: rel ? '%' : x.y2Unit });
           // a second column not shown (switched off, or hidden in a regime without it, as the temperature of an
           // isothermal gas) stays with its rows: an edit of the pressure in the isothermal mode dropped the temperatures
@@ -328,6 +381,13 @@
             const rowsOf = (col) => {
               if (!Array.isArray(col) || col.length !== tOld.length) return null;
               if (x.xs.length === col.length) return col.slice();
+              // a row removed by its button: that row goes (by the times, the second row of a jump at 2 s kept the value
+              // of the first, and a heating to 900 K came a second late; item 10 of the review of 3ceb0df)
+              if (x.op && Number.isInteger(x.op.removed) && x.xs.length === col.length - 1 && x.op.removed < col.length) {
+                const c = col.slice();
+                c.splice(x.op.removed, 1);
+                return c;
+              }
               const taken = tOld.map(() => false);
               return x.xs.map((tt) => {
                 for (let r = 0; r < tOld.length; r++) if (!taken[r] && near(tOld[r], tt)) { taken[r] = true; return col[r]; }
@@ -517,5 +577,5 @@
     return html;
   }
 
-  UI.timeData = { newData, newCondition, DEFAULT_UNIT, modelData, conditionText, conditionBlock, rebase, writeData, untouched, freshTables, changeQuantity };
+  UI.timeData = { newData, newCondition, DEFAULT_UNIT, modelData, conditionText, conditionBlock, rebase, writeData, untouched, freshTables, changeQuantity, toBasis, retime, keepOrigin };
 })(window);
