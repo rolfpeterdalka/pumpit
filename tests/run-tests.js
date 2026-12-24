@@ -1370,5 +1370,121 @@ console.log('\nThe TODO items: a PDCV drawn the other way, and the manual speed 
   check('TODO a pump on a flow control needs no manual speed (cleared, 50, 100 or 200 % give the same speed), and on its curve it does',
     speeds.every((x) => Number.isFinite(x) && Math.abs(x - speeds[2]) < 1e-9) && !curveEmpty.v.ok && JSON.stringify([...curveEmpty.v.undef]).includes(t('junctions.pump.check.speed')), speeds.map((x) => x.toFixed(6)).join(' '));
 }
+console.log('\nOwn review of e5b265d');
+{
+  // a line at rest between two equal pressures closes its flow at zero: with a given f or Hazen-Williams (no laminar
+  // part, no slope at zero flow) it was left at 6·10⁻⁹ kg/s, 3.9·10⁻⁶ kg/s in pipes of 1 m diameter, and without
+  // friction at the first guess, 7.854 kg/s
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const node = (type, id, props) => Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props);
+  const line = (friction, d) => {
+    const m = M.newModel();
+    m.system.fluid = fluid;
+    m.junctions = [node('pressure', 1, { P: q(500, 'kPa(a)'), ptype: 'stagnation' }), node('branch', 2), node('pressure', 3, { P: q(500, 'kPa(a)'), ptype: 'stagnation' })];
+    m.pipes = [[1, 1, 2], [2, 2, 3]].map(([id, a, b]) => Object.assign(M.newPipe(id, a, b), { length: q(100, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction }));
+    return S.run(M.effective(m, 'base'));
+  };
+  const rest = [[{ model: 'explicitF', f: 0.02 }, 100], [{ model: 'explicitF', f: 0.02 }, 1000], [{ model: 'hw', C: 120 }, 100], [{ model: 'hw', C: 120 }, 1000], [{ model: 'frictionless' }, 100]].map(([fr, d]) => line(fr, d));
+  check('a line at rest between equal pressures has no flow (given f and Hazen-Williams, 100 and 1000 mm; no friction)',
+    rest.every((r) => r.ok && r.converged && r.pipes[1].m === 0 && r.pipes[2].m === 0), rest.map((r) => (r.ok ? r.pipes[1].m : r.errors.join())).join(' '));
+  // a stopped pump open between two reservoirs at one level: Newton's method halves the flows at each step, and at the
+  // rounding of the residual its line search cut every step to 1/1024 (500 iterations, not converged)
+  const stopped = () => {
+    const m = M.newModel();
+    m.system.fluid = Object.assign({}, fluid, { rho: q(998.2, 'kg/m³') });
+    m.junctions = [node('reservoir', 1, { liquidElev: q(20, 'm'), surfP: q(0, 'kPa(g)') }),
+      node('pump', 2, { mode: 'curve', state: 'offOpen', speed: 100, nPumps: 1, curve: { x: [0, 30, 60], y: [20, 17, 8], xUnit: 'm³/h', yUnit: 'm', fit: '2' } }),
+      node('branch', 4, { elevation: q(5, 'm') }), node('reservoir', 3, { liquidElev: q(20, 'm'), surfP: q(0, 'kPa(g)') })];
+    m.pipes = [[1, 1, 2, 100], [2, 2, 4, 150], [3, 4, 3, 50]].map(([id, a, b, d]) => Object.assign(M.newPipe(id, a, b), { length: q(100, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'explicitF', f: 0.02 } }));
+    return S.run(M.effective(m, 'base'));
+  };
+  const so = stopped();
+  check('a stopped pump open between two reservoirs at one level converges, at rest', so.ok && so.converged && [1, 2, 3].every((id) => so.pipes[id].m === 0), so.ok ? so.converged + ' ' + so.iterations + ' ' + so.pipes[1].m : so.errors.join());
+
+  // Device states that cut a part off when they change together: the devices beside the part are tried one at a time in
+  // their other states. Each network failed with "Section without a pressure reference"
+  const run = (js, ps) => {
+    const m = M.newModel();
+    m.system.fluid = fluid;
+    m.junctions = js.map(([type, id, props]) => node(type, id, props));
+    m.pipes = ps.map(([id, a, b, L, d]) => Object.assign(M.newPipe(id, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } }));
+    const eff = M.effective(m, 'base');
+    return { v: M.validate(eff), r: S.run(eff) };
+  };
+  const res = (id, z) => ['reservoir', id, { elevation: q(z - 2, 'm'), liquidElev: q(z, 'm'), surfP: q(0, 'kPa(g)') }];
+  const cv = (id) => ['check', id, { lossModel: 'K', K: 2, vClose: q(0, 'm/s'), dPopen: q(0, 'kPa') }];
+  const ctl = (id, ctype, set, more = {}) => ['control', id, Object.assign({ ctype, basis: 'static', alwaysControl: false, kOpen: 2, failAction: 'open', special: 'none', char: 'none' }, set, more)];
+  const demand = (id, Q) => ['flow', id, { Q: q(Q, 'm³/h'), dir: 'out' }];
+  const fine = ({ v, r }) => v.ok && r.ok && r.converged && !r.warnings.some((w) => w.level === 'critical');
+  // two check valves in series around a demand, between a reservoir at 30 m and one at 10 m: the first solution flows
+  // back through both, and both closed at once with the demand between them; the one toward 30 m closes, the other feeds
+  const a = run([res(1, 30), res(2, 10), ['branch', 3], cv(4), cv(5), demand(6, 5)], [[1, 3, 4, 100, 100], [2, 4, 1, 100, 100], [3, 2, 5, 100, 100], [4, 5, 3, 100, 100], [5, 3, 6, 50, 100]]);
+  check('two check valves in series around a demand: the one toward the higher reservoir closes, the other passes the 5 m³/h',
+    fine(a) && a.r.states[4] === 'closed' && a.r.states[5] === 'open' && rel(a.r.junctions[5].m, 5 / 3.6) < 1e-9, a.r.ok ? JSON.stringify(a.r.states) + ' ' + a.r.junctions[5].m : a.r.errors.join());
+  // a sustaining valve at 23 m fed from a reservoir at 9 m, toward a dead end without demand: closed, at no flow
+  const c = run([res(1, 9), ctl(2, 'PSV', { setP: q(55, 'kPa(g)') }, { elevation: q(23, 'm'), failAction: 'closed' }), ['branch', 3], demand(4, 0), res(5, 2)], [[1, 1, 2, 100, 100], [2, 2, 3, 100, 100], [3, 3, 4, 50, 100], [4, 1, 5, 100, 100]]);
+  check('a sustaining valve below its setting toward a dead end without demand is closed',
+    fine(c) && c.r.states[2] === 'closed' && c.r.valves[2].m === 0, c.r.ok ? JSON.stringify(c.r.states) : c.r.errors.join());
+  // a pump with a check valve before a reducing valve whose downstream reservoir stands above its setting: the reducing
+  // valve closes and the pump stands against it; the first solution ran the pump against the valve controlling
+  const pumpJ = ['pump', 3, { elevation: q(23, 'm'), mode: 'curve', state: 'on', speed: 100, nPumps: 1, noReverse: true, curve: { x: [0, 27, 54], y: [13, 11.05, 5.2], xUnit: 'm³/h', yUnit: 'm', fit: '2' } }];
+  const b = run([res(1, 53), ['branch', 2, { elevation: q(30, 'm') }], pumpJ, ['branch', 4, { elevation: q(7, 'm') }], ctl(5, 'PRV', { setP: q(173, 'kPa(g)') }, { elevation: q(6, 'm'), basis: 'stagnation', failAction: 'closed' }), res(6, 57), res(7, 2)],
+    [[1, 1, 2, 310, 150], [2, 2, 3, 319, 200], [3, 3, 4, 41, 200], [4, 4, 5, 119, 100], [5, 5, 6, 33, 150], [6, 2, 7, 311, 100]]);
+  check('a pump before a reducing valve whose downstream stands above its setting: the valve closes, the pump stands',
+    fine(b) && b.r.states[5] === 'closed' && b.r.states[3] === 'shut' && b.r.pumps[3].m === 0 && b.r.pipes[6].m > 0, b.r.ok ? JSON.stringify(b.r.states) : b.r.errors.join());
+  // a flow control valve set to 33 m³/h before demands of 22 m³/h, with a sustaining and a reducing valve in series in a
+  // loop beside them: fully open, it passes the 22 m³/h
+  const d = run([res(1, 40), ctl(2, 'FCV', { setQ: q(33, 'm³/h') }), ['branch', 3], demand(4, 22), ctl(5, 'PSV', { setP: q(150, 'kPa(g)') }), ['branch', 6], ctl(7, 'PRV', { setP: q(580, 'kPa(g)') }), ['branch', 8]],
+    [[1, 1, 2, 300, 100], [2, 2, 3, 100, 150], [3, 3, 4, 30, 100], [4, 3, 5, 100, 100], [5, 5, 6, 300, 200], [6, 6, 7, 400, 80], [7, 7, 8, 200, 80], [8, 3, 8, 300, 150]]);
+  check('a flow control valve set above what the demands take, beside a sustaining and a reducing valve, is fully open with 22 m³/h',
+    fine(d) && d.r.states[2] === 'open' && rel(d.r.valves[2].m, 22 / 3.6) < 1e-9, d.r.ok ? JSON.stringify(d.r.states) + ' ' + d.r.valves[2].m : d.r.errors.join());
+  // reservoirs at 9 and 23 m under 400 kPa(g) with five control valves and a check valve: the states that settled
+  // alternated, two sustaining valves each changed with the other where one of them alone was the solution, and the 40
+  // trials ran out five changes from the states that hold. Reservoir 1 feeds the 33 m³/h of the demands through the
+  // check valve, both sustaining valves toward J5 fully open, the reducing and the third sustaining valve closed
+  const tank4 = (id, z) => ['reservoir', id, { elevation: q(z - 2, 'm'), liquidElev: q(z, 'm'), surfP: q(400, 'kPa(g)') }];
+  const at = (type, id, z, more = {}) => [type, id, Object.assign({ elevation: q(z, 'm') }, more)];
+  const e = run([tank4(1, 9), tank4(2, 23), at('branch', 3, 26), at('branch', 4, 28), at('branch', 5, 7),
+    ctl(6, 'PRV', { setP: q(530, 'kPa(g)') }, { elevation: q(4, 'm'), kOpen: 0.5, failAction: 'closed' }),
+    ctl(7, 'PSV', { setP: q(237, 'kPa(g)') }, { elevation: q(24, 'm'), basis: 'stagnation' }),
+    ctl(8, 'PSV', { setP: q(130, 'kPa(g)') }, { elevation: q(17, 'm'), kOpen: 0, failAction: 'closed' }),
+    ctl(9, 'FCV', { setQ: q(28, 'm³/h') }, { elevation: q(16, 'm'), basis: 'stagnation', failAction: 'closed' }),
+    at('check', 10, 23, { dPopen: q(0, 'kPa') }),
+    ctl(11, 'PSV', { setP: q(342, 'kPa(g)') }, { elevation: q(1, 'm'), basis: 'stagnation', kOpen: 0 }),
+    at('flow', 12, 28, { Q: q(16, 'm³/h'), dir: 'out' }), at('flow', 13, 7, { Q: q(9, 'm³/h'), dir: 'out' }), at('flow', 14, 26, { Q: q(8, 'm³/h'), dir: 'out' })],
+  [[1, 4, 6, 352, 50], [2, 6, 2, 348, 150], [3, 1, 7, 84, 50], [4, 7, 2, 473, 150], [5, 4, 8, 298, 80], [6, 8, 5, 114, 80], [7, 4, 9, 377, 200], [8, 9, 3, 379, 100],
+    [9, 1, 10, 451, 150], [10, 10, 4, 38, 200], [11, 4, 11, 411, 80], [12, 11, 5, 424, 150], [13, 4, 12, 478, 80], [14, 5, 13, 394, 80], [15, 3, 14, 425, 150]]);
+  const want = { 6: 'closed', 7: 'closed', 8: 'open', 9: 'open', 10: 'open', 11: 'open' };
+  check('two sustaining valves that took turns: the states that hold are found, the 33 m³/h of the demands through the check valve',
+    fine(e) && Object.keys(want).every((k) => e.r.states[k] === want[k]) && rel(e.r.pipes[9].m, 33 / 3.6) < 1e-9
+      && rel(e.r.valves[8].m + e.r.valves[11].m, 9 / 3.6) < 1e-9,
+    e.r.ok ? JSON.stringify(e.r.states) + ' ' + e.r.pipes[9].m : e.r.errors.join());
+}
+{
+  // A trial of other states, rejected, left the links numbered as in its own solution: the solution kept read its flows
+  // by those numbers. J1 at 22 m drains into J3 at 8 m through P3; the pump beside the closed sustaining valve shut with
+  // its check valve, and P2 showed the 93.43 kg/s of P3, P3 none (own review of e5b265d)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const node = (type, id, props) => Object.assign(M.newJunction(type, id, 100 * id, 0), props);
+  const m = M.newModel();
+  m.system.fluid = fluid;
+  m.junctions = [
+    node('reservoir', 1, { elevation: q(20, 'm'), liquidElev: q(22, 'm'), surfP: q(0, 'kPa(g)') }),
+    node('reservoir', 3, { elevation: q(6, 'm'), liquidElev: q(8, 'm'), surfP: q(0, 'kPa(g)') }),
+    node('branch', 4, { elevation: q(13, 'm') }),
+    node('pump', 5, { elevation: q(14, 'm'), mode: 'curve', speed: 100, nPumps: 1, state: 'on', noReverse: true, curve: { x: [0, 70, 140], y: [33, 28.05, 13.2], xUnit: 'm³/h', yUnit: 'm', fit: '2' } }),
+    node('control', 7, { elevation: q(13, 'm'), ctype: 'PSV', setP: q(193, 'kPa(g)'), basis: 'stagnation', alwaysControl: false, kOpen: 0, failAction: 'open', special: 'none', char: 'none' }),
+  ];
+  m.pipes = [[1, 4, 5, 418, 80], [2, 5, 3, 346, 100], [3, 3, 1, 401, 200], [6, 1, 7, 334, 200], [7, 7, 4, 84, 100]]
+    .map(([id, a, b, L, d]) => Object.assign(M.newPipe(id, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } }));
+  const r = solveOk(m);
+  // P3 alone between the two surfaces: 14 m = f·(L/D)·V²/2g, f of Colebrook (the reservoirs are stagnation pressures)
+  const A3 = Math.PI * 0.2 * 0.2 / 4, g0 = r.g;
+  const V3 = bisect((V) => H.frictionFactor(1000 * V * 0.2 / 1e-3, 0.046e-3 / 0.2) * 401 / 0.2 * V * V / (2 * g0) - 14, 1e-3, 20);
+  check('a solution kept after a rejected trial of other states reads the flows of its own pipes (P3 carries the 93.43 kg/s, P2 none)',
+    r.converged && rel(-r.pipes[3].m, 1000 * A3 * V3) < 1e-6 && [1, 2, 6, 7].every((id) => r.pipes[id].m === 0) && r.states[5] === 'shut' && r.states[7] === 'closed',
+    [1, 2, 3, 6, 7].map((id) => 'P' + id + ' ' + r.pipes[id].m.toFixed(4)).join(' ') + ' | independent ' + (1000 * A3 * V3).toFixed(4));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

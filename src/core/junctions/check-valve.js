@@ -13,6 +13,7 @@
     anyway: true,
     initial: () => 'open',
     trial: () => 'open',
+    states: () => ['open', 'closed'],
     configure(lk, s) {
       if (s === 'closed') lk.mode = 'closed';
       else { lk.mode = 'loss'; lk.phi = lk.phiOpen; }

@@ -2843,5 +2843,23 @@ const checkLine = (P1a, P1b, P3, chk) => {
     res.every((x) => x[4] === x[5]) && res[0][2] + res[0][3] === 10 && res[0][4] === 9982, JSON.stringify(res));
 }
 
+// Own review of e5b265d: a network at rest. The test step from the steady state compared flows of 10⁻²⁴ kg/s between
+// two equal pressures, moved by their rounding by 100 %, and stopped the run as an artificial transient
+{
+  const rest = (dynamic) => {
+    const m = base();
+    J(m, 'pressure', 1, { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+    J(m, 'check', 2, Object.assign({ elevation: q(0, 'm'), lossModel: 'K', K: 1, vClose: q(0, 'm/s'), dPopen: q(0, 'kPa') }, dynamic ? { dynamic: 'decel', decelWindow: q(0.1, 's'), decel: { x: [0, 100], y: [0, 0], xUnit: 'm/s²', yUnit: 'm/s' } } : {}));
+    J(m, 'pressure', 3, { elevation: q(0, 'm'), P: q(200, 'kPa(a)'), ptype: 'stagnation' });
+    pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000); pipe(m, 2, 2, 3, 100, 0.1, 0.02, 1000);
+    control(m, 0.01, 0.3, { cavitation: 'none' });
+    return SG.run(M.effective(m, 'base'));
+  };
+  const rs = [false, true].map(rest);
+  const still = (r) => r.ok && [1, 2].every((pid) => ['mU', 'mD'].every((f) => r.pipes[pid].series[f].every((s) => s.every((x) => Math.abs(x) < 1e-12))));
+  check('own review of e5b265d a check valve at rest between two pressures of 200 kPa runs, at rest throughout (without and with a dynamic closure)',
+    rs.every(still), rs.map((r) => (r.ok ? 'ok' : r.errors.join())).join(' | '));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

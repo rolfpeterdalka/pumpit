@@ -24,6 +24,7 @@
   const oneWayDevice = {
     anyway: true,
     initial: () => 'open',
+    states: () => ['open', 'shut'],
     configure(lk, s) { if (s === 'shut') lk.mode = 'closed'; else { lk.mode = 'loss'; lk.phi = lk.phiOpen; } },
     review(lk, sol, st, next) {
       if (st[lk.jid] !== 'shut') { if (sol.m[lk.idx] > 1e-9 * lk.mref) next[lk.jid] = 'shut'; }

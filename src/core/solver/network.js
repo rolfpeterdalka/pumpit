@@ -25,6 +25,7 @@
   const dryDevice = {
     initial: () => 'open',
     trial: (lk) => (lk.dry.a && lk.dry.b ? null : 'open'),
+    states: (lk) => (lk.dry.a && lk.dry.b ? [] : ['open', 'dry']),
     configure(lk, s) { lk.mode = s === 'dry' ? 'closed' : 'loss'; },
     review(lk, sol, st, next, env) {
       const k = lk.stateKey, d = lk.dry;

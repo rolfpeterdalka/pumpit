@@ -75,7 +75,7 @@
     let totalIt = 0;
     // the device states from st0 on, solved and reviewed until they settle
     function settle(st0) {
-      let st = st0, res = null, cycling = false, pass = 0, solved = st;
+      let st = st0, res = null, cycling = false, turns = null, pass = 0, solved = st;
       const seen = new Set();
       for (pass = 0; pass < 50; pass++) {
         S.configure(prep, st);
@@ -112,7 +112,14 @@
         }
         const next = S.review(prep, res, st);
         if (JSON.stringify(next) === JSON.stringify(st)) break;
-        if (seen.has(JSON.stringify(next))) { cycling = true; break; }
+        if (seen.has(JSON.stringify(next))) {
+          // the devices that take turns along the cycle: those whose state is not the same in every state from the one it
+          // came back to
+          const path = [...seen], cycle = path.slice(path.indexOf(JSON.stringify(next))).map((k) => JSON.parse(k));
+          turns = Object.keys(next).filter((k) => cycle.some((c) => String(c[k]) !== String(st[k])));
+          cycling = true;
+          break;
+        }
         st = next;
         // reuse the solution as the next guess
         res.L.forEach((l, k) => guess.m.set(l, res.m[k]));
@@ -122,7 +129,7 @@
       // the devices show, with a warning (own review of e4658aa: the new states were shown, the old solution reported)
       const exhausted = pass >= 50;
       if (exhausted) st = solved;
-      return { res, st, cycling, exhausted, passes: Math.min(pass + 1, 50) };
+      return { res, st, cycling, turns, exhausted, passes: Math.min(pass + 1, 50) };
     }
     let out = settle(S.initialStates(prep, opts.states));
     // A control that cannot be held fails the solution, a singular system or no convergence: a pressure reducing valve
@@ -135,7 +142,7 @@
         for (const [k, s] of ctl) st1[k] = s;
         const alt = settle(st1);
         if (alt.res && alt.res.ok && alt.res.converged && !alt.cycling && !alt.exhausted) out = alt;
-        else if (!out.error && !out.errs) { S.configure(prep, out.st); S.analyze(prep, opts); }
+        else if (!out.error && !out.errs) S.restore(prep, out.st, out.res, opts);
       }
     }
     // A device closed (or controlling) beside a part left without a reference or isolated cannot see what is on the
@@ -152,12 +159,49 @@
       for (const [k, s] of trial) st1[k] = s;
       const alt = settle(st1);
       if (alt.res && alt.res.ok && alt.res.converged && !alt.cycling && !alt.exhausted && isolatedOf() < before) out = alt;
-      else { S.configure(prep, out.st); S.analyze(prep, opts); }
+      else S.restore(prep, out.st, out.res, opts);
+    }
+    // Devices that changed together cut a part off: two check valves in series closed at once against a reverse flow that
+    // only the other one let through, and the demand between them was left without a supply; a pump with its check valve
+    // closed with the reducing valve after it, whose downstream stood above its setting, where the pump runs against the
+    // closed valve; a sustaining valve controlling toward a dead end with no flow, where it is closed (own review of
+    // e5b265d). The devices beside the part cut off (and, where the states gave a singular system or no convergence, the
+    // valves that control: three sustaining valves around a pump took turns, and the states where they ended did not
+    // converge) are tried one at a time in each of their other states, from the states that failed, and from those where
+    // such a trial failed in turn, breadth first, up to 40 trials and three times the iterations allowed to a solution
+    // (a large network that does not converge takes no more than that again): the first that settles, converged, stands.
+    // A trial that converged but alternated has the devices that took turns tried the same way, and before the others:
+    // two sustaining valves changed together, each the other way, where one of them alone was the solution; six valves
+    // whose consistent states were five changes away took the 40 trials (own review of e5b265d)
+    if (out.errs || out.error || (out.res && !out.res.converged)) {
+      const expanded = new Set(), tried = new Set([JSON.stringify(out.st)]), queue = [out];
+      const it0 = totalIt, spent = () => totalIt - it0 > 3 * sc.maxIter;
+      let left = 40, found = null;
+      while (queue.length && left > 0 && !found && !spent()) {
+        const f = queue.shift(), fk = JSON.stringify(f.st);
+        if (expanded.has(fk)) continue;
+        expanded.add(fk);
+        S.configure(prep, f.st);
+        const cut = S.analyze(prep, opts).length > 0;
+        for (const [k, s] of S.alternatives(prep, f.st, !cut, f.turns)) {
+          const st1 = Object.assign({}, f.st, { [k]: s }), key = JSON.stringify(st1);
+          if (tried.has(key)) continue;
+          tried.add(key);
+          if (left-- <= 0 || spent()) break;
+          const alt = settle(st1);
+          if (alt.res && alt.res.ok && alt.res.converged && !alt.cycling && !alt.exhausted) { found = alt; break; }
+          if (alt.st && !expanded.has(JSON.stringify(alt.st))) { if (alt.res && alt.res.ok && alt.res.converged) queue.unshift(alt); else queue.push(alt); }
+        }
+      }
+      if (found) out = found;
+      else S.restore(prep, out.st, out.res, opts);
     }
     // a part left without a reference once a pipe could not draw through a dry connection: the solution asked for
     // is impossible, and those pipes say why
     if (out.errs) return { ok: false, errors: out.errs.concat(dryTexts(prep, out.st)), warnings: prep.warnings };
     if (out.error) return { ok: false, errors: [out.error], warnings: prep.warnings, history: out.hist };
+    // the network as the solution kept was solved, its links numbered as in it, whatever was tried after it
+    S.restore(prep, out.st, out.res, opts);
     return S.postprocess(prep, out.res, out.st, { cycling: out.cycling, exhausted: out.exhausted, passes: out.passes, totalIt, hist: allHist, logsDry: !!opts.logsDry });
   }
 

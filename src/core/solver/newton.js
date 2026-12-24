@@ -96,6 +96,32 @@
         }
       }
     }
+    // A part of the network at rest closes its flows only to the tolerance: a loss without a laminar part (a given f,
+    // Hazen-Williams) has no slope at zero flow, Newton's method takes such a flow down slowly, and two equal pressures
+    // left 6·10⁻⁹ kg/s in a branch line, 3.9·10⁻⁶ kg/s in lines of 1 m diameter, which a condition above zero read as a
+    // flow at 0 s; a line without friction kept its first guess, 7.854 kg/s (own review of e5b265d). The flows of the
+    // loss links whose loss is within the tolerance of the pressures are zero, as a set that leaves the balance of every
+    // node it touches as it was (a flow that goes on through another link or into a withdrawal keeps its links)
+    function restOf(xv) {
+      const Z = new Set();
+      for (let k = 0; k < nL; k++) {
+        const l = L[k];
+        if (l.mode !== 'loss' || xv[k] === 0) continue;
+        const d = l.phi(xv[k]) - l.phi(0);
+        if (Number.isFinite(d) && Math.abs(d) <= 1e-9 * Pscale) Z.add(k);
+      }
+      for (let again = Z.size > 0; again;) {
+        again = false;
+        for (let i = 0; i < nN; i++) {
+          if (N[i].kind !== 'free') continue;
+          let s = 0, any = false;
+          for (const k of inL[i]) if (Z.has(k)) { s += xv[k]; any = true; }
+          for (const k of outL[i]) if (Z.has(k)) { s -= xv[k]; any = true; }
+          if (any && Math.abs(s) > 1e-12 * Mscale) for (const k of inL[i].concat(outL[i])) if (Z.delete(k)) again = true;
+        }
+      }
+      for (const k of Z) xv[k] = 0;
+    }
     const norm = (R) => { let s = 0; for (let i = 0; i < n; i++) { const v = R[i] * rowScale[i]; s += v * v; } return Math.sqrt(s); };
 
     const R = new Float64Array(n), Rt = new Float64Array(n), J = new Float64Array(n * n);
@@ -125,11 +151,17 @@
       // relaxed step with a line search (adaptive relaxation)
       let a = relaxNow, nt;
       const nearlyDone = maxRel <= sc.tol * 10; // near the solution the full step is always accepted
+      // a residual within the rounding of the unknowns cannot fall any further, and a step that keeps it there is
+      // taken: a network at rest whose flows Newton's method still took down (a loss with no slope at zero flow halves
+      // them at each step) had every step cut to 1/1024 and did not converge in 500 iterations (own review of e5b265d)
+      let big = 1;
+      for (let i = 0; i < n; i++) big = Math.max(big, Math.abs(x[i]) / (i < nL ? Mscale : Pscale));
+      const floor = 1e-14 * big * Math.sqrt(n);
       for (let tries = 0; ; tries++) {
         for (let i = 0; i < n; i++) xt[i] = x[i] + a * dx[i];
         residual(xt, Rt, null);
         nt = norm(Rt);
-        if (!sc.adaptive || nearlyDone || nt <= (1 - 1e-4 * a) * nrm || tries >= 10 || !Number.isFinite(nrm)) break;
+        if (!sc.adaptive || nearlyDone || nt <= (1 - 1e-4 * a) * nrm || nt <= floor || tries >= 10 || !Number.isFinite(nrm)) break;
         a /= 2;
       }
       if (!Number.isFinite(nt)) return { ok: false, error: t('core.solver.diverged'), it, hist };
@@ -138,6 +170,7 @@
       if (maxRel <= sc.tol) { polish++; if (polish >= 2) converged = true; }
       else polish = 0;
     }
+    if (converged) restOf(x);
     // unpack
     const m = new Float64Array(nL), P = new Float64Array(prep.nodes.length).fill(NaN);
     for (let k = 0; k < nL; k++) m[k] = x[k];

@@ -165,7 +165,10 @@
         worstP = Math.max(worstP, dP);
         if (dP > crit) bad.push({ pid: p.id, i, what: 'P', rel: dP });
         const m0 = p.mU[i];
-        if (Math.abs(m0) > mMin) {
+        // (a pipe at rest, below 1e-9 m/s as the network takes it, has no flow to compare: a network all at rest read
+        // 1.1e-24 kg/s between two equal pressures, its rounding moved it by 100 %, and the run stopped as an artificial
+        // transient; own review of e5b265d)
+        if (Math.abs(m0) > mMin && Math.abs(m0) > 1e-9 * net.env.rho * p.A) {
           const dm = Math.max(Math.abs(p.mUn[i] - m0), Math.abs(p.mDn[i] - p.mD[i])) / Math.abs(m0);
           worstM = Math.max(worstM, dm);
           if (dm > crit) bad.push({ pid: p.id, i, what: 'm', rel: dm });

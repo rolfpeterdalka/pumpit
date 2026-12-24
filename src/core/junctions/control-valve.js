@@ -14,6 +14,9 @@
     // (fully open beside a part whose pressures are not known: solver.js; a special condition or a valve that always
     // controls keeps its state)
     trial: (lk) => ((lk.j.special && lk.j.special !== 'none') || lk.j.alwaysControl ? null : 'open'),
+    // (a flow control valve closes only by its failure action, a state it is never reviewed out of: the last one tried;
+    // fully open, as its trial, it passes what the network lets through below its setting)
+    states: (lk) => ((lk.j.special && lk.j.special !== 'none') || lk.j.alwaysControl || lk.ctype === 'PDCV' ? [] : lk.ctype === 'FCV' ? ['control', 'open'].concat(lk.j.failAction === 'closed' ? ['closed'] : []) : ['control', 'open', 'closed']),
     // a state carried from the step before (time simulation): a special condition still fixes the state. A flow control
     // valve closed by a failure starts again from control, so that it controls once the network lets it, and closes
     // again where it still cannot (item 10 of the review of a952425): its closed state has no review of its own
@@ -270,6 +273,7 @@
   const gasDevice = {
     initial: device.initial,
     resume: device.resume,
+    states: device.states,
     // the states a controlling valve may take, in this order, when the network has no solution with it controlling: a
     // PRV fully open first (its supply below the setting; the review closes it against a reverse flow), a PSV closed
     // first (its supply below the setting), the other one when the review sends the first back to control (a valve too

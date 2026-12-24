@@ -3258,5 +3258,18 @@ const outL = (r, id) => r.totals.flows[id].Vout * 1e3;
     res.map((x) => x[0]).join('|') === '||0|0' && res.every((x) => near(x[1], x[2], 1e-9) && near(x[1], 1180.952, 1e-3)), JSON.stringify(res));
 }
 
+// Own review of e5b265d: a line at rest between two equal pressures (a given f, no slope at zero flow) was left at
+// 6·10⁻⁹ kg/s, and a table started by a flow above zero started at 0 s
+{
+  const res = [['flowMass', 'kg/s'], ['flowVol', 'L/s'], ['velocity', 'm/s']].map(([qn, unit]) => {
+    const m = line3(500, 500, { type: 'branch' });
+    m.junctions[0].time = timeData('P', 'single', [{ q: qn, obj: 'p:1', op: '>', value: q(0, unit) }], [table([0, 1], [500, 600], 's', 'kPa(a)')], { interp: 'step' });
+    const r = simulate(m);
+    return started(r, 1).length + ':' + at(r, 'pipes', 1, 'm', 3);
+  });
+  check('own review of e5b265d a flow above zero does not start a table on a line at rest between equal pressures (by mass, volume and velocity)',
+    res.every((x) => x === '0:0'), res.join(' '));
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;
