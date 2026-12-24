@@ -2010,5 +2010,79 @@ if (PumpIt) {
   ok('TODO a gas PDCV beyond what it passes fully open warns drawn either way, with the same text',
     g1.ok && g2.ok && capW(g1) && capW(g1) === capW(g2) && capW(g3) && capW(g3) === capW(g4) && Math.abs(g1.valves[2].m + g2.valves[2].m) < 1e-6 * g1.valves[2].m, `${capW(g1)} | ${capW(g2)} | ${capW(g3)} | ${capW(g4)}`);
 }
+// Own review of e5b265d (G-55): states that cut a part off are searched as for a liquid
+{
+  const M = PumpIt.model, q = M.q;
+  const airF = () => Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') });
+  const net = (mode, js, ps) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: airF() });
+    for (const [type, id, props] of js) m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(0, 'm') }, props));
+    for (const [id, a, b, L, dmm] of ps) { const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(dmm, 'mm'); p.friction = { model: 'roughness', eps: q(0.046, 'mm') }; m.pipes.push(p); }
+    return m;
+  };
+  const run = (m) => { const e = M.effective(m, 'base'); return { v: M.validate(e), r: PumpIt.solver.run(e) }; };
+  const ctl = (id, ctype, set) => ['control', id, Object.assign({ ctype, basis: 'static', alwaysControl: false, kOpen: 2, failAction: 'closed', special: 'none', char: 'none' }, set)];
+  const res = (id, kPa) => ['reservoir', id, { surfP: q(kPa, 'kPa(g)') }];
+  const rows = ['isothermal', 'adiabatic'].map((mode) => {
+    // a flow control valve set to 121 kg/h before a withdrawal of 107 kg/h: fully open, it passes the 107 kg/h
+    const f = run(net(mode, [res(1, 287), ctl(2, 'FCV', { setQ: q(121, 'kg/h') }), ['flow', 3, { Q: q(107, 'kg/h'), dir: 'out' }]], [[1, 1, 2, 327, 100], [2, 2, 3, 393, 150]]));
+    // a sustaining valve set to 300 kPa(g) fed at 100 kPa(g), toward a dead end without withdrawal: closed
+    const s = run(net(mode, [res(1, 100), ctl(2, 'PSV', { setP: q(300, 'kPa(g)') }), ['branch', 3], ['flow', 4, { Q: q(0, 'kg/h'), dir: 'out' }], res(5, 50)],
+      [[1, 1, 2, 100, 100], [2, 2, 3, 100, 100], [3, 3, 4, 50, 100], [4, 1, 5, 100, 100]]));
+    return { mode, f, s };
+  });
+  const good = ({ v, r }) => v.ok && r.ok && r.converged;
+  ok('own review of e5b265d a gas FCV set above the withdrawal after it is fully open with the 107 kg/h, a PSV below its setting toward a dead end is closed (isothermal, adiabatic)',
+    rows.every(({ f, s }) => good(f) && f.r.states[2] === 'open' && near(f.r.valves[2].m * 3600, 107, 1e-7) && good(s) && s.r.states[2] === 'closed' && s.r.valves[2].m === 0),
+    rows.map(({ mode, f, s }) => `${mode}: ${f.r.ok ? f.r.states[2] + ' ' + (f.r.valves[2].m * 3600).toFixed(6) : f.r.errors.join()} / ${s.r.ok ? s.r.states[2] : s.r.errors.join()}`).join(' | '));
+}
+// Own review of e5b265d (G-56): a node nothing flows into holds gas at rest in the column of its neighbour
+{
+  const M = PumpIt.model, q = M.q;
+  const airF = () => Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') });
+  const cases = [[280, -1], [280, -10], [320, 1], [320, 10]].map(([Ts, dz]) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: airF() });
+    const J = (type, id, z, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(z, 'm') }, props));
+    J('reservoir', 1, 20, { liquidElev: q(20, 'm'), surfP: q(500, 'kPa(g)'), gasT: q(Ts, 'K') });
+    J('reservoir', 2, 20, { liquidElev: q(20, 'm'), surfP: q(450, 'kPa(g)'), gasT: q(Ts, 'K') });
+    J('branch', 3, 20, {});
+    J('flow', 4, 20 + dz, { Q: q(0, 'kg/h'), dir: 'out' });
+    for (const [id, a, b, L] of [[1, 1, 3, 200], [2, 3, 2, 200], [3, 3, 4, 50]]) { const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(100, 'mm'); p.friction = { model: 'roughness', eps: q(0.046, 'mm') }; m.pipes.push(p); }
+    const e = M.effective(m, 'base');
+    return { Ts, dz, v: M.validate(e), r: PumpIt.solver.run(e) };
+  });
+  // the gas of the dead end at rest: cp·T₀ + g·z of the line, and the isentropic column P·(1 − g·Δz/(cp·T₀))^(cp/R)
+  const R = 8314.462618 / 28.9647, cp = 1.4 * R / 0.4, g = 9.80665;
+  const fit = ({ Ts, dz, v, r }) => {
+    // at rest within the rounding of the pressures (a time event reads 10⁻⁹ kg/s as no flow)
+    if (!(v.ok && r.ok && r.converged && Math.abs(r.pipes[3].m) <= 1e-9)) return false;
+    const j3 = r.junctions[3], j4 = r.junctions[4];
+    return rel(j4.T0, j3.T0out - g * dz / cp) < 1e-9 && rel(j4.P0in, j3.P0out * Math.pow(1 - g * dz / (cp * j3.T0out), cp / R)) < 1e-9;
+  };
+  ok('own review of e5b265d an adiabatic dead end 1 or 10 m below a line fed at 280 K, or above one fed at 320 K, converges at rest in the isentropic column of the line',
+    cases.every(fit),
+    cases.map(({ Ts, dz, r }) => `${Ts} K ${dz} m: ${r.ok ? (r.converged ? 'T0 ' + r.junctions[4].T0.toFixed(4) + ' P ' + r.junctions[4].P0in.toFixed(1) : 'not converged, m ' + r.pipes[3].m.toExponential(2)) : r.errors.join()}`).join(' | '));
+}
+// Own review of e5b265d: a line from a vessel to a withdrawal of zero converges at rest in the rounding of its pressures
+{
+  const M = PumpIt.model, q = M.q;
+  const airF = () => Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') });
+  const cases = [[0, 5000, 500, 500], [0, 324, 50, 10], [-1, 10, 500, 500]].map(([dz, kPa, dmm, L]) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: 'isothermal', fluidGas: airF() });
+    m.junctions.push(Object.assign(M.newJunction('reservoir', 1, 0, 0), { elevation: q(10, 'm'), liquidElev: q(5, 'm'), surfP: q(kPa, 'kPa(g)') }));
+    m.junctions.push(Object.assign(M.newJunction('flow', 2, 0, 0), { elevation: q(10 + dz, 'm'), Q: q(0, 'kg/h'), dir: 'out' }));
+    const p = M.newPipe(1, 1, 2); p.length = q(L, 'm'); p.geometry.d = q(dmm, 'mm'); p.friction = { model: 'roughness', eps: q(0.046, 'mm') }; m.pipes.push(p);
+    return { dz, kPa, r: PumpIt.solver.run(M.effective(m, 'base')) };
+  });
+  ok('own review of e5b265d an isothermal line rising 5 or 4 m from a vessel (5000, 324 or 10 kPa(g)) to a withdrawal of zero converges at rest (9 of 144 such lines did not)',
+    cases.every(({ r }) => r.ok && r.converged && Math.abs(r.pipes[1].m) <= 1e-9),
+    cases.map(({ dz, kPa, r }) => `${kPa} kPa ${5 + dz} m: ${r.ok ? (r.converged ? '' : 'not ') + 'converged, m ' + r.pipes[1].m.toExponential(2) : r.errors.join()}`).join(' | '));
+}
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

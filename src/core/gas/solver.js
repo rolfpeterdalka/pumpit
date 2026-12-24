@@ -36,7 +36,7 @@
       && lk.device.fail(lk, st[keyOf(lk)], true)).map((lk) => lk.jid);
     if (!ids.length) return [];
     const free = Object.assign({}, eff, { junctions: eff.junctions.map((j) => (ids.includes(j.id) ? Object.assign({}, j, { alwaysControl: false }) : j)) });
-    const r = solveModelGas(free, { raw: true, states: opts.states, noForced: true });
+    const r = solveOnce(free, { raw: true, states: opts.states, noForced: true });
     if (!r.ok || !r.res.converged) return [];
     const state = (s) => t('junctions.states.' + (s === 'open' ? 'fullyOpen' : 'closed'));
     return ids.filter((id) => r.st[id] !== 'control').map((id) => t('core.gas.cannotControl', { id, ctype: eff.junctions.find((j) => j.id === id).ctype, state: state(r.st[id]) }));
@@ -193,9 +193,13 @@
   }
 
   // stagnation temperatures of the free nodes for the given flows (adiabatic model, §10.3): the mass-weighted mix of
-  // what flows into each node (upwind); fixed nodes keep the temperature of their source, a node nothing flows into
-  // keeps its previous value. A link may raise the temperature of what it carries (lk.T0ratio, a compressor), and a pipe
-  // on a slope trades it for height: cp·T₀ + g·z is kept along it (G-39).
+  // what flows into each node (upwind); fixed nodes keep the temperature of their source. A link may raise the
+  // temperature of what it carries (lk.T0ratio, a compressor), and a pipe on a slope trades it for height: cp·T₀ + g·z
+  // is kept along it (G-39). A node nothing flows into holds gas at rest: the column of its neighbour at rest, cp·T₀ + g·z
+  // kept as well, from the nodes whose temperature is known, the nearest first (one that none reaches keeps its previous
+  // value). It kept its previous value, the temperature of the fluid at the start: a dead end below a line of gas colder
+  // than the fluid, or above one hotter, held gas whose column did not meet that of its neighbour, both ends drove a
+  // flow, and the solution did not converge (a dead end 1 m below a line fed at 280 K; own review of e5b265d, G-56)
   function mixTemperatures(prep, res, T0old) {
     const { nodes, links } = prep;
     const free = nodes.filter((n) => !n.isolated && n.kind === 'free');
@@ -232,6 +236,26 @@
     }
     const x = S.solveDense(A, b, n);
     if (x) free.forEach((nd, i) => { T0[nd.ix] = x[i]; });
+    const known = nodes.map((nd, ix) => !nd.isolated && (nd.kind !== 'free' || (col[ix] >= 0 && inflow[col[ix]] > 0)));
+    const rest = new Map(), queue = [];
+    for (const l of links) {
+      if (l.isolated || l.idx < 0 || l.mode === 'closed' || Math.abs(res.m[l.idx]) > 0) continue;
+      const dz = l.kind === 'pipe' && l.d && l.d.dz ? l.d.dz : 0;
+      if (!rest.has(l.a)) rest.set(l.a, []);
+      if (!rest.has(l.b)) rest.set(l.b, []);
+      rest.get(l.a).push([l.b, dz]);
+      rest.get(l.b).push([l.a, -dz]);
+    }
+    known.forEach((k, ix) => { if (k) queue.push(ix); });
+    for (let q = 0; q < queue.length; q++) {
+      const ix = queue[q];
+      for (const [jx, dz] of rest.get(ix) || []) {
+        if (known[jx] || col[jx] < 0) continue;
+        known[jx] = true;
+        T0[jx] = T0[ix] - prep.cx.g * dz / prep.cx.cp;
+        queue.push(jx);
+      }
+    }
     return T0;
   }
 
@@ -267,7 +291,38 @@
     return res;
   }
 
+  // A part cut off by the states found (a flow control valve set above the withdrawal after it, 121 kg/h before 107 kg/h;
+  // a sustaining valve below its setting toward a dead end): the valves beside it are tried one at a time in
+  // each of their other states, from the states that failed and from those where such a trial failed in turn, breadth
+  // first, up to 40 trials and three times the iterations allowed to a solution, as for a liquid
+  // (src/core/solver/solver.js; own review of e5b265d). The first that solves, converged and without alternating, stands;
+  // otherwise the first failure is the result
   function solveModelGas(eff, opts = {}) {
+    const r0 = solveOnce(eff, opts);
+    if (r0.ok || !r0.cut) return r0;
+    const expanded = new Set(), tried = new Set([JSON.stringify(r0.cut.st)]), queue = [r0];
+    const itOf = (r) => (r.ok ? (opts.raw ? r.res.it : r.iterations) : r.history ? r.history.length : 0) || 0;
+    let left = 40, its = 0;
+    const spent = () => its > 3 * eff.solution.maxIter;
+    while (queue.length && left > 0 && !spent()) {
+      const f = queue.shift(), fk = JSON.stringify(f.cut.st);
+      if (expanded.has(fk)) continue;
+      expanded.add(fk);
+      for (const [k, s] of S.alternatives(f.cut.prep, f.cut.st)) {
+        const st1 = Object.assign({}, f.cut.st, { [k]: s }), key = JSON.stringify(st1);
+        if (tried.has(key)) continue;
+        tried.add(key);
+        if (left-- <= 0 || spent()) break;
+        const r = solveOnce(eff, Object.assign({}, opts, { states: st1, exactStates: true }));
+        its += itOf(r);
+        if (r.ok && !r.unsettled && (opts.raw ? r.res.converged : r.converged !== false)) return r;
+        if (!r.ok && r.cut && !expanded.has(JSON.stringify(r.cut.st))) queue.push(r);
+      }
+    }
+    return r0;
+  }
+
+  function solveOnce(eff, opts = {}) {
     let prep;
     try { prep = Gas.prepare(eff); } catch (e) { return { ok: false, errors: [e.message], warnings: [] }; }
     if (prep.errors.length) return { ok: false, errors: prep.errors, warnings: prep.warnings };
@@ -278,7 +333,7 @@
     // are built in the same order, so the pressures of its free nodes carry over by index
     if (!opts.guess && !prep.cx.iso && !opts.isoStart) {
       const isoEff = Object.assign({}, eff, { system: Object.assign({}, eff.system, { gasMode: 'isothermal' }) });
-      const iso = solveModelGas(isoEff, { raw: true, isoStart: true });
+      const iso = solveOnce(isoEff, { raw: true, isoStart: true });
       if (iso.ok && iso.res.converged) {
         const r = iso.res, cx = prep.cx, Fw = PumpIt.gas.flow;
         const guessOf = (Pof) => ({ P: new Map(r.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, Pof(nd)])), m: new Map() });
@@ -286,7 +341,7 @@
         // taken to the stagnation one of the adiabatic node (a junction where pipes meet holds the stagnation one in both, G-53), through the largest Mach number of the ends of its pipes there: a junction
         // between two pipes near Mach 0.5 started at its static pressure, 66 kPa low, where both pipes choked towards it
         // and the system was singular (item 32 of the review of f1e1e59)
-        const first = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => r.P[nd.ix]) }));
+        const first = solveOnce(eff, Object.assign({}, opts, { guess: guessOf((nd) => r.P[nd.ix]) }));
         const solvedOk = (x) => x.ok && (opts.raw ? x.res.converged : x.converged !== false);
         if (solvedOk(first)) return first;
         const machAt = (ix) => {
@@ -299,13 +354,14 @@
           }
           return Math.min(Mx, 0.99);
         };
-        const second = solveModelGas(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' && nd.pk !== 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
+        const second = solveOnce(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' && nd.pk !== 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
         return solvedOk(second) ? second : first;
       }
     }
     const sc = scales(prep);
     // states to start from and parts without supply left out: options of the time simulation (as for a liquid)
-    let st = S.initialStates(prep, opts.states);
+    // (exactStates: the states given as they are, those of the trials above)
+    let st = opts.exactStates ? Object.assign(S.initialStates(prep), opts.states) : S.initialStates(prep, opts.states);
     const seen = new Set();
     // back: the first solution that failed, with its states, while the valves that cannot control try their other
     // states; tried: the states each of them took
@@ -362,7 +418,12 @@
     for (pass = 0; pass < 50; pass++) {
       S.configure(prep, st);
       const errs = S.analyze(prep, opts);
-      if (errs.length) return { ok: false, errors: errs, warnings: prep.warnings };
+      if (errs.length) {
+        const out = { ok: false, errors: errs, warnings: prep.warnings };
+        // the states that cut a part off, and the network with their analysis, for the trials of solveModelGas
+        Object.defineProperty(out, 'cut', { value: { st, prep } });
+        return out;
+      }
       seen.add(JSON.stringify(st));
       if (!guess) guess = opts.guess || initialGuess(prep, sc);
       guess = startFlows(prep, guess, sc);
@@ -378,7 +439,7 @@
         // and the review goes on from there; when that fails too, the first failure is the result, as before
         const fb = failStates(prep, st, tried);
         if (fb && !seen.has(JSON.stringify(fb))) { back = back || { res, st }; st = fb; guess = null; continue; }
-        if (back) { ({ res, st } = back); S.configure(prep, st); S.analyze(prep, opts); }
+        if (back) { ({ res, st } = back); S.restore(prep, st, res, opts); }
         const forced = opts.noForced || opts.isoStart ? [] : alwaysControlErrors(eff, prep, st, opts);
         if (forced.length) return { ok: false, errors: forced, warnings: prep.warnings };
       }
@@ -422,9 +483,15 @@
     // the passes all taken with the states still changing: the solution and the states it was solved with, with a warning
     // (own review of e4658aa)
     const exhausted = pass >= 50;
-    if (exhausted && solved) { ({ res, st } = solved); S.configure(prep, st); S.analyze(prep, opts); }
+    if (exhausted && solved) ({ res, st } = solved);
+    // the network as the solution kept was solved, its links numbered as in it: the trials of reinstate and trialSolve
+    // solve other states after it, and each Newton numbers the links it solves
+    S.restore(prep, st, res, opts);
     if (opts.raw) return { ok: true, res, prep, st };
-    return Gas.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, sc });
+    const out = Gas.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, sc });
+    // states still alternating or changing: no solution for the trials of solveModelGas
+    if (cycling || exhausted) Object.defineProperty(out, 'unsettled', { value: true });
+    return out;
   }
 
   Object.assign(Gas, { solveModelGas, scales, initialGuess, mixTemperatures });

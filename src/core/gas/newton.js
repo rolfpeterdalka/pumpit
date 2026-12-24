@@ -167,6 +167,57 @@
 
     const J = new Float64Array(n * n), Rt = new Float64Array(n), xt = new Float64Array(n);
     const hist = [];
+    // every balance within the flow that the rounding of its node pressure drives through its links (32 units in the
+    // last place of the pressure times the conductance of the node at the point reached, dg: the diagonal of its
+    // Jacobian, not that of the step tried) or within 1e-6 of its measure (the flow through it there, tg), and every
+    // other row within 1e-6: a dead end at rest held 5·10⁻¹² kg/s at the rounding of its pressure, 3·10⁻⁶ of the measure
+    // of a node without flow, and 9 of 144 lines from a reservoir to a withdrawal of zero did not converge (own review
+    // of e5b265d)
+    const dg = new Float64Array(nF), tg = new Float64Array(nF);
+    function atRounding(Rv) {
+      for (let i = 0; i < nF; i++) {
+        const own = 32 * Number.EPSILON * abs(x[i]) * dg[i];
+        if (abs(Rv[i]) > max(own, 1e-6 * max(tg[i], 1e-6 * Mscale))) return false;
+      }
+      for (const l of con) if (abs(Rv[l.ci]) / (l.conScale === 'M' ? Mscale : Pscale) * 1e2 > 1e-6) return false;
+      return true;
+    }
+    // Links at rest within the rounding of the pressures of their ends: no flow. A link in the band of tiny drives (dir
+    // 0) whose flow is no more than the pressures of its ends drive through it in 32 units in their last place, as a set
+    // that leaves every free node it touches balanced within the criterion (a dead end closes its balance with them). A
+    // dead end of 500 mm at 5 MPa held 4.5·10⁻⁹ kg/s, above the 10⁻⁹ kg/s that a condition of the time simulation reads
+    // as no flow (own review of e5b265d)
+    function restOf() {
+      const Pv = P.slice();
+      free.forEach((nd, i) => { Pv[nd.ix] = x[i]; });
+      const Z = new Set();
+      for (const l of L) {
+        const r = st[l.idx], m = mL[l.idx];
+        if (l.mode !== 'loss' || !r || r.dir !== 0 || m === 0) continue;
+        const na = nodeOf(l.a, Pv), nb = nodeOf(l.b, Pv), d = linkFlow(cx, l, na, nb, true);
+        if (abs(m) <= 32 * Number.EPSILON * (abs(na.P * d.dPa) + abs(nb.P * d.dPb))) Z.add(l);
+      }
+      const dR = new Float64Array(nF), dT = new Float64Array(nF);
+      for (let again = Z.size > 0; again;) {
+        again = false;
+        dR.fill(0); dT.fill(0);
+        for (const l of Z) {
+          const m = mL[l.idx], ia = col[l.a], ib = col[l.b];
+          if (ia >= 0) { dR[ia] += m; dT[ia] += abs(m); }
+          if (ib >= 0) { dR[ib] -= m; dT[ib] += abs(m); }
+        }
+        for (let i = 0; i < nF; i++) {
+          if (!dT[i] || abs(R[i] + dR[i]) <= max(abs(R[i]), 1e-6 * max(thr[i] - dT[i], 1e-6 * Mscale))) continue;
+          for (const l of Z) if (col[l.a] === i || col[l.b] === i) { Z.delete(l); again = true; }
+        }
+      }
+      for (const l of Z) {
+        const m = mL[l.idx], ia = col[l.a], ib = col[l.b];
+        if (ia >= 0) { R[ia] += m; thr[ia] -= abs(m); }
+        if (ib >= 0) { R[ib] -= m; thr[ib] -= abs(m); }
+        mL[l.idx] = 0;
+      }
+    }
     // a first flow at which a pipe marched from one end chokes (its relation has no value there): the first flows of
     // those pipes are halved until every relation has one
     let first = evaluate(x, R, J);
@@ -179,6 +230,7 @@
     let nrm = norm(R), fit = misfit(R), converged = n === 0 || fit.worst <= 1e-8, it = 0, haveJ = true, flat = 0;
     for (it = 1; it <= opts.maxIter && !converged; it++) {
       if (!haveJ) evaluate(x, R, J);
+      for (let i = 0; i < nF; i++) { dg[i] = abs(J[i * n + i]); tg[i] = thr[i]; }
       const b = new Float64Array(n);
       for (let i = 0; i < n; i++) b[i] = -R[i];
       let dx = S.solveDense(J.slice(), b, n);
@@ -212,7 +264,7 @@
         // no decrease along the Newton direction with the balances already within 1e-6: the rounding of the residuals,
         // the same floor as a step below the resolution of the unknowns (a tiny flow into a vessel at 1 MPa stalled at
         // 1.7e-8, which the time simulation then refused, review of b96997b, item 5)
-        if (fit.worst <= 1e-6) { converged = true; break; }
+        if (fit.worst <= 1e-6 || atRounding(R)) { converged = true; break; }
         // no decrease along the Newton direction: take the smallest step anyway (the residual may grow for a moment)
         if (!evaluate(xt, Rt, null)) return { ok: false, error: t('core.solver.diverged'), it, hist, choked: [...choked] };
         nt = norm(Rt); haveJ = false;
@@ -230,6 +282,7 @@
     }
     // final state, with the derivatives (the review of devices and the results read them)
     evaluate(x, R, null);
+    if (converged) restOf();
     // a pipe whose march found no flux for the pressures of its ends is not solved, whatever the balances say
     if (converged && L.some((l) => st[l.idx] && st[l.idx].miss)) converged = false;
     const Pout = new Float64Array(nodes.length).fill(NaN);
