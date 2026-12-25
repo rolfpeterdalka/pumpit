@@ -87,6 +87,7 @@ PumpIt.i18n.add('es', {
       label: 'Boquilla / aspersor',
       check: { Cd: 'Cd mayor que 0 y como máximo 1 (un coeficiente, no un porcentaje)', holes: 'diámetro y número de orificios', Kf: 'factor K del aspersor', Pext: 'presión externa' },
       error: { Cd: 'Boquilla J{id}: Cd = {Cd}; un coeficiente de descarga es mayor que 0 y como máximo 1.' },
+      warn: { inflow: 'Boquilla J{id} con flujo entrando al sistema: la presión externa es mayor que la de la red.' },
       form: {
         model: 'Modelo',
         CdA: 'Coeficiente de descarga (Cd·A)',

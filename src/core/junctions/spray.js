@@ -40,7 +40,9 @@
       return nd;
     },
 
-    nodeResults: (j, jr, rc) => JS.dischargeResults(j, jr, rc),
+    // an external pressure above the line takes liquid in through the holes: told, as for an exit valve (the water hammer
+    // takes a nozzle as a discharge only, W-10; own review of 5c9c0b5, TODO)
+    nodeResults: (j, jr, rc) => { JS.dischargeResults(j, jr, rc); inflow(j, jr, rc); },
 
     // time simulation: the effective area Cd·A follows a table (an area, or % of the steady one); 0 closes the nozzle. A
     // step takes the area as holes of Cd = 1, whatever the model of the nozzle
@@ -85,9 +87,13 @@
         if (j.closed) { lk.mode = 'closed'; lk.fixedClosed = true; }
         return nd;
       },
-      results: (j, jr, rc) => JS.gasDischargeResults(j, jr, rc),
+      results: (j, jr, rc) => { JS.gasDischargeResults(j, jr, rc); inflow(j, jr, rc); },
     },
   });
+
+  function inflow(j, jr, rc) {
+    if (jr.m < 0) rc.warn('warning', t('junctions.spray.warn.inflow', { id: j.id }), 'j:' + j.id);
+  }
 
   // the discharge coefficient of the holes: above 0 and at most 1 (the model by K factor has none). The solver refuses
   // one outside, as the checklist does

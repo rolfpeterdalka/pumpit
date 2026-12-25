@@ -23,6 +23,7 @@ PumpIt.i18n.add('en', {
       vesselTooSmall: 'the gas of the steady state does not fit in the vessel',
       gasSteady: 'Water hammer: pipe P{id} is not above the vapour pressure at station {i} in the steady state, so it cannot hold the free gas of the gas cavities.',
       gasNode: 'its steady pressure is not above the vapour pressure, so it cannot hold the free gas of the gas cavities',
+      sprayInflow: 'it takes liquid in from outside in the steady state, its external pressure above the line, and the water hammer takes a nozzle as a discharge only: an exit valve takes liquid in both ways',
       force: 'Water hammer: the force set {name} is not complete (its pipes, its distances and a path between its stations).',
       forcePipe: 'Water hammer: pipe P{id} of the force set {name} takes no part in the transient (closed or isolated).',
       fourTable: 'its four-quadrant table is not complete',

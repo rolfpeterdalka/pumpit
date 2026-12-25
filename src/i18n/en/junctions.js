@@ -87,6 +87,7 @@ PumpIt.i18n.add('en', {
       label: 'Nozzle / sprinkler',
       check: { Cd: 'Cd above 0 and at most 1 (a coefficient, not a percentage)', holes: 'diameter and number of holes', Kf: 'sprinkler K factor', Pext: 'external pressure' },
       error: { Cd: 'Nozzle J{id}: Cd = {Cd}; a discharge coefficient is above 0 and at most 1.' },
+      warn: { inflow: 'Nozzle J{id} with flow entering the system: the external pressure is higher than the network pressure.' },
       form: {
         model: 'Model',
         CdA: 'Discharge coefficient (Cd·A)',

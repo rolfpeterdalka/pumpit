@@ -201,6 +201,9 @@
     let shape = nodeShape(net, jc, def);
     const one = ports.length === 1;
     const row0 = net.res.junctions[j.id] || {};
+    // a nozzle takes no liquid in (W-10): one that takes it in at the steady state is named here, as its test step stopped
+    // the run as an artificial transient (own review of 5c9c0b5, TODO). (1e-9 of the largest flow, as the test step reads)
+    if (outOnly && row0.m < -1e-6 * sc) throw new Error(t('surge.error.sprayInflow'));
     for (const pt of ports) attach(net, pt, jc, shape.node.z, shape.node.isRes);
     // the gas cavities (DGCM): a free node holds the gas of its single pipe end at that station, or the gas of all its
     // pipe ends at the node (Cg the sum of their half sections), at its steady pressure over the vapour pressure

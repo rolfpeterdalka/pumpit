@@ -23,6 +23,7 @@ PumpIt.i18n.add('es', {
       vesselTooSmall: 'el gas del régimen permanente no cabe en el calderín',
       gasSteady: 'Golpe de ariete: el tubo P{id} no está por encima de la presión de vapor en la estación {i} en el régimen permanente, así que no puede guardar el gas libre de las cavidades de gas.',
       gasNode: 'su presión en el régimen permanente no está por encima de la presión de vapor, así que no puede guardar el gas libre de las cavidades de gas',
+      sprayInflow: 'recibe líquido de fuera en el régimen permanente, con la presión externa por encima de la línea, y el golpe de ariete toma una boquilla solo como descarga: una válvula de salida recibe líquido en los dos sentidos',
       force: 'Golpe de ariete: el conjunto de fuerzas {name} no está completo (sus tubos, sus distancias y un camino entre sus estaciones).',
       forcePipe: 'Golpe de ariete: el tubo P{id} del conjunto de fuerzas {name} no forma parte del transitorio (cerrado o aislado).',
       fourTable: 'su tabla de cuatro cuadrantes no está completa',

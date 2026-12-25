@@ -2861,5 +2861,21 @@ const checkLine = (P1a, P1b, P3, chk) => {
     rs.every(still), rs.map((r) => (r.ok ? 'ok' : r.errors.join())).join(' | '));
 }
 
+// Own review of 5c9c0b5 (TODO): a spray that takes liquid in at the steady state (its external pressure above the line)
+// has a caution there, and the water hammer, where a nozzle is a discharge only (W-10), names it instead of stopping at
+// its test step as an artificial transient
+{
+  const m = base();
+  J(m, 'reservoir', 1, { liquidElev: q(10, 'm'), surfP: q(0, 'kPa(g)') });
+  J(m, 'spray', 2, { Pext: q(2, 'kgf/cm²(g)') });
+  pipe(m, 1, 1, 2, 100, 0.1, 0.02, 1000);
+  control(m, 0.01, 1);
+  const eff = M.effective(m, 'base');
+  const st = PumpIt.solver.run(eff), r = SG.run(eff);
+  check('a spray that takes liquid in has a caution at the steady state, and the water hammer names it',
+    st.ok && st.warnings.some((w) => /Nozzle J2 with flow entering the system/.test(w.text)) && !r.ok && /J2 could not be prepared \(it takes liquid in from outside/.test(r.errors.join()),
+    (st.ok ? st.warnings.map((w) => w.text).join(' | ') : st.errors[0]) + ' · ' + (r.ok ? 'ran' : r.errors.join()));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
