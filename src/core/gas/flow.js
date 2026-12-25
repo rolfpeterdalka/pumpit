@@ -27,8 +27,22 @@
       k, MW: fl.MW, Z: fl.Z, mu: fl.mu, ZR: fl.Z * Ru / fl.MW, cp: k * fl.Z * (Ru / fl.MW) / (k - 1), g, mode, iso, T: fl.T,
       Mlim: iso ? 1 / sqrt(k) : 1, e: k / (k - 1),
       ref: { MW: fl.MW, k, Z: fl.Z, mu: fl.mu }, // the gas object of the reference functions
+      suth: !iso && fl.suth ? fl.suth : null,
     };
   }
+  // The viscosity of the gas at the stagnation temperature T0 of the gas in a pipe: by Sutherland's law for a library gas
+  // in the adiabatic model, the one of the model otherwise (a custom gas gives one value; the isothermal gas has one
+  // temperature). It was the one at the temperature of the model for every pipe: air at 400 K after a compressor is 24 %
+  // more viscous than at 300 K, and a laminar pipe loses in proportion (own review of 5c9c0b5, TODO; G-74). Within the
+  // temperatures the data of the gas hold (GAS_RANGE), the law held at their ends beyond them: a loop that a compressor
+  // heats without bound reached 5·10¹² K, where the viscosity, 10⁵ times that at 300 K, stopped every flow, and the passes
+  // of the temperatures settled on that rest as a steady state (it has none)
+  const T_SUTH = 273.15;
+  const muAt = (cx, T0) => {
+    if (!cx.suth || !(T0 > 0)) return cx.mu;
+    const [lo, hi] = PumpIt.fluids.GAS_RANGE, T = Math.min(Math.max(T0, lo + 273.15), hi + 273.15);
+    return cx.suth.mu0 * Math.pow(T / T_SUTH, 1.5) * (T_SUTH + cx.suth.S) / (T + cx.suth.S);
+  };
   const fac = (cx, M) => 1 + (cx.k - 1) / 2 * M * M;            // T0/T
   const machOf = (cx, G, P, T) => G * sqrt(cx.ZR * T) / (P * sqrt(cx.k));
   const rhoOf = (cx, P, T) => P / (cx.ZR * T);
@@ -192,7 +206,7 @@
   function ductOut(cx, d, dir, up, G, keep = false) {
     const i = dir > 0 ? 0 : 1;
     const D = d.D[i];
-    const Re = G * D / cx.mu;
+    const Re = G * D / muAt(cx, up.T0);
     const f = d.L > 0 ? friction(d, Re) : 0;
     const K = d.K[i] * kFactor(d.lam[i], Re);
     const base = { f, Re, K };
@@ -282,13 +296,33 @@
   // the pressure at rest a height dz above a node: the column of the thermal model the march integrates, isothermal
   // P·exp(−g·dz/(ZR·T)), adiabatic the isentropic column P·(1 − g·dz/(cp·T0))^(cp/ZR) (cp·T + g·z constant at rest).
   // The adiabatic mode took the isothermal column, so the direction of a pipe near rest could follow the drawing and
-  // the march find no flow (review of b26d626, item 15; G-38)
-  const restPressure = (cx, node, dz) => {
+  // the march find no flow (review of b26d626, item 15; G-38).
+  // With n, the column of the n steps of the march itself, which a tiny flow reaches: the density of a step is the mean
+  // of its ends, so a step of the isothermal column gives (1 − a)/(1 + a), a = g·dz/(2·n·ZR·T), and one of the adiabatic
+  // column Pn·(1 + b/Tn) = Po·(1 − b/To), b = g·dz/(2·n·ZR), with T falling by g·dz/(n·cp). The exact column differs
+  // from it by (g·dz/(ZR·T))³/(12·n²) of the pressure, 1.3·10⁻⁸ over 1000 m of air, more than the band of tiny drives
+  // (10⁻⁹): a drive below that found no flux, and a small withdrawal at the top or the foot of such a pipe did not
+  // converge (own review of 5c9c0b5)
+  const restPressure = (cx, node, dz, n) => {
     if (!dz) return node.P;
-    if (cx.iso) return node.P * exp(-cx.g * dz / (cx.ZR * cx.T));
-    const b = 1 - cx.g * dz / (cx.cp * node.T0);
-    return b > 0 ? node.P * pow(b, cx.cp / cx.ZR) : 0;
+    if (!(n > 0)) {
+      if (cx.iso) return node.P * exp(-cx.g * dz / (cx.ZR * cx.T));
+      const b = 1 - cx.g * dz / (cx.cp * node.T0);
+      return b > 0 ? node.P * pow(b, cx.cp / cx.ZR) : 0;
+    }
+    if (cx.iso) { const a = cx.g * dz / (2 * n * cx.ZR * cx.T); return a < 1 ? node.P * exp(n * (Math.log1p(-a) - Math.log1p(a))) : 0; }
+    const b = cx.g * dz / (2 * n * cx.ZR), dT = cx.g * dz / (n * cx.cp);
+    let P = node.P, T = node.T0;
+    for (let i = 0; i < n; i++) {
+      const Tn = T - dT;
+      if (!(Tn > 0) || !(b < T)) return 0;
+      P *= (1 - b / T) / (1 + b / Tn);
+      T = Tn;
+    }
+    return P;
   };
+  // the column of a link: that of its march (a pipe), none in an element without length
+  const restOf = (cx, d, node, dz) => restPressure(cx, node, dz, d.L > 0 ? d.nSeg || 100 : 0);
 
   // mass flux G ≥ 0 entering from `up` that gives the pressure Pd at a node of kind pkd; choked when Pd is below the
   // outlet pressure at the critical flux. G0: starting value (the last solution of the same link). Returns
@@ -296,7 +330,7 @@
   function solveFlux(cx, d, dir, up, Pd, pkd, G0) {
     const P0 = up.P;
     const ev = (G) => { const s = ductOut(cx, d, dir, up, G); return s.ok ? { G, F: outEq(cx, s, pkd) - Pd, s } : null; };
-    let lo = { G: 0, F: restPressure(cx, up, dir * d.dz) - Pd, s: null }, hi = null, choked = null, prev = null;
+    let lo = { G: 0, F: restOf(cx, d, up, dir * d.dz) - Pd, s: null }, hi = null, choked = null, prev = null;
     // tolerance on the outlet pressure: relative to the drive (a small drop still gets a precise flow), above round-off
     const tol = max(1e-14 * max(P0, Pd), 1e-11 * lo.F);
     // first value: the last solution, or an incompressible estimate with f = 0.02
@@ -326,7 +360,7 @@
     // a bracket with a change of sign that cannot shrink further: the end with the smaller misfit. One whose outlet
     // misses the pressure by more than a thousandth of the drive found no root (miss): the solution is not converged
     // (review of b26d626, item 15: 8.8·10⁻²⁴² kg/s and 561 Pa off the pressure imposed, marked converged)
-    const F0 = abs(restPressure(cx, up, dir * d.dz) - Pd), far = (F) => abs(F) > max(1e-3 * F0, 1e-9 * max(P0, Pd));
+    const F0 = abs(restOf(cx, d, up, dir * d.dz) - Pd), far = (F) => abs(F) > max(1e-3 * F0, 1e-9 * max(P0, Pd));
     if (hi) return !lo.s || abs(hi.F) < abs(lo.F) ? { G: hi.G, s: hi.s, choked: false, miss: far(hi.F) } : { G: lo.G, s: lo.s, choked: false, miss: far(lo.F) };
     // no subsonic solution: the link is choked at the largest flux that does not choke
     if (lo.s) return { G: lo.G, s: lo.s, choked: true };
@@ -337,15 +371,21 @@
   //   cache: { G, dir } of the previous call (warm start)
   // Returns { m, dPa, dPb, choked, dir, G, s }
   function ductFlow(cx, d, na, nb, cache, wantDer) {
-    const restB = restPressure(cx, na, d.dz);
-    const fwd = nb.P < restB, rev = na.P < restPressure(cx, nb, -d.dz);
+    const restB = restOf(cx, d, na, d.dz);
+    const fwd = nb.P < restB, rev = na.P < restOf(cx, d, nb, -d.dz);
     let dir = fwd ? 1 : rev ? -1 : 0;
     // A direction kept (cache.keep: the flow of the first guess of a pipe that choked, or of the step before in a run in
     // time). Both ends may drive a flow, each way with the column of its own gas (a vertical pipe between gas hot below
     // and cold above): the direction kept, not the one of the drawing (item 51 of the review of ba4ac5e). From a node of
     // static pressure the gas enters at speed, its stagnation pressure above the static one, so a flow the rest pressures
     // no longer give runs on, choked, while the outlet at the critical flux is above the pressure there (G-12; item 50)
-    if (cache && cache.keep && cache.dir && cache.dir !== dir && (cache.dir > 0 ? fwd : rev)) dir = cache.dir;
+    // Where both drive, the direction at the unknowns the Newton method last accepted (cache.acc) wins in a steady state
+    // too, and the direction kept before the first of them: the one of the drawing was taken there, and a reservoir of gas
+    // at 325 K fed through a pipe 8 m above it by gas at 300 K had no solution, the flow it needed lying between the small
+    // flow up of its hot column and the larger one down of the cold one (500 iterations without converging; own review of
+    // 5c9c0b5, G-65). The direction of the last evaluation would not do: the trials of the line search, rejected, set it
+    const before = cache ? cache.acc || (cache.keep ? cache.dir : 0) : 0;
+    if (before && before !== dir && (before > 0 ? fwd : rev)) dir = before;
     if (cache && cache.keep && cache.dir && cache.dir !== dir) {
       const kd = cache.dir, up = kd > 0 ? na : nb, dn = kd > 0 ? nb : na;
       const c = up.pk === 'static' && !d.restIn ? criticalOf(cx, d, kd, up) : null;
@@ -360,10 +400,11 @@
     // stagnation one (G-47)
     const up = dir > 0 ? na : d.restIn ? Object.assign({}, nb, { pk: 'stagnation' }) : nb, dn = dir > 0 ? nb : na;
     const A = d.A[dir > 0 ? 0 : 1] * d.N;
-    // very small drive: linear through zero (a finite slope where the relation has a square root)
-    const drive = (dir > 0 ? restB : restPressure(cx, nb, -d.dz)) - dn.P;
+    // very small drive: linear through zero (a finite slope where the relation has a square root). The drive is the rest
+    // pressure the upstream node gives the downstream end, less the pressure there
+    const restDn = dir > 0 ? restB : restOf(cx, d, nb, -d.dz), drive = restDn - dn.P;
     const tiny = 1e-9 * max(na.P, nb.P);
-    if (drive < tiny) return zeroFlow(cx, d, na, nb, cache, wantDer);
+    if (drive < tiny) return zeroFlow(cx, d, na, nb, cache, wantDer, dir);
     const G0 = cache && cache.dir === dir ? cache.G : 0;
     const r = solveFlux(cx, d, dir, up, dn.P, dn.pk, G0);
     if (cache) { cache.G = r.G; cache.dir = dir; }
@@ -383,12 +424,27 @@
       dGdDn = isFin(dFdG) && dFdG < 0 ? 1 / dFdG : 0;
       dGdUp = isFin(dFdG) && dFdG < 0 ? -dFdUp / dFdG : r.G / up.P;
       // a drive too small for the differences of the march (a link of almost no loss: its change with the flux is of the
-      // size of the rounding): the slopes of a quadratic loss, ΔP ∝ G²
-      if (!(isFin(dFdG) && dFdG < 0) || drive < 1e-6 * up.P) { dGdDn = -r.G / (2 * drive); dGdUp = r.G / (2 * drive); }
+      // size of the rounding): the slopes of the loss law at the flux, ΔP ∝ G^n (lossExponent). The drive follows the
+      // upstream pressure through its column (restDn/P_up, 1.036 down 300 m of air): the slope of the downstream end
+      // taken for both ends left the node of a small withdrawal at the foot of a vertical branch with a Jacobian of the
+      // wrong sign, and the solution did not converge (own review of 5c9c0b5)
+      if (!(isFin(dFdG) && dFdG < 0) || drive < 1e-6 * up.P) { const n = lossExponent(cx, d, dir, r.G, up.T0); dGdDn = -r.G / (n * drive); dGdUp = r.G / (n * drive) * restDn / up.P; }
     }
     if (dir > 0) { out.dPa = A * dGdUp; out.dPb = A * dGdDn; }
     else { out.dPb = -A * dGdUp; out.dPa = -A * dGdDn; }
     return out;
+  }
+  // The exponent n of the loss law of a duct at the flux G, ΔP ∝ G^n, from its friction and its K values with their
+  // laminar correction: 2 for a constant factor, 1 for a laminar flow (f = 64/Re), between them in the transition. The
+  // slopes of a small drive took 2 for any flow: a laminar pipe of 45 m dropping 10 m to a reservoir, its flow a few
+  // grams per second, had half its slope, the Newton steps went twice too far, and the solution did not converge in 500
+  // iterations (own review of 5c9c0b5)
+  function lossExponent(cx, d, dir, G, T0) {
+    const i = dir > 0 ? 0 : 1, D = d.D[i], mu = muAt(cx, T0);
+    const sum = (Gx) => { const Re = Gx * D / mu; return (d.L > 0 ? friction(d, Re) * d.L / D : 0) + d.K[i] * kFactor(d.lam[i], Re); };
+    const e = 1e-6, a = sum(G), b = sum(G * (1 + e));
+    const n = 2 + Math.log(b / a) / Math.log1p(e);
+    return a > 0 && b > 0 && isFin(n) ? Math.min(Math.max(n, 1), 3) : 2;
   }
   // the largest flux that enters a duct from `up` in the direction dir without choking on the way, and the state at its
   // outlet; null when none does
@@ -408,11 +464,14 @@
   // gas it carries, so there may be a band where neither end drives a flow: no flow there. The line of the forward band
   // was taken whatever the drive, so a vertical pipe of 500 m between 500 and 472.3 kPa(a) drew −17.27 kg/s at rest and
   // −35.95 kg/s drawn the other way (item 29 of the review of f1e1e59)
-  function zeroFlow(cx, d, na, nb, cache, wantDer) {
+  // dir (optional): the direction of the flow where both ends drive one (G-65), whose drive is within the band: the
+  // larger drive of the other direction, taken instead, put the slope of the band over it, 1.1 kg/s through a pipe that
+  // carried 1.4 g/s, and the solution stalled (own review of 5c9c0b5, G-66)
+  function zeroFlow(cx, d, na, nb, cache, wantDer, dir) {
     const tiny = 1e-9 * max(na.P, nb.P);
-    const restB = restPressure(cx, na, d.dz), restA = restPressure(cx, nb, -d.dz);
+    const restB = restOf(cx, d, na, d.dz), restA = restOf(cx, d, nb, -d.dz);
     const fwd = restB - nb.P, rev = restA - na.P; // > 0: a drive towards b, towards a
-    const forward = fwd >= rev, drive = forward ? fwd : rev;
+    const forward = dir ? dir > 0 : fwd >= rev, drive = forward ? fwd : rev;
     let r, slope;
     if (forward) {
       r = solveFlux(cx, d, 1, na, restB - tiny, nb.pk, 0);
@@ -448,7 +507,7 @@
       const w = m >= band ? 1 : m <= -band ? 0 : (m + band) / (2 * band);
       T0 = w * na.T0 + (1 - w) * T0r;
     }
-    const Re = G * D / cx.mu;
+    const Re = G * D / muAt(cx, T0);
     // no flow, no loss (the factors of a laminar flow are not defined at zero)
     const f = G > 0 && d.L > 0 ? friction(d, Re) : 0;
     const K = G > 0 && d.K[i] > 0 ? d.K[i] * kFactor(d.lam[i], Re) : 0;
@@ -479,15 +538,20 @@
   function nozzleFedOut(cx, up, Pext, CdA, Text, Afeed) {
     if (!(Afeed > 0) || up.pk !== 'static' || !(up.P >= Pext)) return nozzleFlow(cx, up, Pext, CdA, Text);
     const T0 = tempOf(cx, up);
-    // the stagnation pressure of the end of the pipe for a flow m (its Mach number at the static pressure P; in the
-    // adiabatic model the static temperature T0/fac follows the Mach number)
-    const P0of = (m) => {
+    // the stagnation state of the end of the pipe for a flow m (its Mach number at the static pressure P; in the
+    // adiabatic model the static temperature T0/fac follows the Mach number). The isothermal model holds the static
+    // temperature there, so the nozzle, short and without heat, expands the gas from T·fac(M): from T itself, the
+    // stagnation pressure of the pipe at a temperature of rest passed √fac(M) more than the pipe brought with no drop at
+    // all, the flow had two roots that met and left none past a drop of 0.06 %, and it jumped to the sonic end of the pipe
+    // (holes of 95 % to 99.9 % of the area of the pipe did not converge in a band of outside pressures; own review of
+    // 5c9c0b5)
+    const at = (m) => {
       const G = m / Afeed;
       let M = machOf(cx, G, up.P, T0);
       for (let k = 0; k < 30 && !cx.iso; k++) M = machOf(cx, G, up.P, T0 / fac(cx, M));
-      return M < 1 ? p0Of(cx, up.P, M) : Infinity;
+      if (!(M < 1)) return nozzleFlow(cx, Object.assign({}, up, { P: Infinity }), Pext, CdA, Text);
+      return nozzleFlow(cx, Object.assign({}, up, { P: p0Of(cx, up.P, M) }), Pext, CdA, Text, cx.iso ? T0 * fac(cx, M) : T0);
     };
-    const at = (m) => nozzleFlow(cx, Object.assign({}, up, { P: P0of(m) }), Pext, CdA, Text);
     // the flow is the root of nozzle(P0(m)) = m, between none and the flow at which the end of the pipe would be sonic
     const Mtop = 0.99 * (cx.iso ? 1 / sqrt(cx.k) : 1), Ttop = cx.iso ? T0 : T0 / fac(cx, Mtop);
     let lo = 0, hi = Afeed * Mtop * up.P * sqrt(cx.k / (cx.ZR * Ttop));
@@ -508,18 +572,18 @@
     for (let it = 0; it < 200 && hi - lo > 1e-15 * hi; it++) { const mid = (lo + hi) / 2; if (at(mid).m > mid) lo = mid; else hi = mid; }
     return at((lo + hi) / 2);
   }
-  function nozzleFlow(cx, up, Pext, CdA, Text) {
+  function nozzleFlow(cx, up, Pext, CdA, Text, T0up) {
     const { k, ZR } = cx;
     const rc = pow(2 / (k + 1), cx.e);
     const flow = (P0, T0, Pb) => {
       const r = max(Pb / P0, rc);
       return CdA * P0 * sqrt(2 * k / ((k - 1) * ZR * T0) * max(0, pow(r, 2 / k) - pow(r, (k + 1) / k)));
     };
-    if (up.P >= Pext) return { m: flow(up.P, tempOf(cx, up), Pext), choked: Pext / up.P < rc };
+    if (up.P >= Pext) return { m: flow(up.P, T0up || tempOf(cx, up), Pext), choked: Pext / up.P < rc };
     return { m: -flow(Pext, Text, up.P), choked: up.P / Pext < rc };
   }
 
   Object.assign(PumpIt.gas, {
-    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, elementK, exitNeed, restPressure, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
+    flow: { context, fac, machOf, rhoOf, p0Of, tempOf, muAt, inlet, isoClosed, fannoK, march, friction, kFactor, ductOut, outEq, elementK, exitNeed, restPressure, restOf, solveFlux, ductFlow, pipeOut, nozzleFlow, nozzleFed },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

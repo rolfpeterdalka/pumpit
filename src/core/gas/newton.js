@@ -81,6 +81,10 @@
     }
     const mL = new Float64Array(L.length);   // flow of every link (a → b)
     const st = new Array(L.length);          // state of every ordinary link
+    // the pipes choked at the last evaluation, each with the node its flow enters, for the message of a part of the
+    // network that draws more than they pass (chokeLimit in solver.js)
+    const chokedNow = () => L.filter((l) => l.kind === 'pipe' && st[l.idx] && st[l.idx].choked)
+      .map((l) => ({ l, into: (st[l.idx].dir || Math.sign(mL[l.idx])) < 0 ? l.a : l.b, m: abs(mL[l.idx]) }));
     const R = new Float64Array(n), rowScale = new Float64Array(n);
     const thr = new Float64Array(nF);        // flow through every free node (convergence measure)
     const choked = new Set();                // pipes marched from one end that choked at a flow tried on the way
@@ -167,6 +171,8 @@
 
     const J = new Float64Array(n * n), Rt = new Float64Array(n), xt = new Float64Array(n);
     const hist = [];
+    // the pressures of the nodes at the unknowns accepted
+    const Pnow = () => { const P = new Float64Array(nodes.length).fill(NaN); for (const nd of N) P[nd.ix] = nd.kind === 'free' ? x[col[nd.ix]] : nd.value; return P; };
     // every balance within the flow that the rounding of its node pressure drives through its links (32 units in the
     // last place of the pressure times the conductance of the node at the point reached, dg: the diagonal of its
     // Jacobian, not that of the step tried) or within 1e-6 of its measure (the flow through it there, tg), and every
@@ -225,7 +231,11 @@
       for (const l of con) if (l.marched) x[l.ci] /= 2;
       first = evaluate(x, R, J);
     }
-    if (!first) return { ok: false, error: t('core.solver.diverged'), it: 0, hist, choked: [...choked] };
+    if (!first) return { ok: false, error: t('core.solver.diverged'), it: 0, hist, choked: [...choked], chokedNow: chokedNow() };
+    // the direction of every link at the unknowns accepted: where both ends of a pipe drive a flow (gas hot below and
+    // cold above) the direction there is kept (ductFlow, G-65)
+    const accept = () => { for (const l of reg) { const r = st[l.idx]; if (l.cache && r && r.dir) l.cache.acc = r.dir; } };
+    accept();
     choked.clear(); // a first flow too large does not make a pipe choked
     let nrm = norm(R), fit = misfit(R), converged = n === 0 || fit.worst <= 1e-8, it = 0, haveJ = true, flat = 0;
     for (it = 1; it <= opts.maxIter && !converged; it++) {
@@ -243,7 +253,7 @@
         for (let i = 0; i < n; i++) b[i] = -R[i];
         dx = S.solveDense(Jd, b, n);
       }
-      if (!dx) return { ok: false, error: t('core.solver.singular'), it, hist, choked: [...choked] };
+      if (!dx) return { ok: false, error: t('core.solver.singular'), it, hist, choked: [...choked], chokedNow: chokedNow(), P: Pnow() };
       // a step below the resolution of the unknowns (32 units in the last place) cannot balance the nodes any better
       if (fit.worst <= 1e-6 && dx.every((d, i) => abs(d) <= 32 * Number.EPSILON * max(abs(x[i]), i < nF ? 0 : Mscale))) { converged = true; break; }
       // pressures stay positive: at most 90 % of the way to zero in one step
@@ -266,7 +276,7 @@
         // 1.7e-8, which the time simulation then refused, review of b96997b, item 5)
         if (fit.worst <= 1e-6 || atRounding(R)) { converged = true; break; }
         // no decrease along the Newton direction: take the smallest step anyway (the residual may grow for a moment)
-        if (!evaluate(xt, Rt, null)) return { ok: false, error: t('core.solver.diverged'), it, hist, choked: [...choked] };
+        if (!evaluate(xt, Rt, null)) return { ok: false, error: t('core.solver.diverged'), it, hist, choked: [...choked], chokedNow: chokedNow(), P: Pnow() };
         nt = norm(Rt); haveJ = false;
         // the residual where it was after five such steps in a row: a numerical stall, which ends the attempt (not
         // converged) so that the caller tries its other start. The adiabatic start from the static pressures of the
@@ -274,7 +284,7 @@
         // from the stagnation pressures converged in five (item 1 of the review of 3ceb0df)
         flat = abs(nt - nrm) <= 1e-9 * nrm ? flat + 1 : 0;
       } else flat = 0;
-      x.set(xt); R.set(Rt); nrm = nt;
+      x.set(xt); R.set(Rt); nrm = nt; accept();
       fit = misfit(R);
       hist.push({ it, maxRel: fit.worst, step: a, norm: nt, worst: fit.who });
       if (fit.worst <= 1e-8) converged = true;
@@ -285,8 +295,7 @@
     if (converged) restOf();
     // a pipe whose march found no flux for the pressures of its ends is not solved, whatever the balances say
     if (converged && L.some((l) => st[l.idx] && st[l.idx].miss)) converged = false;
-    const Pout = new Float64Array(nodes.length).fill(NaN);
-    for (const nd of N) Pout[nd.ix] = nd.kind === 'free' ? x[col[nd.ix]] : nd.value;
+    const Pout = Pnow();
     // mass balance per free node, as in the incompressible results
     const imb = new Map();
     free.forEach((nd, i) => {
@@ -298,7 +307,7 @@
       }
       imb.set(nd, { err: abs(R[i]), thr: max(sin, sout) });
     });
-    return { ok: true, converged, it: it - 1, hist, P: Pout, m: mL.slice(), st: st.slice(), L, N, imb, T0, choked: converged ? [] : [...choked] };
+    return { ok: true, converged, it: it - 1, hist, P: Pout, m: mL.slice(), st: st.slice(), L, N, imb, T0, choked: converged ? [] : [...choked], chokedNow: converged ? [] : chokedNow() };
   }
 
   Object.assign(PumpIt.gas, { newton, linkFlow, CON_MODES, isCon });

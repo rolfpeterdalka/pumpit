@@ -389,9 +389,17 @@
       if (!lk.curve) return;
       lk.mode = 'ratio'; lk.joins = true; lk.conScale = 'P';
       lk.initRatio = lk.headRatio(s * s * H.evalCurve(lk.curve, 0.6 * lk.curve.xmax), cx.T); // for the first pressures
+      // Below zero flow, or below the first point of the curve when that is lower, where the curve has no data, a flow back
+      // keeps the head of the curve where its data end, s²·H1(x0) with x0 = min(0, first point) (G-73). The parabola carried
+      // below zero flow fell below −c_p·T0/g, the ratio to its floor: a flow back of 5 kg/s with the discharge near vacuum
+      // where 1.36 kg/s flows forward, and the adiabatic model stopped as a singular system (own reviews of e5b265d
+      // and 5c9c0b5, TODO). The loss of its term in Q² that the water hammer adds there (W-67) left the gas without a
+      // solution where the sink stands far above the supply: its first iteration choked the suction pipe forward
+      const xLo = Math.min(0, lk.curve.xmin), Qlo = xLo * N * s, Hlo = s * s * H.evalCurve(lk.curve, xLo);
+      lk.headAt = (Q) => (Q < Qlo ? Hlo : s * s * H.evalCurve(lk.curve, Q / (N * s)));
       lk.con = (m, na, nb, sol) => {
         const su = suction(m, na, sol);
-        return p0(nb, Pout, lk.b, sol) - su.P0 * lk.headRatio(s * s * H.evalCurve(lk.curve, su.Q / (N * s)), su.T0);
+        return p0(nb, Pout, lk.b, sol) - su.P0 * lk.headRatio(lk.headAt(su.Q), su.T0);
       };
     } else if (j.mode === 'fixedFlow') flowRow(j.fixedFlow);
     else if (j.mode === 'controlFlow') { flowRow(j.setQ); lk.controlled = true; }

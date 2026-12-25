@@ -102,6 +102,42 @@
   // pressure feeds a flow faster than its rest pressure gives): two pipes in series, choked, took the second backwards
   // when the pressure at their end rose above the static pressure between them, and the network found no solution (item
   // 50 of the review of ba4ac5e). Without a solution so, the directions are let go (free)
+  // A part of the network beyond choked pipes, with no pressure of its own, that draws more than they pass at the speed
+  // of sound has no steady state: the message names the pipes and the junctions that draw there. A withdrawal of 355 kg/h
+  // beyond 426 m of 80 mm from 62.5 kPa(a), where 340 kg/h solves, read "Singular system: check that every section has a
+  // path to a pressure reference", and a step in time "did not converge in 500 iterations" (own review of 5c9c0b5,
+  // TODO). res: a failed solution of the Newton method, with its choked pipes (chokedNow) and pressures; null where
+  // the part beyond has a pressure of its own, or draws no more than they pass
+  function chokeLimit(prep, res) {
+    const ch = (res && res.chokedNow) || [];
+    if (!ch.length) return null;
+    const cut = new Set(ch.map((c) => c.l)), adj = prep.nodes.map(() => []);
+    for (const l of prep.links) {
+      if (cut.has(l) || l.mode === 'closed' || l.isolated || !(l.a >= 0 && l.b >= 0)) continue;
+      adj[l.a].push(l.b); adj[l.b].push(l.a);
+    }
+    const part = new Set(), todo = ch.map((c) => c.into);
+    while (todo.length) { const i = todo.pop(); if (part.has(i)) continue; part.add(i); todo.push(...adj[i]); }
+    if ([...part].some((i) => prep.nodes[i].kind !== 'free')) return null;
+    // what the choked pipes bring into the part, and what it draws: its mass flows out, and its volume flows at the
+    // pressures reached
+    let pass = 0, draw = 0;
+    for (const c of ch) pass += part.has(c.l.a) && part.has(c.l.b) ? 0 : part.has(c.into) ? c.m : -c.m;
+    const ids = [];
+    for (const i of part) {
+      const nd = prep.nodes[i], e = nd.ext;
+      if (!e) continue;
+      const P = res.P ? res.P[i] : NaN, m = e.m ? e.m : e.Q ? e.Q * P / (prep.cx.ZR * (nd.T0 || prep.cx.T)) : 0;
+      if (!Number.isFinite(m)) return null;
+      draw -= m;
+      if (m < 0 && nd.jid !== undefined && !ids.includes(nd.jid)) ids.push(nd.jid);
+    }
+    if (!(draw > pass * (1 + 1e-6)) || !ids.length) return null;
+    // with the digits that tell the two flows apart (355 kg/h against 0.0986 kg/s passed read the same with three)
+    const dg = Math.min(8, Math.max(3, Math.ceil(-Math.log10((draw - pass) / draw)) + 1)), f = (v) => String(Number(v.toPrecision(dg)));
+    return t('core.gas.chokeLimit', { pipes: ch.map((c) => 'P' + c.l.pid).join(', '), m: f(pass), w: f(draw), ids: ids.map((id) => 'J' + id).join(', ') });
+  }
+
   function unmarch(list, guess) {
     let any = false;
     for (const l of list || []) {
@@ -145,7 +181,11 @@
     const col2 = (l) => col2Of(cx, l);
     const mref = new Map(live.map((l) => [l, sc.Mscale]));
     // links that impose a relation between the pressures of their nodes, linear in u: a ratio (u_b = r²·u_a), a set
-    // pressure (u = set²) or a tie or set difference (u_a − u_b = 2·P̄·ΔP); their flows are unknowns of the system too
+    // pressure (u = set²) or a tie or set difference (u_a − u_b = 2·P̄·ΔP, the drop a PDCV that controls holds, dPset);
+    // their flows are unknowns of the system too. The difference was the value of the link, which an open PRV or PSV keeps
+    // as its set pressure for the review (and an open FCV as its set flow): a PRV set at 1000 kPa(g), fully open on a line
+    // of 150 kPa(a), started at 754 kPa(a) at its inlet and 23 kPa(a) at its outlet, and the calculation stopped with
+    // "Singular system" (own review of 5c9c0b5)
     const rel = live.filter((l) => !lossy(l) && (l.mode === 'ratio' || l.mode === 'pDown' || l.mode === 'pUp' || l.mode === 'dP') && (col[l.a] >= 0 || col[l.b] >= 0));
     const nR = rel.length, n = nF + nR;
     let u = new Float64Array(nF).fill(sc.Pmean * sc.Pmean), mrel = new Float64Array(nR);
@@ -172,7 +212,7 @@
         else if (l.mode === 'pDown') { put(l.b, 1); b[r] += l.value * l.value; }
         else if (l.mode === 'pUp') { put(l.a, 1); b[r] += l.value * l.value; }
         else if (l.column) { put(l.b, 1); put(l.a, -l.column * l.column); }
-        else { put(l.a, 1); put(l.b, -1); b[r] += 2 * sc.Pmean * (l.value || 0); }
+        else { put(l.a, 1); put(l.b, -1); b[r] += 2 * sc.Pmean * (l.dPset || 0); }
         if (!A.subarray(r * n, r * n + n).some((v) => v !== 0)) { A[r * n + r] = 1; b[r] = 0; }
       });
       for (let i = 0; i < n; i++) if (!A.subarray(i * n, i * n + n).some((v) => v !== 0)) { A[i * n + i] = 1; b[i] = i < nF ? sc.Pmean * sc.Pmean : 0; }
@@ -199,8 +239,18 @@
   // kept as well, from the nodes whose temperature is known, the nearest first (one that none reaches keeps its previous
   // value). It kept its previous value, the temperature of the fluid at the start: a dead end below a line of gas colder
   // than the fluid, or above one hotter, held gas whose column did not meet that of its neighbour, both ends drove a
-  // flow, and the solution did not converge (a dead end 1 m below a line fed at 280 K; own review of e5b265d, G-56)
-  function mixTemperatures(prep, res, T0old) {
+  // flow, and the solution did not converge (a dead end 1 m below a line fed at 280 K; own review of e5b265d, G-56).
+  // held (optional, by node, kept by the caller across the passes of the outer loop) marks the nodes gas has flowed into
+  // at a pass before: such a node at rest keeps that gas, which the Newton method found at rest, and its column reaches
+  // its neighbours at rest. The column of the nearest known node alone gave it the other gas: a reservoir of cold gas
+  // 40 m below one of warm gas, at a pressure between their columns, joined by a line of two nodes at rest, held the warm
+  // column at the node nearest the warm end, so the cold gas flowed up; that node then took the cold gas of the flow,
+  // which stopped it, and the passes went round the two (not converged in 50 passes; an adiabatic vessel coming to rest
+  // stopped the time simulation; own review of 5c9c0b5, G-67)
+  // mTiny: a flow of rounding size, taken as none (1e-12 of the scale of the flows): a section at rest past a compressor at
+  // no flow took the temperature of its outlet or of its column at rest, 376 K or 300 K, as a flow of 10⁻²⁷ kg/s through
+  // it was zero or not (own review of 5c9c0b5, TODO)
+  function mixTemperatures(prep, res, T0old, held, mTiny = 0) {
     const { nodes, links } = prep;
     const free = nodes.filter((n) => !n.isolated && n.kind === 'free');
     const col = new Int32Array(nodes.length).fill(-1);
@@ -212,7 +262,7 @@
     for (const l of links) {
       if (l.isolated || l.idx < 0) continue;
       const m = res.m[l.idx];
-      if (!(Math.abs(m) > 0)) continue;
+      if (!(Math.abs(m) > mTiny)) continue;
       const [up, dn] = m > 0 ? [l.a, l.b] : [l.b, l.a];
       const i = col[dn];
       if (i < 0) continue;
@@ -237,9 +287,11 @@
     const x = S.solveDense(A, b, n);
     if (x) free.forEach((nd, i) => { T0[nd.ix] = x[i]; });
     const known = nodes.map((nd, ix) => !nd.isolated && (nd.kind !== 'free' || (col[ix] >= 0 && inflow[col[ix]] > 0)));
+    // a node at rest that gas flowed into before: its T0 is the previous one (its row above), known
+    if (held) free.forEach((nd, i) => { if (inflow[i] > 0) held[nd.ix] = 1; else if (held[nd.ix]) known[nd.ix] = true; });
     const rest = new Map(), queue = [];
     for (const l of links) {
-      if (l.isolated || l.idx < 0 || l.mode === 'closed' || Math.abs(res.m[l.idx]) > 0) continue;
+      if (l.isolated || l.idx < 0 || l.mode === 'closed' || Math.abs(res.m[l.idx]) > mTiny) continue;
       const dz = l.kind === 'pipe' && l.d && l.d.dz ? l.d.dz : 0;
       if (!rest.has(l.a)) rest.set(l.a, []);
       if (!rest.has(l.b)) rest.set(l.b, []);
@@ -260,22 +312,67 @@
   }
 
   // pressures (and, in the adiabatic model, the node temperatures) for the current device states
+  // the Newton iterations of every solution, converged or not, for the budget of the search of the states (searchStates)
+  let newtonIts = 0;
+  const newton = (prep, guess, o) => { const r = Gas.newton(prep, guess, o); newtonIts += r.it || 0; return r; };
+
   function solvePressures(prep, guess, sc, opts) {
     const base = { maxIter: opts.maxIter, Pscale: sc.Pscale, Mscale: sc.Mscale, Pmean: sc.Pmean };
     const T0init = prep.nodes.map((n) => (n.kind === 'fixed' ? n.T0 : prep.env.fluid.T));
-    if (prep.cx.iso) return Gas.newton(prep, guess, Object.assign({ T0: T0init }, base));
-    // adiabatic: the outer loop of temperatures around the Newton method of the pressures (R-40: 1e-6)
-    let T0 = guess.T0 || T0init, res = null, it = 0;
-    const hist = [];
+    if (prep.cx.iso) return newton(prep, guess, Object.assign({ T0: T0init }, base));
+    // adiabatic: the outer loop of temperatures around the Newton method of the pressures (R-40: 1e-6). Without the
+    // temperatures of a solution before, the free nodes start on the columns at rest of the fixed ones, cp·T₀ + g·z kept
+    // (mixTemperatures with no flow), the nearest first. They started at the temperature of the fluid: each end of a pipe
+    // on a slope then had gas of another column, a band of drives without flow either way lay between them (G-38), and a
+    // withdrawal of 0.1 kg/h 3 m above a line stayed at no flow, its Newton steps inside that band, the solution not
+    // converged (own review of 5c9c0b5)
+    let T0 = guess.T0 || mixTemperatures(prep, { m: new Float64Array(prep.links.length), P: new Float64Array(prep.nodes.length) }, T0init), res = null, it = 0;
+    const hist = [], held = new Uint8Array(prep.nodes.length);
+    // Each loop moves the temperatures from those it was solved with toward those of its solution (kept within half and
+    // twice the former) by a factor omega, Aitken's relaxation: 1 while the moves go one way, less where they go back and
+    // forth (G-70). A compressor whose gas a sustaining valve returns to its suction, cold gas supplied beside it, heats
+    // the loop at each round: from the flows of the cold gas the balance of energy had no positive solution (−25 000 K,
+    // the loop giving back more than it took in) and the next solution was singular; from other starts the temperatures
+    // went round between 400 and 15 000 K, a factor of −0.8 a loop, and 50 loops did not reach 1e-6 (own review of 5c9c0b5)
+    // A move that takes the network past its solutions is halved, up to four times, from the temperatures of the last
+    // solution: the loop of such a compressor that feeds a withdrawal of 713 kg/h settles with the gas at 817 K after
+    // the compressor, and the move to 842 K, where its pipe no longer passed the withdrawal, gave a singular system.
+    // Where a move grows along the one before (Aitken's factor negative) the temperatures are still far from their
+    // solution, and omega doubles, up to 1: kept at its least, a compressor whose gas a flow control valve returns to its
+    // suction crept 0.75 K a pass from 470 K toward 630 K, spent its 50 passes, and the valve was taken as unable to
+    // control (fully open, passing 19 % more than its setting, with the warning of states that alternate; G-72)
+    let omega = 1, rPrev = null, Tsolved = null, back = 0;
+    const hot = []; // the hottest free node of the temperatures each pass moves to
     for (let k = 0; k < 50; k++) {
-      res = Gas.newton(prep, guess, Object.assign({ T0 }, base));
+      res = newton(prep, guess, Object.assign({ T0 }, base));
       it += res.ok ? res.it : 0;
       if (res.hist) hist.push(...res.hist);
-      if (!res.ok || !res.converged) break;
-      const T1 = mixTemperatures(prep, res, T0);
+      if (!res.ok || !res.converged) {
+        if (!Tsolved || back >= 4) break;
+        back++; omega /= 2; k--;
+        T0 = T0.map((t, i) => Tsolved[i] + (t - Tsolved[i]) / 2);
+        continue;
+      }
+      back = 0;
+      const T1 = mixTemperatures(prep, res, T0, held, 1e-12 * sc.Mscale);
       let dT = 0;
-      prep.nodes.forEach((nd, i) => { if (!nd.isolated && nd.kind === 'free') dT = Math.max(dT, Math.abs(T1[i] - T0[i]) / T0[i]); });
-      T0 = T1;
+      const r = new Float64Array(T0.length);
+      prep.nodes.forEach((nd, i) => {
+        if (nd.isolated || nd.kind !== 'free') return;
+        dT = Math.max(dT, Math.abs(T1[i] - T0[i]) / T0[i]);
+        r[i] = (T1[i] > 0 && Number.isFinite(T1[i]) ? Math.min(Math.max(T1[i], T0[i] / 2), 2 * T0[i]) : 2 * T0[i]) - T0[i];
+      });
+      if (rPrev) {
+        let num = 0, den = 0;
+        for (let i = 0; i < r.length; i++) { const d = r[i] - rPrev[i]; num += rPrev[i] * d; den += d * d; }
+        if (den > 0) { const est = -num / den; omega = est > 0 ? Math.min(1, Math.max(0.05, omega * est)) : Math.min(1, 2 * omega); }
+      }
+      rPrev = r;
+      Tsolved = T0;
+      T0 = dT < 1e-6 ? T1 : T1.map((t, i) => (prep.nodes[i].isolated || prep.nodes[i].kind !== 'free' ? t : T0[i] + omega * r[i]));
+      let hx = -1;
+      prep.nodes.forEach((nd, i) => { if (!nd.isolated && nd.kind === 'free' && (hx < 0 || T0[i] > T0[hx])) hx = i; });
+      if (hx >= 0) hot.push({ T: T0[hx], ix: hx });
       guess = { P: new Map(res.N.filter((nd) => nd.kind === 'free').map((nd) => [nd.ix, res.P[nd.ix]])), m: new Map(res.L.map((l) => [l, res.m[l.idx]])) };
       if (dT < 1e-6) { res.tLoops = k + 1; break; }
       if (k === 49) res.converged = false;
@@ -283,12 +380,33 @@
     if (res && res.ok && res.converged) {
       // the last Newton ran with the temperatures before the last update: one more with the final ones keeps both coherent
       const loops = res.tLoops;
-      res = Gas.newton(prep, guess, Object.assign({ T0 }, base));
+      res = newton(prep, guess, Object.assign({ T0 }, base));
       if (res.hist) hist.push(...res.hist);
       if (res.ok) { it += res.it; res.tLoops = loops; }
     }
     if (res && res.ok) { res.it = it; res.hist = hist; }
+    // No solution, the hottest gas rising at each of the last six passes to more than three times the hottest supply, or
+    // above ten times it at some pass (no compressor reaches that in one stage): a loop that a compressor heats at every
+    // round more than the gas supplied cools (its discharge returned to its suction), which has no steady state. It read
+    // "did not converge in 500 iterations", the gas at 6240 K after the 50 passes, and where the viscosity rose with the
+    // temperature (G-74) the passes climbed to 5·10⁵ K and went round there (own review of 5c9c0b5, TODO)
+    const Tfix = Math.max(prep.env.fluid.T, ...prep.nodes.filter((nd) => nd.kind === 'fixed' && nd.T0 > 0).map((nd) => nd.T0));
+    const last = hot.slice(-6), top = hot.reduce((a, h) => (!a || h.T > a.T ? h : a), null);
+    const rising = last.length === 6 && last.every((h, i) => i === 0 || h.T > last[i - 1].T) && last[5].T > 3 * Tfix;
+    if (res && !(res.ok && res.converged) && (rising || (top && top.T > 10 * Tfix))) {
+      const h = rising ? last[5] : top;
+      res.runaway = { T: h.T, jid: prep.nodes[h.ix].jid, passes: hot.length };
+    }
     return res;
+  }
+
+  // the message of a loop that heats without bound (solvePressures), naming its hottest node and the compressors
+  // running; null without one
+  function runawayOf(prep, res) {
+    const h = res && res.runaway;
+    const pumps = (prep.eff.junctions || []).filter((j) => j.type === 'pump' && j.state === 'on').map((j) => 'J' + j.id);
+    if (!h || !pumps.length) return null;
+    return t('core.gas.runaway', { T: h.T < 1e5 ? Math.round(h.T).toString() : h.T.toPrecision(3), id: h.jid !== undefined ? 'J' + h.jid : '-', n: h.passes, pumps: pumps.join(', ') });
   }
 
   // A part cut off by the states found (a flow control valve set above the withdrawal after it, 121 kg/h before 107 kg/h;
@@ -297,29 +415,162 @@
   // first, up to 40 trials and three times the iterations allowed to a solution, as for a liquid
   // (src/core/solver/solver.js; own review of e5b265d). The first that solves, converged and without alternating, stands;
   // otherwise the first failure is the result
+  // The parts of a model that no pipe joins, each solved on its own and the results put together (G-61). Solved as one
+  // network they shared the step of each Newton iteration, its end, the passes of the review of the states and the
+  // trials of the search below: a network with a valve whose first state had no solution made the passes of a network
+  // beside it fail, and the copy of a network that solved alone, put beside it, stopped both with "Section without a
+  // pressure reference" (own review of 5c9c0b5)
   function solveModelGas(eff, opts = {}) {
+    const parts = opts.raw ? [] : partsOf(eff);
+    if (parts.length < 2) return solveConnected(eff, opts);
+    let prep;
+    try { prep = Gas.prepare(eff); } catch (e) { return { ok: false, errors: [e.message], warnings: [] }; }
+    if (prep.errors.length) return { ok: false, errors: prep.errors, warnings: prep.warnings };
+    return joinParts(parts.map((p) => solveConnected(Object.assign({}, eff, p), opts)), scales(prep).rho, prep.warnings);
+  }
+
+  // the junctions and pipes of each part that no pipe joins to another, in the order of the model
+  function partsOf(eff) {
+    const root = new Map(eff.junctions.map((j) => [j.id, j.id]));
+    const find = (x) => { while (root.get(x) !== x) { root.set(x, root.get(root.get(x))); x = root.get(x); } return x; };
+    for (const p of eff.pipes) if (root.has(p.up) && root.has(p.down)) root.set(find(p.up), find(p.down));
+    const parts = new Map();
+    for (const j of eff.junctions) {
+      const k = find(j.id);
+      if (!parts.has(k)) parts.set(k, { junctions: [], pipes: [] });
+      parts.get(k).junctions.push(j);
+    }
+    for (const p of eff.pipes) {
+      const e = root.has(p.up) ? p.up : p.down;
+      if (root.has(e)) parts.get(find(e)).pipes.push(p);
+    }
+    return [...parts.values()];
+  }
+
+  // the results of the parts as one: the objects of each, their warnings once each (those of the model came from every
+  // part), the caution that lists the pipes of Hazen-Williams and the advice of the incompressible mode for the whole
+  // network, and the reference density of the whole network (the volume flows of the results and of the time simulation
+  // read it). own: the warnings of the whole model from its preparation
+  function joinParts(rs, rho, own) {
+    const advice = t('core.gas.adviceIncompressible'), seen = new Set(), W = [];
+    const [hwA, hwB] = t('core.gas.hwAsDarcy', { pipes: '\u0001' }).split('\u0001');
+    const listed = (w) => !w.obj && w.text.startsWith(hwA) && w.text.endsWith(hwB);
+    for (const w of own.filter(listed)) { seen.add(JSON.stringify([w.level, w.text, w.obj])); W.push(w); }
+    for (const r of rs) {
+      for (const w of r.warnings || []) {
+        const k = JSON.stringify([w.level, w.text, w.obj]);
+        if (w.text !== advice && !listed(w) && !seen.has(k)) { seen.add(k); W.push(w); }
+      }
+    }
+    const bad = rs.filter((r) => !r.ok);
+    if (bad.length) return { ok: false, errors: [...new Set(bad.flatMap((r) => r.errors))], warnings: W };
+    const all = (key) => Object.assign({}, ...rs.map((r) => r[key]));
+    const out = Object.assign({}, rs[0], {
+      converged: rs.every((r) => r.converged), iterations: rs.reduce((a, r) => a + r.iterations, 0),
+      passes: Math.max(...rs.map((r) => r.passes)), history: rs.flatMap((r) => r.history || []),
+      fluid: Object.assign({}, rs[0].fluid, { rho }),
+      pipes: all('pipes'), junctions: all('junctions'), pumps: all('pumps'), valves: all('valves'), states: all('states'),
+    });
+    if (Gas.adviceIncompressible(out)) W.push({ level: 'info', text: advice, obj: undefined });
+    const order = { critical: 0, warning: 1, caution: 2, info: 3 };
+    out.warnings = W.sort((a, b) => order[a.level] - order[b.level]);
+    const unsupplied = rs.flatMap((r) => r.unsupplied || []);
+    if (unsupplied.length) out.unsupplied = unsupplied; else delete out.unsupplied;
+    if (rs.some((r) => r.unsettled)) Object.defineProperty(out, 'unsettled', { value: true });
+    return out;
+  }
+
+  // One network. In the time simulation (dropUnsupplied) its states are searched first as in a steady run, and only the
+  // parts that no states found supply are left without supply, from the states of the trial that left the fewest of
+  // them cut off. The parts cut off by the first states were left out at once: a flow control valve set above the
+  // withdrawal after it stayed in control, the withdrawal not supplied from the first step on, where the steady run
+  // supplied it with the valve open (own review of 5c9c0b5)
+  function solveConnected(eff, opts = {}) {
+    if (!opts.dropUnsupplied || opts.raw) return searchStates(eff, opts);
+    const best = {};
+    const full = searchStates(eff, Object.assign({}, opts, { dropUnsupplied: false }), best);
+    if (full.ok && full.converged !== false) return full;
+    return solveOnce(eff, best.st ? Object.assign({}, opts, { states: best.st, exactStates: true }) : opts);
+  }
+
+  // one network solved from the first states, and where they cut a part off, the search of states that do not; best: the
+  // states of the trial that left the fewest parts cut off, and how many (for the time simulation)
+  function searchStates(eff, opts = {}, best = {}) {
+    const good = (r) => r.ok && !r.unsettled && (opts.raw ? r.res.converged : r.converged !== false);
+    // A valve closed beside a part isolated or without a reference cannot see the other side, whose pressures are not
+    // known, so its review kept it closed: it is tried in its trial state (fully open), as for a liquid (reopenIsolated in
+    // src/core/solver/solver.js), and the trial stands when its solution settles with fewer nodes cut off. A reducing
+    // valve closed at the step before, with a dead end beyond it, stayed closed and the dead end without a pressure,
+    // where a liquid opened it to control (own review of 5c9c0b5, TODO)
+    const reopened = (r) => {
+      const sv = r.solved;
+      if (!sv || opts.exactStates) return r;
+      const trial = S.reopenable(sv.prep, sv.st);
+      if (!trial.length) return r;
+      const cutOf = (p) => p.nodes.filter((n) => n.isolated || n.noRef).length;
+      const st1 = Object.assign({}, sv.st);
+      for (const [k, s] of trial) st1[k] = s;
+      const r1 = solveOnce(eff, Object.assign({}, opts, { states: st1, exactStates: true }));
+      return good(r1) && r1.solved && cutOf(r1.solved.prep) < cutOf(sv.prep) ? r1 : r;
+    };
     const r0 = solveOnce(eff, opts);
-    if (r0.ok || !r0.cut) return r0;
+    if (r0.ok) return good(r0) ? reopened(r0) : r0;
+    if (!r0.cut) return r0;
     const expanded = new Set(), tried = new Set([JSON.stringify(r0.cut.st)]), queue = [r0];
-    const itOf = (r) => (r.ok ? (opts.raw ? r.res.it : r.iterations) : r.history ? r.history.length : 0) || 0;
-    let left = 40, its = 0;
-    const spent = () => its > 3 * eff.solution.maxIter;
+    // the budget counts every Newton iteration of the trials: those of the passes that failed counted none, nor those of a
+    // trial whose states cut a part off in a later pass, and a search through states without a solution took two minutes
+    // where its first states failed in 26 ms (own review of 5c9c0b5)
+    const n0 = newtonIts;
+    let left = 40;
+    const spent = () => newtonIts - n0 > 3 * eff.solution.maxIter;
+    // No states settle: the first trial whose solution converged while its states took turns or kept changing stands,
+    // with its warning, as the first states would with their own, as for a liquid (src/core/solver/solver.js). A reducing
+    // valve whose inlet is a dead end, beside two valves that took turns, stopped the calculation with "Section without a
+    // pressure reference" at the dead end, where without it the result came with the warning (own review of 5c9c0b5)
+    let fallback = null;
+    const keep = (r) => { if (!fallback && r.ok && r.unsettled && r.converged !== false) fallback = r; };
+    // a trial that leaves fewer parts cut off solved again with the parts still cut off left out, as for a liquid
+    // (src/core/solver/solver.js): its states, reviewed, followed first where they still leave fewer parts cut off. Four
+    // flow control valves set above the withdrawals after them, each open alone, stopped with the four parts cut off
+    // (own review of 5c9c0b5)
+    const probe = (st1) => {
+      const d = solveOnce(eff, Object.assign({}, opts, { states: st1, exactStates: true, dropUnsupplied: true, raw: true }));
+      if (!d.ok || !d.res) return null;
+      if (!d.res.converged) return null;
+      S.configure(d.prep, d.st);
+      const p = { ok: false, errors: S.analyze(d.prep, opts), cutOnly: true };
+      Object.defineProperty(p, 'cut', { value: { st: d.st, prep: d.prep } });
+      if (p.errors.length < (best.st ? best.n : r0.errors.length)) Object.assign(best, { st: d.st, n: p.errors.length });
+      return p;
+    };
     while (queue.length && left > 0 && !spent()) {
       const f = queue.shift(), fk = JSON.stringify(f.cut.st);
       if (expanded.has(fk)) continue;
       expanded.add(fk);
-      for (const [k, s] of S.alternatives(f.cut.prep, f.cut.st)) {
+      for (const [k, s] of S.alternatives(f.cut.prep, f.cut.st, false, null, f.cutOnly)) {
         const st1 = Object.assign({}, f.cut.st, { [k]: s }), key = JSON.stringify(st1);
         if (tried.has(key)) continue;
         tried.add(key);
         if (left-- <= 0 || spent()) break;
         const r = solveOnce(eff, Object.assign({}, opts, { states: st1, exactStates: true }));
-        its += itOf(r);
-        if (r.ok && !r.unsettled && (opts.raw ? r.res.converged : r.converged !== false)) return r;
-        if (!r.ok && r.cut && !expanded.has(JSON.stringify(r.cut.st))) queue.push(r);
+        if (good(r)) return reopened(r);
+        keep(r);
+        if (!r.ok && r.cut && !expanded.has(JSON.stringify(r.cut.st))) {
+          const p = r.errors.length < f.errors.length ? probe(st1) : null;
+          if (p && !p.errors.length && !tried.has(JSON.stringify(p.cut.st))) {
+            tried.add(JSON.stringify(p.cut.st));
+            const r2 = solveOnce(eff, Object.assign({}, opts, { states: p.cut.st, exactStates: true }));
+            if (good(r2)) return reopened(r2);
+            keep(r2);
+          }
+          queue.push(r);
+          // (a step that leaves fewer parts cut off does not count among the 40 trials: there are no more such steps than
+          // parts cut off at the start)
+          if (p && p.errors.length && p.errors.length < f.errors.length && !expanded.has(JSON.stringify(p.cut.st))) { queue.unshift(p, f); expanded.delete(fk); left++; break; }
+        }
       }
     }
-    return r0;
+    return fallback || r0;
   }
 
   function solveOnce(eff, opts = {}) {
@@ -355,7 +606,15 @@
           return Math.min(Mx, 0.99);
         };
         const second = solveOnce(eff, Object.assign({}, opts, { guess: guessOf((nd) => (prep.nodes[nd.ix] && prep.nodes[nd.ix].pk === 'stagnation' && nd.pk !== 'stagnation' ? Fw.p0Of(cx, r.P[nd.ix], machAt(nd.ix)) : r.P[nd.ix])) }));
-        return solvedOk(second) ? second : first;
+        if (solvedOk(second)) return second;
+        // a third start: the states of the isothermal solution, with its pressures. The search from the first states (its
+        // PRVs controlling) found no adiabatic solution where the isothermal one had them closed: two PRVs fed by supplies
+        // at 291 to 326 K, or one beside a choked pipe, did not converge (own review of 5c9c0b5)
+        if (!opts.exactStates && JSON.stringify(iso.st) !== JSON.stringify(S.initialStates(prep, opts.states))) {
+          const third = solveOnce(eff, Object.assign({}, opts, { guess: guessOf((nd) => r.P[nd.ix]), states: iso.st }));
+          if (solvedOk(third)) return third;
+        }
+        return first;
       }
     }
     const sc = scales(prep);
@@ -443,7 +702,7 @@
         const forced = opts.noForced || opts.isoStart ? [] : alwaysControlErrors(eff, prep, st, opts);
         if (forced.length) return { ok: false, errors: forced, warnings: prep.warnings };
       }
-      if (!res.ok) return { ok: false, errors: [res.error], warnings: prep.warnings, history: res.hist };
+      if (!res.ok) return { ok: false, errors: [chokeLimit(prep, res) || runawayOf(prep, res) || res.error], warnings: prep.warnings, history: res.hist };
       solved = { res, st };
       totalIt += res.it;
       allHist.push(...res.hist.map((h) => Object.assign({ pass }, h)));
@@ -491,8 +750,10 @@
     const out = Gas.postprocess(prep, res, st, { cycling, exhausted, passes: Math.min(pass + 1, 50), totalIt, hist: allHist, sc });
     // states still alternating or changing: no solution for the trials of solveModelGas
     if (cycling || exhausted) Object.defineProperty(out, 'unsettled', { value: true });
+    // the states and the network of the solution, for the trial of the valves beside a part cut off (searchStates)
+    Object.defineProperty(out, 'solved', { value: { st, prep } });
     return out;
   }
 
-  Object.assign(Gas, { solveModelGas, scales, initialGuess, mixTemperatures });
+  Object.assign(Gas, { solveModelGas, scales, initialGuess, mixTemperatures, chokeLimit, runawayOf });
 })(typeof window !== 'undefined' ? window : globalThis);

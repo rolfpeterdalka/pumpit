@@ -18,6 +18,11 @@
     const W = prep.warnings.slice();
     const warn = (level, text, obj) => W.push({ level, text, obj });
     if (!res.converged) warn('critical', t('core.solver.notConverged', { n: eff.solution.maxIter }));
+    // why it did not converge: a part beyond choked pipes that draws more than they pass, a loop that a compressor heats
+    // without bound (own review of 5c9c0b5, TODO); messages the time simulation gives too when it
+    // stops there
+    const failNotes = res.converged ? [] : [PumpIt.gas.chokeLimit(prep, res), PumpIt.gas.runawayOf(prep, res)].filter(Boolean);
+    for (const x of failNotes) warn('critical', x);
     if (meta.cycling) warn('warning', t('core.solver.cycling'));
     if (meta.exhausted) warn('warning', t('core.solver.statePasses'));
 
@@ -115,7 +120,10 @@
       else {
         const Kd = l.d ? (m >= 0 ? l.d.K[0] : l.d.K[1]) * Fw.kFactor(l.d.lam[0], Re) : 0;
         const fl2 = Number.isFinite(f) ? f * P.L / P.Dh : 0;
-        const loss = sg * (r.P0in - r.P0out) - sg * r.dPgrav;
+        // (signed in the direction of the drawing, as those of a liquid and the drops of the row: a pipe whose flow goes
+        // against its drawing showed its losses positive, so its parts did not add up to its drop, −4750 Pa against
+        // 1703 Pa of elevation and 6453 Pa of friction; own review of 5c9c0b5, TODO)
+        const loss = r.P0in - r.P0out - r.dPgrav;
         r.dPfric = fl2 + Kd > 0 ? loss * fl2 / (fl2 + Kd) : 0;
         r.dPfit = fl2 + Kd > 0 ? loss * Kd / (fl2 + Kd) : 0;
       }
@@ -131,7 +139,7 @@
       // the one found was taken silently (item 51 of the review of ba4ac5e)
       if (l.mode === 'loss' && l.d && l.d.dz && !l.d.restIn) {
         const na = nodeOf(l.a), nb = nodeOf(l.b), tiny = 1e-9 * Math.max(na.P, nb.P);
-        if (Fw.restPressure(cx, na, l.d.dz) - nb.P > tiny && Fw.restPressure(cx, nb, -l.d.dz) - na.P > tiny) warn('warning', t('core.gas.bothWays', { id: p.id }), 'p:' + p.id);
+        if (Fw.restOf(cx, l.d, na, l.d.dz) - nb.P > tiny && Fw.restOf(cx, l.d, nb, -l.d.dz) - na.P > tiny) warn('warning', t('core.gas.bothWays', { id: p.id }), 'p:' + p.id);
       }
     }
 
@@ -262,20 +270,7 @@
       if (def.gas && def.gas.results) def.gas.results(j, jr, Object.assign({ el, m, P0in: vi.P0, P0out: vo.P0, dP }, shared));
     }
 
-    // §5: everything slow (M < 0.1) and every drop — in the pipes, valves, fittings and discharges, and over the whole
-    // network — below 2 % of the absolute pressure, with no compressor: the incompressible mode would give practically the same (the limit of P6)
-    {
-      const live = Object.values(pipes).filter((r) => !r.isolated && !r.closed);
-      const small = (dP, P) => !Number.isFinite(dP) || Math.abs(dP) < 0.02 * P;
-      const slow = live.length && live.every((r) => Math.max(r.Min || 0, r.Mout || 0) < 0.1 && small(r.Pin - r.Pout, Math.max(r.Pin, r.Pout)))
-        && Object.values(junctions).every((jr) => jr.isolated || small(jr.dP, jr.P0in))
-        && !Object.values(pumps).some((pr) => pr.state === 'on');
-      // and over the whole line: the pressures of all the ends within 2 % of the highest, so that a column cut into short
-      // pipes (each below 2 %) is not advised either (review of b26d626, TODO: ten pipes of 100 m up a 1000 m column)
-      const Ps = live.flatMap((r) => [r.Pin, r.Pout]).filter(Number.isFinite);
-      const spread = Ps.length ? Math.max(...Ps) - Math.min(...Ps) : 0;
-      if (slow && res.converged && spread < 0.02 * Math.max(...Ps, 0)) warn('info', t('core.gas.adviceIncompressible'));
-    }
+    if (adviceIncompressible({ converged: res.converged, pipes, junctions, pumps })) warn('info', t('core.gas.adviceIncompressible'));
 
     // ---- mass balance per junction
     if (eff.solution.checkMass) {
@@ -297,8 +292,36 @@
     };
     // the parts left without supply (an option of the time simulation)
     if (prep.unsupplied) out.unsupplied = prep.unsupplied;
+    if (failNotes.length) out.failNotes = failNotes;
+    // A library gas outside the temperatures its data hold (−100 to 500 °C), where a compressor heats it: the loop of one
+    // whose discharge returns to its suction, cooled only just by the gas supplied, settled at 1500 to 10 000 K with no
+    // caution (own review of 5c9c0b5, TODO). The hottest place, or the coldest, is named
+    if (!cx.iso && fl.lib && res.converged) {
+      const [lo, hi] = PumpIt.fluids.GAS_RANGE.map((c) => c + 273.15);
+      let worst = null;
+      const look = (T, where) => { const d = T > hi ? T - hi : T < lo ? lo - T : 0; if (d > 0 && (!worst || d > worst.d)) worst = { d, T, where }; };
+      for (const [id, r] of Object.entries(pipes)) if (!r.isolated) for (const T of [r.Tin, r.Tout, r.T0in, r.T0out]) if (Number.isFinite(T)) look(T, 'P' + id);
+      for (const [id, r] of Object.entries(junctions)) if (!r.isolated) for (const T of [r.Tin, r.Tout, r.T0in, r.T0out]) if (Number.isFinite(T)) look(T, 'J' + id);
+      if (worst) W.push({ level: 'warning', text: t('core.gas.hotGas', { T: (worst.T - 273.15).toFixed(1), where: worst.where, min: PumpIt.fluids.GAS_RANGE[0], max: PumpIt.fluids.GAS_RANGE[1] }), obj: (worst.where[0] === 'P' ? 'p:' : 'j:') + worst.where.slice(1) });
+    }
     return out;
   }
 
-  Object.assign(PumpIt.gas, { postprocess });
+  // §5: everything slow (M < 0.1) and every drop — in the pipes, valves, fittings and discharges, and over the whole
+  // network — below 2 % of the absolute pressure, with no compressor: the incompressible mode would give practically the
+  // same (the limit of P6). r: a result, or the parts of one put together (solver.js)
+  function adviceIncompressible(r) {
+    const live = Object.values(r.pipes).filter((x) => !x.isolated && !x.closed);
+    const small = (dP, P) => !Number.isFinite(dP) || Math.abs(dP) < 0.02 * P;
+    const slow = live.length && live.every((x) => Math.max(x.Min || 0, x.Mout || 0) < 0.1 && small(x.Pin - x.Pout, Math.max(x.Pin, x.Pout)))
+      && Object.values(r.junctions).every((jr) => jr.isolated || small(jr.dP, jr.P0in))
+      && !Object.values(r.pumps).some((pr) => pr.state === 'on');
+    // and over the whole line: the pressures of all the ends within 2 % of the highest, so that a column cut into short
+    // pipes (each below 2 %) is not advised either (review of b26d626, TODO: ten pipes of 100 m up a 1000 m column)
+    const Ps = live.flatMap((x) => [x.Pin, x.Pout]).filter(Number.isFinite);
+    const spread = Ps.length ? Math.max(...Ps) - Math.min(...Ps) : 0;
+    return !!(slow && r.converged && spread < 0.02 * Math.max(...Ps, 0));
+  }
+
+  Object.assign(PumpIt.gas, { postprocess, adviceIncompressible });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -186,7 +186,7 @@
           // one held the static drop, 8.3 Pa of loss for a setting of 50 Pa from 200 to 100 mm (item 18 of the review of
           // f1e1e59; G-50)
           const v = si(j.setDP, 'dp');
-          lk.ctrl = { mode: 'dP', conScale: 'P', con: (m, na, nb) => net.P0a(na, m) - net.P0b(nb, m) - v };
+          lk.ctrl = { mode: 'dP', conScale: 'P', dP: v, con: (m, na, nb) => net.P0a(na, m) - net.P0b(nb, m) - v };
         }
         lk.controlMode = lk.ctrl.mode;
         lk.device = gasDevice;
@@ -197,8 +197,9 @@
         vr.Cv = JS.gasEquivalentCv(jr.K, rc.el.d ? rc.el.d.A[rc.m < 0 ? 1 : 0] : NaN);
         // the drop the fully open valve needs for the flow, against the drop it holds (between its nodes, as its row)
         // the Cv of its characteristic: the K found takes the laminar correction, which a valve applies to the K of its Cv
-        const el = rc.el, iu = rc.m < 0 ? 1 : 0, Fw = PumpIt.gas.flow;
-        const Re = el.d ? Math.abs(rc.m) / (el.d.A[iu] * el.d.N) * el.d.D[iu] / rc.cx.mu : NaN;
+        // (the viscosity at the temperature of the gas that comes in, as the relation of the valve takes it, G-74)
+        const el = rc.el, iu = rc.m < 0 ? 1 : 0, Fw = PumpIt.gas.flow, up = gnode(el, rc.res, iu ? el.b : el.a);
+        const Re = el.d ? Math.abs(rc.m) / (el.d.A[iu] * el.d.N) * el.d.D[iu] / Fw.muAt(rc.cx, up.T0) : NaN;
         const fac = el.d && Number.isFinite(Re) ? Fw.kFactor(el.d.lam[iu], Re) : 1;
         stateAndWarnings(j, vr, rc, () => {
           const na = gnode(rc.el, rc.res, rc.el.a), nb = gnode(rc.el, rc.res, rc.el.b);
@@ -286,6 +287,8 @@
     initial: device.initial,
     resume: device.resume,
     states: device.states,
+    // fully open beside a part cut off, as for a liquid (searchStates in src/core/gas/solver.js)
+    trial: device.trial,
     // the states a controlling valve may take, in this order, when the network has no solution with it controlling: a
     // PRV fully open first (its supply below the setting; the review closes it against a reverse flow), a PSV closed
     // first (its supply below the setting), the other one when the review sends the first back to control (a valve too
@@ -302,6 +305,8 @@
       if (!o) { lk.mode = 'closed'; return; }
       lk.mode = o.mode; lk.con = o.con; lk.conScale = o.conScale;
       if (o.mode === 'fixedFlow') lk.value = o.value;
+      // the drop the first pressures give the valve: that of a PDCV that controls, none open (its value stays the setting)
+      lk.dPset = o.dP || 0;
     },
     review(lk, sol, st, next, env) {
       const j = lk.j;

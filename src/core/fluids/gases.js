@@ -48,7 +48,8 @@
     }
     const Z = f.Z;
     if (!(MW > 0) || !(k > 1) || !(Z > 0) || !(mu > 0) || !(T > 0)) throw new Error(t('core.gas.badGas'));
-    return { name, MW, k, Z, mu, T, R: Ru / MW, lib: !!lib, warnings };
+    // (the Sutherland constants of a library gas: the adiabatic model reads its viscosity at the temperature of each pipe)
+    return { name, MW, k, Z, mu, T, R: Ru / MW, lib: !!lib, suth: lib ? { mu0: lib.mu0, S: lib.S } : null, warnings };
   }
 
   // density of a gas at "normal" conditions (0 °C and 101.325 kPa, as an ideal gas: decision G-15)
