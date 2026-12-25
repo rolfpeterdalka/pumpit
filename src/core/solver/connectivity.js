@@ -57,7 +57,7 @@
       nodes.forEach((n, i) => { if ((n.demand || n.active) && dropRoots.has(find(i))) out.push({ jid: n.jid, m: n.demand }); });
       for (const lk of off) if (lk.mode === 'fixedFlow' && lk.value && lk.jid !== undefined) out.push({ jid: lk.jid, m: lk.localVolume ? NaN : Math.abs(lk.value) });
       prep.unsupplied = out;
-    }
+    } else delete prep.unsupplied;
     return errors;
   }
 

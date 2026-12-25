@@ -1485,6 +1485,199 @@ console.log('\nOwn review of e5b265d');
     r.converged && rel(-r.pipes[3].m, 1000 * A3 * V3) < 1e-6 && [1, 2, 6, 7].every((id) => r.pipes[id].m === 0) && r.states[5] === 'shut' && r.states[7] === 'closed',
     [1, 2, 3, 6, 7].map((id) => 'P' + id + ' ' + r.pipes[id].m.toFixed(4)).join(' ') + ' | independent ' + (1000 * A3 * V3).toFixed(4));
 }
+{
+  // Several parts cut off at the first states, each by a valve of its own: a sustaining valve set at 500 kPa(g) on a
+  // line from a reservoir 40 m high, toward a dead end without withdrawal (closed), or a flow control valve set at
+  // 12 m³/h before a withdrawal of 10 m³/h (open). Each part took a change of its own, and the trials of one change at a
+  // time ran out from four parts on: the calculation stopped with the parts cut off (own review of 5c9c0b5)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const lines = (kinds) => {
+    const m = M.newModel();
+    m.system.fluid = fluid;
+    const J = (type, id, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props));
+    const P = (a, b, L, d) => m.pipes.push(Object.assign(M.newPipe(m.pipes.length + 1, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } }));
+    J('reservoir', 1, { liquidElev: q(40, 'm'), surfP: q(0, 'kPa(g)') });
+    J('reservoir', 2, { liquidElev: q(30, 'm'), surfP: q(0, 'kPa(g)') });
+    P(1, 2, 100, 100);
+    const valves = [];
+    kinds.forEach((kind, i) => {
+      const v = 10 + 3 * i, d = v + 1, e = v + 2, set = kind === 'PSV' ? { setP: q(500, 'kPa(g)') } : { setQ: q(12, 'm³/h') };
+      J('control', v, Object.assign({ ctype: kind, basis: 'static', alwaysControl: false, kOpen: 2, failAction: 'closed', special: 'none', char: 'none' }, set));
+      if (kind === 'PSV') { J('branch', d, {}); J('flow', e, { Q: q(0, 'm³/h'), dir: 'out' }); P(1, v, 100, 100); P(v, d, 100, 100); P(d, e, 50, 100); }
+      else { J('flow', d, { Q: q(10, 'm³/h'), dir: 'out' }); P(1, v, 327, 100); P(v, d, 393, 150); }
+      valves.push([v, kind]);
+    });
+    return { valves, r: S.run(M.effective(m, 'base')) };
+  };
+  const cases = [Array(6).fill('PSV'), Array(6).fill('FCV'), ['PSV', 'FCV', 'PSV', 'FCV', 'PSV', 'FCV', 'PSV', 'FCV']].map(lines);
+  check('six sustaining valves toward dead ends close, and eight valves of both kinds take their states, each part cut off at the first states (the calculation stopped from four on)',
+    cases.every(({ valves, r }) => r.ok && r.converged && valves.every(([v, kind]) => kind === 'PSV' ? r.states[v] === 'closed' && r.valves[v].m === 0 : r.states[v] === 'open' && rel(r.valves[v].Q * 3600, 10) < 1e-9)),
+    cases.map(({ valves, r }) => r.ok ? valves.map(([v]) => r.states[v]).join('/') : r.errors.length + ' errors: ' + r.errors[0]).join(' | '));
+}
+{
+  // Pumps with their check valves against more than the head they give at no flow, two or three in parallel or two in
+  // series, or each followed by a check valve of its own, between a reservoir 2 m high and one higher: all shut. Where no
+  // reverse flow balances the head (wide pipes),
+  // one running did not converge, and the review of the others against those pressures reopened them, so that they took
+  // turns; where one runs backwards with a solution, its review shut it and reopened the others at once; in series both
+  // running gave a singular system. The solution ended without converging, or alternating, with a pump running backwards
+  // at up to 227 kg/s (with check valves of their own, 10⁹ kg/s), or failed (own review of 5c9c0b5). Below the head at no
+  // flow, all run forward
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const curves = { 22: [[0, 62, 124], [22, 17.6, 0]], 30: [[0, 50, 100], [30, 27, 18]], 40: [[0, 100, 200], [40, 38, 25]] };
+  const pumps = ([y0, K, series, H2, d, own = true]) => {
+    const m = M.newModel();
+    m.system.fluid = fluid;
+    const J = (type, id, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props));
+    const P = (a, b, L) => m.pipes.push(Object.assign(M.newPipe(m.pipes.length + 1, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } }));
+    J('reservoir', 1, { liquidElev: q(2, 'm'), surfP: q(0, 'kPa(g)') });
+    J('reservoir', 2, { liquidElev: q(H2, 'm'), surfP: q(0, 'kPa(g)') });
+    const pump = () => ({ mode: 'curve', speed: 100, nPumps: 1, state: 'on', noReverse: own, curve: { x: curves[y0][0], y: curves[y0][1], xUnit: 'm³/h', yUnit: 'm', fit: '2' } });
+    const ids = [], checks = [];
+    if (series) { J('pump', 10, pump()); J('pump', 11, pump()); J('branch', 3, {}); P(1, 10, 100); P(10, 3, 5); P(3, 11, 5); P(11, 2, 100); ids.push(10, 11); }
+    else {
+      J('branch', 3, {}); J('branch', 4, {}); P(1, 3, 100); P(4, 2, 100);
+      for (let k = 0; k < K; k++) {
+        J('pump', 10 + k, pump()); P(3, 10 + k, 2); ids.push(10 + k);
+        if (own) P(10 + k, 4, 2);
+        else { J('check', 20 + k, { lossModel: 'K', K: 2 }); J('branch', 30 + k, {}); P(10 + k, 30 + k, 2); P(30 + k, 20 + k, 2); P(20 + k, 4, 2); checks.push(20 + k); }
+      }
+    }
+    const r = S.run(M.effective(m, 'base'));
+    return { r, ids, checks, alternating: r.ok && r.warnings.some((w) => w.text === PumpIt.i18n.t('core.solver.cycling')) };
+  };
+  const shut = [[22, 2, false, 30, 150], [22, 2, false, 60, 100], [30, 3, false, 45, 150], [40, 3, false, 45, 100], [22, 3, false, 80, 100], [22, 2, true, 80, 250], [22, 2, false, 25, 150, false], [22, 2, false, 45, 250, false], [40, 3, false, 80, 250, false]].map(pumps);
+  const run = [[22, 2, false, 12, 150], [40, 3, false, 25, 100]].map(pumps);
+  check('pumps with their check valves in parallel or in series, against more than the head they give at no flow, all shut (the solution alternated or did not converge with one running backwards, or failed in series); below it, all run',
+    shut.every(({ r, ids, checks, alternating }) => r.ok && r.converged && !alternating && (checks.length ? checks.every((id) => r.states[id] === 'closed') : ids.every((id) => r.states[id] === 'shut' || (r.pumps[id].m === 0 && ids.length === 2))) && ids.every((id) => r.pumps[id].m === 0))
+      && run.every(({ r, ids, alternating }) => r.ok && r.converged && !alternating && ids.every((id) => r.states[id] === 'run' && r.pumps[id].m > 0)),
+    shut.concat(run).map(({ r, ids, checks, alternating }) => r.ok ? (r.converged ? '' : 'not converged ') + (alternating ? 'alternating ' : '') + ids.map((id, i) => r.states[checks.length ? checks[i] : id] + ' ' + r.pumps[id].m.toFixed(3)).join('/') : r.errors[0]).join(' | '));
+}
+{
+  // A reducing valve that holds a dead end at its setting controls without flow: a flow of −1.3·10⁻²⁶ kg/s closed it (the
+  // rule of a valve that controls had no margin for the rounding), the dead end was left isolated, without pressures, as
+  // the ids of the model were numbered; kept in control, it warned that it added the 1.53 kgf/cm² it took off (own review
+  // of 5c9c0b5)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const m = M.newModel();
+  m.system.fluid = fluid;
+  const J = (type, id, z, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(z, 'm') }, props));
+  J('reservoir', 1, 9, { liquidElev: q(40, 'm'), surfP: q(0, 'kPa(g)') });
+  J('reservoir', 2, 9, { liquidElev: q(9, 'm'), surfP: q(0, 'kPa(g)') });
+  J('branch', 3, 14, {});
+  J('control', 4, 1, { ctype: 'PRV', setP: q(175, 'kPa(g)'), basis: 'static', alwaysControl: false, kOpen: 2, failAction: 'open', special: 'none', char: 'none' });
+  J('branch', 5, 9, {});
+  J('flow', 6, 9, { Q: q(0, 'm³/h'), dir: 'out' });
+  [[1, 3, 296, 80], [3, 2, 120, 50], [3, 4, 36, 80], [4, 5, 234, 80], [5, 6, 300, 50]].forEach(([a, b, L, d], i) => m.pipes.push(Object.assign(M.newPipe(i + 1, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } })));
+  const r = S.run(M.effective(m, 'base'));
+  const Pset = 175e3 + r.patm, rg = 1000 * r.g;
+  check('a reducing valve toward a dead end controls at its setting without flow, the dead end at its pressure, without the warning of a valve that adds pressure (it closed, the dead end without pressures)',
+    r.ok && r.converged && r.states[4] === 'control' && rel(r.pipes[4].Pin, Pset) < 1e-9 && rel(r.pipes[5].Pout, Pset + rg * (1 - 9)) < 1e-9 && !r.warnings.some((w) => w.obj === 'j:4' && w.level === 'critical'),
+    r.ok ? r.states[4] + ' ' + r.pipes[4].Pin + ' ' + r.pipes[5].Pout + ' ' + r.warnings.filter((w) => w.obj === 'j:4' && w.level === 'critical').map((w) => w.text).join(' ') : r.errors.join());
+}
+
+{
+  // A check valve whose forward velocity stays below its closing velocity has no state that holds: the result comes with
+  // the warning of states that alternate. Beside a reducing valve whose inlet is a dead end (a withdrawal of zero), the
+  // first state of that valve left the dead end without a reference, no trial settled, and the calculation stopped with
+  // "Section without a pressure reference" there (own review of 5c9c0b5)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const res = [false, true].map((prv) => {
+    const m = M.newModel();
+    m.system.fluid = fluid;
+    const J = (type, id, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(0, 'm') }, props));
+    const links = [[1, 3, 100], [3, 2, 100]];
+    J('reservoir', 1, { liquidElev: q(10.0005, 'm'), surfP: q(0, 'kPa(g)') });
+    J('reservoir', 2, { liquidElev: q(10, 'm'), surfP: q(0, 'kPa(g)') });
+    J('check', 3, { lossModel: 'K', K: 2, vClose: q(0.5, 'm/s'), dPopen: q(0, 'kPa') });
+    if (prv) {
+      J('branch', 4, {}); J('branch', 6, {}); J('flow', 7, { Q: q(0, 'm³/h'), dir: 'out' });
+      J('control', 5, { ctype: 'PRV', setP: q(50, 'kPa(g)'), basis: 'static', alwaysControl: false, kOpen: 2, failAction: 'open', special: 'none', char: 'none' });
+      links.push([4, 5, 10], [5, 6, 10], [6, 2, 10], [4, 7, 5]);
+    }
+    links.forEach(([a, b, L], i) => m.pipes.push(Object.assign(M.newPipe(i + 1, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(100, 'mm') }, friction: { model: 'roughness', eps: q(0.046, 'mm') } })));
+    const r = S.run(M.effective(m, 'base'));
+    return { r, alternating: r.ok && r.warnings.some((w) => w.text === PumpIt.i18n.t('core.solver.cycling')) };
+  });
+  check('a check valve below its closing velocity beside a reducing valve whose inlet is a dead end: the result with the warning of states that alternate, as without that valve (it stopped with a section without a pressure reference)',
+    res.every(({ r, alternating }) => r.ok && r.converged && alternating && Math.abs(r.valves[3].m) < 4),
+    res.map(({ r, alternating }) => (r.ok ? JSON.stringify(r.states) + (alternating ? ' alternating' : '') + ' ' + r.valves[3].m.toFixed(4) + ' kg/s' : r.errors[0])).join(' | '));
+}
+
+{
+  // A pass that starts from the solution of other states and does not converge is solved once more from the first guess:
+  // a sustaining valve in control, in mains of 0.5 to 2 m, passed 13 t/s backwards; its review closed it, and the
+  // solution from those flows crept on steps of 1/1024 and did not converge in 500 iterations, where the first guess
+  // converged in 12 (own review of 5c9c0b5)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const m = M.newModel();
+  m.system.fluid = fluid;
+  const J = (type, id, z, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(z, 'm') }, props));
+  J('reservoir', 1, 21, { liquidElev: q(23, 'm'), surfP: q(100, 'kPa(g)') });
+  J('reservoir', 3, 16, { liquidElev: q(18, 'm'), surfP: q(100, 'kPa(g)') });
+  J('branch', 4, 14, {}); J('branch', 5, 15, {}); J('branch', 6, 8, {});
+  J('control', 7, 23, { ctype: 'PSV', setP: q(316, 'kPa(g)'), basis: 'stagnation', alwaysControl: false, kOpen: 2, failAction: 'closed', special: 'none', char: 'none' });
+  J('pump', 8, 22, { mode: 'curve', speed: 80, nPumps: 1, state: 'on', noReverse: true, curve: { x: [0, 39, 78], y: [11, 8.8, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' } });
+  J('valve', 9, 8, { lossModel: 'Cv', Cv: 166 });
+  J('flow', 11, 17, { Q: q(12, 'm³/h'), dir: 'out' });
+  const hw = { model: 'hw', C: 120 }, smooth = { model: 'roughness', eps: q(0.046, 'mm') }, rough = { model: 'roughness', eps: q(0.26, 'mm') };
+  [[1, 6, 7, 133, 1, hw], [2, 7, 4, 190, 1, smooth], [3, 6, 3, 460, 2, rough], [4, 1, 8, 166, 1, hw], [5, 8, 4, 463, 1, smooth], [7, 3, 5, 438, 0.5, smooth], [8, 1, 9, 431, 1, rough], [9, 9, 6, 351, 1, rough], [11, 5, 11, 305, 1, smooth]]
+    .forEach(([id, a, b, L, d, friction]) => m.pipes.push(Object.assign(M.newPipe(id, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'm') }, friction })));
+  const eff = M.effective(m, 'base');
+  const r = S.run(eff), ref = S.run(eff, { states: { 7: 'closed', 8: 'run' }, exactStates: true });
+  check('a sustaining valve closed by its review after a solution of 13 t/s through it, in mains of 0.5 to 2 m: the solution converges, as from the valve closed (it did not converge in 500 iterations)',
+    r.ok && r.converged && ref.ok && ref.converged && r.states[7] === 'closed' && r.states[8] === 'run' && Object.keys(ref.pipes).every((id) => Math.abs(r.pipes[id].m - ref.pipes[id].m) < 1e-3 * Math.abs(ref.pipes[9].m)),
+    r.ok ? (r.converged ? '' : 'not converged ') + JSON.stringify(r.states) + ' P9 ' + r.pipes[9].m.toFixed(3) + ' / ' + (ref.ok ? ref.pipes[9].m.toFixed(3) : ref.errors[0]) + ' kg/s' : r.errors[0]);
+}
+
+{
+  // The trials of the search solve once more from the first guess too, with a budget of iterations of their own: a
+  // reducing valve whose inlet is a dead end, in mains of 0.5 to 2 m, took its first states in control, the dead end
+  // without a reference, and each trial crept on from the solution before it, so that the calculation stopped with
+  // "Section without a pressure reference" there. The states found are then those found from them: that valve open
+  // beside the dead end, not closed with it isolated (own review of 5c9c0b5)
+  const fluid = { kind: 'user', name: 'test liquid', rho: q(1000, 'kg/m³'), mu: q(1, 'mPa·s'), pv: q(2.339, 'kPa(a)') };
+  const m = M.newModel();
+  m.system.fluid = fluid;
+  const J = (type, id, z, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 100 * id, 0), { elevation: q(z, 'm') }, props));
+  const ctl = (ctype, set, basis, failAction) => Object.assign({ ctype, basis, alwaysControl: false, kOpen: 0.5, failAction, special: 'none', char: 'none' }, set);
+  J('reservoir', 1, 42, { liquidElev: q(44, 'm'), surfP: q(300, 'kPa(g)') });
+  for (const [id, z] of [[2, 1], [3, 28], [4, 13], [5, 30], [6, 8]]) J('branch', id, z, {});
+  J('control', 7, 18, ctl('PRV', { setP: q(407, 'kPa(g)') }, 'static', 'open'));
+  J('generic', 8, 3, { genModel: 'curve', curve: { x: [0, 10, 20, 30], y: [0, 0.05, 0.2, 0.45], xUnit: 'm³/h', yUnit: 'kgf/cm²', fit: '2' } });
+  J('control', 9, 12, ctl('PRV', { setP: q(588, 'kPa(g)') }, 'stagnation', 'closed'));
+  J('control', 10, 23, ctl('FCV', { setQ: q(28, 'm³/h') }, 'stagnation', 'open'));
+  J('flow', 11, 11, { Q: q(28, 'm³/h'), dir: 'out' });
+  J('exitvalve', 12, 11, { Pout: q(50, 'kPa(g)'), lossModel: 'Cv', Cv: 47, char: 'linear', open: 100 });
+  J('flow', 13, 21, { Q: q(0, 'm³/h'), dir: 'out' });
+  const hw = { model: 'hw', C: 120 }, smooth = { model: 'roughness', eps: q(0.046, 'mm') }, rough = { model: 'roughness', eps: q(0.26, 'mm') };
+  [[1, 4, 7, 187, 1, hw], [2, 7, 2, 143, 1, smooth], [3, 5, 8, 174, 1, smooth], [4, 8, 4, 434, 1, rough], [5, 2, 1, 259, 0.5, hw], [6, 3, 9, 275, 1, smooth], [7, 9, 4, 404, 1, smooth],
+    [8, 3, 6, 25, 2, hw], [9, 2, 10, 58, 1, rough], [10, 10, 1, 366, 1, smooth], [11, 2, 11, 199, 2, hw], [12, 5, 12, 123, 2, smooth], [13, 6, 13, 11, 2, hw]]
+    .forEach(([id, a, b, L, d, friction]) => m.pipes.push(Object.assign(M.newPipe(id, a, b), { length: q(L, 'm'), geometry: { kind: 'circular', d: q(d, 'm') }, friction })));
+  const eff = M.effective(m, 'base');
+  const r = S.run(eff), from = r.ok ? S.run(eff, { states: r.states, exactStates: true }) : null;
+  check('a reducing valve whose inlet is a dead end, in mains of 0.5 to 2 m: a solution, the valve open beside the dead end, as from its own states (it stopped with a section without a pressure reference)',
+    r.ok && r.converged && r.states[9] === 'open' && rel(r.pipes[11].m, 28 / 3.6) < 1e-9 && from.ok && from.converged && JSON.stringify(from.states) === JSON.stringify(r.states)
+      && Number.isFinite(r.pipes[13].Pout) && Object.keys(r.pipes).every((id) => Math.abs(r.pipes[id].m - from.pipes[id].m) < 1e-6),
+    r.ok ? (r.converged ? '' : 'not converged ') + JSON.stringify(r.states) + ' from them ' + (from.ok ? JSON.stringify(from.states) : from.errors[0]) + ' P13 ' + r.pipes[13].Pout : r.errors[0]);
+}
+
+// Own review of e5b265d: a pump state or mode that the form does not offer (a file edited by hand, "off") passed the
+// checklist, and the calculation stopped with "lk.Hof is not a function"; the checklist names it
+{
+  const m = PumpIt.examples.get('pump').build();
+  const pj = m.junctions.find((j) => j.type === 'pump');
+  const missing = (state, mode) => {
+    const x = JSON.parse(JSON.stringify(m)), j = x.junctions.find((y) => y.id === pj.id);
+    Object.assign(j, { state, mode });
+    const v = M.validate(M.effective(x, 'base'));
+    return { ok: v.ok, msgs: v.undef.get('j:' + pj.id) || [] };
+  };
+  const off = missing('off', pj.mode), bad = missing('on', 'speed'), fine = missing('on', pj.mode);
+  check('a pump state or mode the form does not offer is named by the checklist ("off", "speed")',
+    !off.ok && off.msgs.some((x) => /"off"/.test(x)) && !bad.ok && bad.msgs.some((x) => /"speed"/.test(x)) && fine.ok,
+    JSON.stringify([off.msgs, bad.msgs]));
+}
 
 console.log(`\n${pass} checks passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

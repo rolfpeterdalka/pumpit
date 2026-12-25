@@ -10,6 +10,9 @@
   const q = PumpIt.model.q;
   const { KGF, fmtSI } = PumpIt.solver.util;
 
+  const STATES = ['on', 'offClosed', 'offOpen'];
+  const MODES = ['curve', 'ratio', 'fixedFlow', 'controlFlow', 'controlDischarge', 'controlSuction'];
+
   function buildElement(j, lk, net) {
     const { rho, g, si, errors, warnings, Pin, Pout } = net;
     // (a control finds its own speed: an empty manual one stands at 100 % for the scale of the pressures)
@@ -225,6 +228,10 @@
     }),
 
     validate(j, miss, { fin, pos, curveOk, repeatedX, gas, gasP }) {
+      // a state or a mode the form does not offer (a file edited by hand: "off") is named here: the calculation took
+      // such a pump as running and stopped with "lk.Hof is not a function" (TODO of the own review of e5b265d)
+      if (!STATES.includes(j.state)) { miss.push(t('junctions.pump.check.state', { value: String(j.state) })); return; }
+      if (!MODES.includes(j.mode)) { miss.push(t('junctions.pump.check.mode', { value: String(j.mode) })); return; }
       if (j.state !== 'on') return;
       const need = (k) => miss.push(t('junctions.pump.check.' + k));
       // a flow given twice in one of its curves, named with its unit

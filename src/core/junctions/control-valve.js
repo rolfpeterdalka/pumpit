@@ -45,7 +45,10 @@
         if (j.alwaysControl) return;
         if (lk.ctype === 'FCV') { if (dPreq < dPopen) next[lk.jid] = j.failAction === 'closed' ? 'closed' : 'open'; }
         else if (lk.ctype === 'PRV' || lk.ctype === 'PSV') {
-          if (m < 0) next[lk.jid] = 'closed';
+          // closed by a reverse flow beyond the rounding, as fully open: a reducing valve that held a dead end at its
+          // setting closed at a flow of −10⁻¹⁷ kg/s, and the dead end was left isolated, as the ids of the model were
+          // numbered (own review of 5c9c0b5)
+          if (reverse) next[lk.jid] = 'closed';
           else if (dPreq < dPopen) next[lk.jid] = 'open';
         }
       } else if (s === 'open') {
@@ -105,7 +108,7 @@
     elementResults(j, jr, rc) {
       const vr = JS.inlineValveResult(j, jr, rc);
       // the loss of the fully open valve at the flow, against the drop it holds
-      stateAndWarnings(j, vr, rc, () => [rc.el.phiOpen(rc.m), rc.dP], vr.Cv * Math.sqrt(rc.el.lamAt ? rc.el.lamAt(rc.m) : 1));
+      stateAndWarnings(j, vr, rc, () => [rc.el.phiOpen(rc.m), rc.dP], vr.Cv * Math.sqrt(rc.el.lamAt ? rc.el.lamAt(rc.m) : 1), 1e-9 * rc.env.rho * rc.el.Ain);
       rc.valves[j.id] = vr;
     },
 
@@ -201,7 +204,7 @@
           const na = gnode(rc.el, rc.res, rc.el.a), nb = gnode(rc.el, rc.res, rc.el.b);
           // (a PDCV holds a drop of stagnation pressure, G-50: both drops on that basis)
           return [openDrop(rc.cx, rc.el, na, nb, rc.m, true), rc.dP];
-        }, vr.Cv * Math.sqrt(fac));
+        }, vr.Cv * Math.sqrt(fac), mRoundGas(rc));
         rc.valves[j.id] = vr;
       },
     },
@@ -212,7 +215,8 @@
   // cvNom: the Cv of its characteristic at the flow, the Cv found without the laminar correction of the K values (the
   // opening of the Cv found, with the correction in it, was 21.9 % where the valve needs 53 %, and an event on the opening
   // cut the flow; item 12 of the review of f1e1e59)
-  function stateAndWarnings(j, vr, rc, openLoss, cvNom = vr.Cv) {
+  // mRound: the rounding of its flow, a velocity of 1e-9 m/s in the inlet pipe (as the reviews of the states)
+  function stateAndWarnings(j, vr, rc, openLoss, cvNom = vr.Cv, mRound = 0) {
     const s = rc.st[j.id];
     vr.state = t('junctions.states.' + (s === 'control' ? 'controlling' : s === 'open' ? 'fullyOpen' : 'closed'));
     vr.ctype = j.ctype;
@@ -231,8 +235,10 @@
       if (below) rc.warn('warning', t('junctions.control.warn.belowRange', { ctype: j.ctype, id: j.id, cv: fmtSI(cv), min: fmtSI(j.CvMax / j.R) }), 'j:' + j.id);
     }
     // it gives the liquid energy when the drop along the flow is negative, Q·ΔP < 0; without flow it gives none (review
-    // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps)
-    if (s === 'control' && rc.m * rc.dP < 0) {
+    // of b26d626, item 23: the sign of ΔP alone called a reverse flow that dissipates a pump, and missed the one that pumps),
+    // nor at a flow within the rounding: a reducing valve that held a dead end at its setting, at −1.3·10⁻²⁶ kg/s, warned
+    // that it added the 1.53 kgf/cm² it took off (own review of 5c9c0b5)
+    if (s === 'control' && rc.m * rc.dP < 0 && !(Math.abs(rc.m) <= mRound)) {
       vr.state = t('junctions.states.addingPressure');
       rc.warn('critical', t('junctions.control.warn.addingPressure', { id: j.id, dp: fmtSI(Math.abs(rc.dP) / KGF) }), 'j:' + j.id);
     }
@@ -253,6 +259,12 @@
 
   // ---------- compressible mode helpers
   const gnode = (lk, sol, ix) => JS.gasNode(lk.pk, sol, ix);
+  // the rounding of the flow of a valve in its results, as its review reads it: a velocity of 1e-9 m/s in the inlet pipe, at
+  // the density of its inlet node
+  const mRoundGas = (rc) => {
+    const el = rc.el, A = el.d ? el.d.A[0] * el.d.N : NaN, na = gnode(el, rc.res, el.a), Fw = PumpIt.gas.flow;
+    return 1e-9 * Fw.rhoOf(rc.cx, na.P, Fw.tempOf(rc.cx, na)) * A;
+  };
   const machAt = JS.gasMachAt, basisP = JS.gasBasisP;
   // pressure drop the fully open valve needs for the mass flow m (Infinity when it cannot pass it)
   // (stag: the drop of stagnation pressure, from the inlet node at the Mach number of the flow in its pipe)
@@ -306,7 +318,10 @@
         if (j.alwaysControl) return;
         if (lk.ctype === 'FCV') { if (dPreq < dPopen) next[lk.jid] = j.failAction === 'closed' ? 'closed' : 'open'; }
         else if (lk.ctype === 'PRV' || lk.ctype === 'PSV') {
-          if (m < 0) next[lk.jid] = 'closed';
+          // closed by a reverse flow beyond the rounding, as fully open: a reducing valve that held a dead end at its
+          // setting closed at a flow of −10⁻¹⁷ kg/s, and the dead end was left isolated, as the ids of the model were
+          // numbered (own review of 5c9c0b5)
+          if (reverse) next[lk.jid] = 'closed';
           else if (dPreq < dPopen) next[lk.jid] = 'open';
         }
       } else if (s === 'open') {

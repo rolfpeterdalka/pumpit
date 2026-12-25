@@ -129,6 +129,8 @@ PumpIt.i18n.add('es', {
         curveTwice: 'curva de altura × caudal: el caudal {x} {unit} aparece dos veces',
         effTwice: 'curva de eficiencia: el caudal {x} {unit} aparece dos veces',
         npshrTwice: 'curva del NPSH requerido: el caudal {x} {unit} aparece dos veces',
+        state: 'estado Encendida, Apagada sin flujo o Apagada con paso libre (el archivo trae "{value}")',
+        mode: 'uno de los modos del formulario (el archivo trae "{value}")',
       },
       error: { curve: 'Bomba J{id}: {message}' },
       warn: {

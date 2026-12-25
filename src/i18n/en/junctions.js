@@ -129,6 +129,8 @@ PumpIt.i18n.add('en', {
         curveTwice: 'head × flow curve: the flow {x} {unit} is given twice',
         effTwice: 'efficiency curve: the flow {x} {unit} is given twice',
         npshrTwice: 'NPSH required curve: the flow {x} {unit} is given twice',
+        state: 'state On, Off with no flow, or Off with free flow-through (the file gives "{value}")',
+        mode: 'one of the modes of the form (the file gives "{value}")',
       },
       error: { curve: 'Pump J{id}: {message}' },
       warn: {

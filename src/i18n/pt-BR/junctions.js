@@ -130,6 +130,8 @@ PumpIt.i18n.add('pt-BR', {
         curveTwice: 'curva de altura × vazão: a vazão {x} {unit} aparece duas vezes',
         effTwice: 'curva de eficiência: a vazão {x} {unit} aparece duas vezes',
         npshrTwice: 'curva do NPSH requerido: a vazão {x} {unit} aparece duas vezes',
+        state: 'estado Ligada, Desligada sem fluxo ou Desligada com passagem livre (o arquivo traz "{value}")',
+        mode: 'um dos modos do formulário (o arquivo traz "{value}")',
       },
       error: { curve: 'Bomba J{id}: {message}' },
       warn: {
