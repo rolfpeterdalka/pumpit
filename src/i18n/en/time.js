@@ -112,7 +112,7 @@ PumpIt.i18n.add('en', {
       whatGone: 'The quantity of these data does not fit the current mode of the junction: choose another one.',
       basis: 'Values',
       bases: { absolute: 'Absolute', relative: '% of the steady value' },
-      basisHint: 'Relative values are a percentage of the value the junction has in the steady state.',
+      basisHint: 'Relative values are a percentage of the value the junction has in the steady state. A level is a percentage of the depth of liquid over the bottom elevation.',
       whatTitle: 'Change the quantity',
       whatDiscard: 'The tables of {what} hold values you typed. Another quantity starts them again at its steady value, with their times; the start, its conditions, the repetition and the interpolation stay. Undo brings them back.',
       whatOk: 'Change',

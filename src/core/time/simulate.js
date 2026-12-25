@@ -172,7 +172,7 @@
         if (!sol.ok) return { ok: false, errors: sol.errors };
         // a solution that did not converge is no state of the network: the run stops at its time, and no later step
         // takes it as its own (review of b96997b, item 5)
-        if (!sol.converged) return { ok: false, errors: [tr('core.time.notConverged', { t: fmtT(t), n: model.solution.maxIter })] };
+        if (!sol.converged) return { ok: false, errors: [tr('core.time.notConverged', { t: fmtT(t), n: model.solution.maxIter })].concat(sol.failNotes || []) };
       }
       let changed = false;
       P.tanks.forEach((T, i) => {
@@ -338,17 +338,19 @@
   // with the pressure of the vessel moved and with its temperature moved (only the pressure in an isothermal vessel): one
   // Newton per vessel, with its own derivatives, its step relaxed by relax. It has converged when the misfit of every
   // pressure and temperature is within relTol of its value, and the vessel takes the state of its balance; without
-  // convergence in maxIter iterations the run stops, as with the central method
+  // convergence in maxIter iterations, or where no step brings the misfit down, the step is taken with the forward
+  // method, and the run stops only where that step has no state either
   function implicitStep(P, st, k, tk, prev, sink) {
     const tPrev = P.timeOf(k - 1), dt = tk - tPrev;
     const from = P.vessels.map((Vs, i) => vesselState(st, i));
     const end = P.vessels.map((Vs) => TM.vessels.heatAt(Vs, tk));
     const flat = end.findIndex((e) => !(e.V > 0));
     if (flat >= 0) return { ok: false, errors: [t('core.time.vesselNoVolume', { id: P.vessels[flat].jid, t: fmtT(tk) })] };
-    // the forward prediction from the flows of the step before
+    // the forward prediction from the flows of the step before: the state the forward method takes (fw), or that of the
+    // balance of the vessel itself where it has none
+    const fw = P.vessels.map((Vs, i) => TM.vessels.after(Vs, P.gp, from[i], TM.vessels.flows(Vs, prev.sol), dt, TM.vessels.heatAt(Vs, tPrev).Q, end[i].V));
     let x = P.vessels.map((Vs, i) => {
-      const f = TM.vessels.flows(Vs, prev.sol), Q = TM.vessels.heatAt(Vs, tPrev).Q;
-      const s = TM.vessels.after(Vs, P.gp, from[i], f, dt, Q, end[i].V) || TM.vessels.afterSelf(Vs, P.gp, from[i], f, dt, Q, end[i].V);
+      const s = fw[i] || TM.vessels.afterSelf(Vs, P.gp, from[i], TM.vessels.flows(Vs, prev.sol), dt, TM.vessels.heatAt(Vs, tPrev).Q, end[i].V);
       return s ? { P: s.P, T: s.T } : { P: from[i].P, T: from[i].T };
     });
     // the solution with the vessels at the states xs, and the state each balance gives
@@ -362,6 +364,21 @@
     const keys = [];
     P.vessels.forEach((Vs, i) => { keys.push([i, 'P']); if (Vs.thermal !== 'isothermal') keys.push([i, 'T']); });
     const failed = (n) => ({ ok: false, errors: [t('core.time.implicitFailed', { t: fmtT(tk), n })] });
+    const stalled = (n) => ({ ok: false, errors: [t('core.time.implicitStalled', { t: fmtT(tk), n })] });
+    // No state that balances the step: no step of the iteration brings the misfit down, or maxIter pass. A vessel whose
+    // balance is a sliding one (it drains on one side of a pressure and fills on the other, at rest at none: two branches
+    // 0.4 kPa apart, and the run stopped at 22.5 s; own review of 5c9c0b5, TODO), or a valve whose state
+    // changes between the solutions of one iteration (a flow control valve closing and opening again, the run stopped at
+    // 12.5 to 20 s). The step is taken as the forward method takes it, from the flows of the step before, and a
+    // caution tells it; where that step has no state either, the run stops, its message telling which of the two it was
+    const forward = (fail) => {
+      if (fw.some((v) => !v)) return fail;
+      const out = solveStep(P, st, k, tk, [], prev, sink, fw.map((v) => ({ P: v.P, T: v.T })));
+      if (!out.ok) return fail;
+      fw.forEach((v, i) => setVessel(st, i, v));
+      out.forwardStep = true;
+      return out;
+    };
     const empty = (i) => ({ ok: false, errors: [t('core.time.vesselEmpty', { id: P.vessels[i].jid, t: fmtT(tk) })] });
     // A vessel without a state at its trial: no gas left at the flow its trial pressure drives out, or no energy left after
     // the work of its expansion at that pressure. Where the flow out or the work falls with the pressure, a lower trial
@@ -425,14 +442,19 @@
           const xs = x.map((v) => Object.assign({}, v));
           // a step that would take a pressure or a temperature below zero goes half way there
           keys.forEach(([i, key], n) => { xs[i][key] = Math.max(x[i][key] + lam * d[n], x[i][key] / 2); });
+          // a step far below the tolerance of the states is none (10⁻³ of it, at most 10⁻¹²): a misfit smaller by its noise
+          // took it, and two adiabatic vessels at their balance ran 10000 iterations at one state (own review of 5c9c0b5,
+          // TODO). At 10⁻³ of a tolerance of 10⁻⁵ two vessels near their balance took a step forward and their flow ran back
+          const tiny = Math.max(4 * Number.EPSILON, Math.min(1e-12, 1e-3 * P.relTol));
+          if (keys.every(([i, key]) => Math.abs(xs[i][key] - x[i][key]) <= tiny * Math.abs(x[i][key]))) break;
           const m = tryAt(xs);
           if (m.out.ok && m.s.every((v) => v) && size(misfit(m, xs), xs) < F0) next = [xs, m];
         }
       }
-      if (!next) return within(r, F, true) ? accept(r) : failed(it);
+      if (!next) return within(r, F, true) ? accept(r) : forward(stalled(it));
       [x, r] = next;
     }
-    return failed(P.maxIter);
+    return forward(failed(P.maxIter));
   }
 
   // the relief and the vent of a closed tank opening and closing, in the log
@@ -555,7 +577,11 @@
     const dt = t - t0;
     const hPrev = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
     const zPrev = P.tanks.map((T, i) => T.zb + hPrev[i]);
-    let h = P.tanks.map((T, i) => (fixed && fixed.i === i ? TM.tanks.levelOf(T, fixed.V) : TM.tanks.levelOf(T, limit(T, st.V[i] + dt * tankFlows(T, prev.sol).Qnet).V)));
+    // the forward prediction from the flows of the step before: the first end levels, and the step taken where no level
+    // balances it (below)
+    const pred = P.tanks.map((T, i) => (fixed && fixed.i === i ? { V: fixed.V, over: 0, def: 0 } : limit(T, st.V[i] + dt * tankFlows(T, prev.sol).Qnet)));
+    pred.forEach((L, i) => { L.h = TM.tanks.levelOf(P.tanks[i], L.V); });
+    let h = pred.map((L) => L.h);
     // the time the surface of tank i reaches the connection c, from its mean level with c at the surface at the end
     const splitAt = (hbar, i, c) => {
       const T = P.tanks[i], Vc = TM.tanks.volumeOf(T, c.z - T.zb);
@@ -584,7 +610,29 @@
     // connection; item 5 of the review of 3ceb0df). And the connections the liquid leaves by in the iteration before
     // count too: a withdrawal a table starts left the tank at rest at the start, and the iterations turned between the
     // connection open and shut up to the limit (item 11)
-    let sol = null;
+    let sol = null, first = null;
+    // The end level of each tank moved by the secant of its misfit (the end level its flows give, less the one tried)
+    // where the relaxed move makes no progress or passes the root, and kept between the last levels of opposite misfits
+    // (the false position, halved at the end that stays, as Illinois): near the balance of a closed tank on a short wide
+    // pipe the slope of the end level against the mean level is far below −1 (the flow of a turbulent pipe grows as the
+    // root of a difference that tends to zero, and the gas stiffens the tank), and the relaxed iteration went round two
+    // levels, 14.659 and 14.685 m, until it failed in 10000 iterations (own review of 5c9c0b5, TODO)
+    const sec = P.tanks.map(() => ({ last: null, pos: null, neg: null, side: 0 }));
+    // Those two levels within the tolerance of each other close in on the level of the step, its root or a jump of its
+    // misfit: a pump whose operating point on the rising part of its curve vanishes within the step ran at one level and
+    // was shut at the next, the levels went round them for 10000 iterations, 3 minutes, and the run stopped;
+    // the solution there stands, its end level the one its flows give. Levels that come back to those of two iterations
+    // before have no such pair: the step is taken as the forward method takes it, from the flows of the step before, and a
+    // caution tells it
+    let back2 = null, back1 = null;
+    const forward = () => {
+      if (!first) return null;
+      const s = split(first.hbar, first.out.sol, pred.map((L, i) => P.tanks[i].zb + L.h));
+      if (s) return { ok: true, split: s };
+      first.out.lims = pred;
+      first.out.forwardStep = true;
+      return first.out;
+    };
     for (let it = 1; it <= P.maxIter; it++) {
       const hbar = h.map((x, i) => (hPrev[i] + x) / 2);
       const s0 = split(hbar, sol, null);
@@ -592,17 +640,22 @@
       const out = solveStep(P, st, k, t, hbar, prev, sink);
       if (!out.ok) return out;
       sol = out.sol;
+      if (!first) first = { out, hbar };
       let conv = true;
+      const ok = [];
+      const within = (i) => ok[i];
       const lims = P.tanks.map((T, i) => {
         const Vend = st.V[i] + dt * tankFlows(T, out.sol).Qnet;
         // (the volume of the connection uncovered: the surface there, below it a deficit as below the bottom, T-11)
         const L = fixed && fixed.i === i ? (Vend < fixed.V ? { V: fixed.V, over: 0, def: fixed.V - Vend } : limit(T, Vend)) : limit(T, Vend);
         L.h = TM.tanks.levelOf(T, L.V);
         const d = Math.abs(L.h - h[i]);
-        if (!(fixed && fixed.i === i) && !(d <= P.absTol || d <= P.relTol * Math.abs(L.h))) conv = false;
+        ok[i] = d <= P.absTol || d <= P.relTol * Math.abs(L.h);
+        if (!(fixed && fixed.i === i) && !ok[i]) conv = false;
         return L;
       });
-      if (conv) {
+      // the solution of the step, its end levels those its flows give (a connection uncovered on the way first)
+      const finish = () => {
         const s = split(hbar, out.sol, lims.map((L, i) => P.tanks[i].zb + L.h));
         if (s) return { ok: true, split: s };
         // the step between: what left the tank by then is what stood above the connection. Its time was found with the
@@ -619,10 +672,37 @@
         }
         out.lims = lims;
         return out;
-      }
-      h = h.map((x, i) => (fixed && fixed.i === i ? x : x + P.relax * (lims[i].h - x)));
+      };
+      if (conv) return finish();
+      // the next end levels; a tank whose levels of opposite misfits are within the tolerance of each other has its level
+      // (closed): its root, or the jump of its misfit, lies between them
+      const hn = h.map((x, i) => {
+        if (fixed && fixed.i === i) return x;
+        const F = lims[i].h - x, c = sec[i], o = c.last;
+        c.last = { h: x, F };
+        if (F > 0) { if (c.side > 0 && c.neg) c.neg.F /= 2; c.pos = { h: x, F }; c.side = 1; }
+        else if (F < 0) { if (c.side < 0 && c.pos) c.pos.F /= 2; c.neg = { h: x, F }; c.side = -1; }
+        c.closed = false;
+        if (c.pos && c.neg) {
+          const w = Math.abs(c.pos.h - c.neg.h);
+          if (w <= P.absTol || w <= P.relTol * Math.abs(x)) { c.closed = true; return x; }
+          const y = c.pos.h - c.pos.F * (c.neg.h - c.pos.h) / (c.neg.F - c.pos.F);
+          return Number.isFinite(y) ? y : (c.pos.h + c.neg.h) / 2;
+        }
+        if (o && o.h !== x && Math.abs(F) >= Math.abs(o.F)) {
+          const sl = (F - o.F) / (x - o.h);
+          if (sl < 0) return x - F / sl;
+        }
+        return x + P.relax * F;
+      });
+      // every tank within the tolerance or closed in on its level: the solution of this iteration stands, its end levels
+      // those of its flows
+      if (P.tanks.every((T, i) => (fixed && fixed.i === i) || sec[i].closed || within(i))) return finish();
+      const same = (a, b) => a && b && a.every((x, i) => x === b[i]);
+      if (same(hn, back1) || same(hn, back2)) return forward() || { ok: false, errors: [tr('core.time.centralFailed', { t: fmtT(t), n: it })] };
+      back2 = back1; back1 = h; h = hn;
     }
-    return { ok: false, errors: [tr('core.time.centralFailed', { t: fmtT(t), n: P.maxIter })] };
+    return forward() || { ok: false, errors: [tr('core.time.centralFailed', { t: fmtT(t), n: P.maxIter })] };
   }
 
   // ---------- what each step shows, logs and records
@@ -667,12 +747,42 @@
     }
     return { states, control, check, closed: new Set([...st.closed, ...(out.sol.dry || [])]), unsup: new Set((out.sol.unsupplied || []).map((u) => u.jid)) };
   }
+  // A device whose state changes at nearly every step, four changes within six steps: the step is too long for the
+  // balance it holds, and its states take turns (a reducing valve fully open between two vessels at nearly one pressure,
+  // closed by the flow back and open again at the next step, twelve times in eight seconds; a flow control valve at the
+  // edge of its range, open and controlling by turns; own review of 5c9c0b5, TODO). A caution, once for each device, from
+  // the first of those changes
+  function swing(P, R, tk, id) {
+    const S = R.swings || (R.swings = new Map());
+    const xs = (S.get(id) || []).filter((x) => x > tk - 6 * P.dt * (1 + 1e-9));
+    xs.push(tk);
+    S.set(id, xs);
+    if (xs.length >= 4) TM.record.warnOnce(R, 'caution', 'core.time.warn.stateSwing', { id, t: fmtT(xs[0]) }, 'j:' + id);
+  }
+  // The flow of a gas vessel whose direction changes at every step, four steps in a row, with the forward method: the
+  // steps go back and forth past the balance, and each swing mixes the gas of the vessels it joins (two adiabatic vessels
+  // at 1000 and 200 kPa(a) ended at 293 and 304 K, where their balance is about 241 and 342 K; own review of e5b265d,
+  // TODO). A flow that moves less than 10⁻⁹ of the gas of the vessel in a step is none
+  function swingVessels(P, R, tk, tanks) {
+    const S = R.vswing || (R.vswing = new Map());
+    for (const x of tanks) {
+      if (!x.vessel) continue;
+      const tiny = 1e-9 * Math.abs(x.M) / P.dt;
+      const sg = x.mnet > tiny ? 1 : x.mnet < -tiny ? -1 : 0;
+      const o = S.get(x.jid) || { sg: 0, n: 0, t: tk };
+      if (sg && sg === -o.sg) o.n++;
+      else { o.n = 0; o.t = tk; }
+      o.sg = sg;
+      S.set(x.jid, o);
+      if (o.n >= 3) TM.record.warnOnce(R, 'caution', 'core.time.warn.vesselSwing', { id: x.jid, t: fmtT(o.t) }, 'j:' + x.jid);
+    }
+  }
   function logChanges(P, R, tk, was, now, model) {
     const L = (obj, kind, key, params) => TM.record.log(R, tk, obj, kind, key, params);
     if (was.states) {
       for (const [id, s] of now.states) {
         const j = model.junctions.find((x) => x.id === id);
-        if (was.states.has(id) && was.states.get(id) !== s && s !== undefined) L('j:' + id, 'event', 'core.time.log.' + timeDef(j).log + '.' + s);
+        if (was.states.has(id) && was.states.get(id) !== s && s !== undefined) { L('j:' + id, 'event', 'core.time.log.' + timeDef(j).log + '.' + s); swing(P, R, tk, id); }
       }
       for (const [id, c] of now.control) {
         const b = was.control.get(id);
@@ -681,7 +791,7 @@
       // the check valve of a pump closing and opening again (§7.4)
       for (const [id, c] of now.check) {
         const b = was.check.get(id);
-        if (b && b !== c) L('j:' + id, 'event', 'core.time.log.check.' + c);
+        if (b && b !== c) { L('j:' + id, 'event', 'core.time.log.check.' + c); swing(P, R, tk, id); }
       }
     }
     for (const pid of now.closed) if (!was.closed.has(pid)) L('p:' + pid, 'event', 'core.time.log.pipe.closed');
@@ -784,7 +894,11 @@
       // (and at tk itself, a level that stands at the threshold of a strict comparison and moves through it: it was left
       // to the next step of the clock, and a tank took 4 m³ beyond its level; item 25 of the review of f1e1e59)
       if (!(t >= tk - tol && t <= tn + tol)) return { at };
-      return { at, after, t: Math.min(Math.max(t, tk), tn) };
+      // a time within the rounding of an end of the interval is that end: a level reached at the step of the clock was
+      // logged at 6.999999999999998 s, and one just after the start of a step added a step of its own at
+      // 10.000000000000282 s (own review of 5c9c0b5, TODO)
+      const tc = Math.min(Math.max(t, tk), tn);
+      return { at, after, t: tc - tk <= tol ? tk : tn - tc <= tol ? tn : tc };
     };
     const byTank = new Map(tanks.map((x) => [x.jid, x]));
     for (const jt of P.jts) {
@@ -885,6 +999,7 @@
       const levels = P.tanks.map((T, i) => TM.tanks.levelOf(T, st.V[i]));
       let out = central ? centralStep(P, st, k, tk, prev, sink, tLast, sub ? fixedEnd : null) : implicit ? implicitStep(P, st, k, tk, prev, sink) : solveStep(P, st, kk, tk, levels, prev, sink);
       if (!out.ok) return finish({ k, t: tk, reason: 'error', errors: out.errors.concat(vesselNotes(P, st)) });
+      if (out.forwardStep) TM.record.warnOnce(R, 'caution', central ? 'core.time.warn.centralForward' : 'core.time.warn.implicitForward', { t: fmtT(tk) });
       // a connection uncovered within the interval of the central method: the step between, at that time, comes first
       if (out.split) { sub = true; tSub = out.split.t; fixedEnd = out.split; return; }
       if (k === 0 && !sub && !redo) {
@@ -925,6 +1040,7 @@
       const tanks = tankInfo(P, st, out).concat(vesselInfo(P, st, out, tk));
       const now = infoOf(P, st, out);
       logChanges(P, R, tk, info, now, out.model);
+      if (P.method === 'forward') swingVessels(P, R, tk, tanks);
       info = now;
       // the phases the step was solved with, then the events seen on it (§5.3)
       const raw = [...st.trig].map(([id, s]) => [id, Object.assign({}, s)]);

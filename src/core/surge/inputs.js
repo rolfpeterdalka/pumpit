@@ -213,7 +213,7 @@
     return Object.assign(out, {
       steady, inUse: sp && qt.stopped !== undefined ? qt.stopped : steady,
       resume: d.resume === 'current' && d.start !== 'time' ? 'current' : 'start',
-      tables: d.tables.slice(0, nT).map((tb) => TB().prepare(tb, qt, { basis: d.basis, steady, ctx })),
+      tables: d.tables.slice(0, nT).map((tb) => TB().prepare(tb, qt, { basis: d.basis, steady, ctx, zero: qt.zero ? qt.zero(j, si) : 0 })),
       conds: d.start === 'combined' ? [E().prepareNamed(eff, d.combined, ctx)] : (d.when || []).slice(0, nE).map((c) => E().prepare(c, eff, ctx)),
       o: { repeat: !!d.repeat, interp: d.interp, dataEnd: 'hold' },
     });

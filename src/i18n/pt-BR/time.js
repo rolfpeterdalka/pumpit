@@ -112,7 +112,7 @@ PumpIt.i18n.add('pt-BR', {
       whatGone: 'A grandeza destes dados não serve para o modo atual da junção: escolha outra.',
       basis: 'Valores',
       bases: { absolute: 'Absolutos', relative: '% do regime permanente' },
-      basisHint: 'Valores relativos são uma porcentagem do valor que a junção tem no regime permanente.',
+      basisHint: 'Valores relativos são uma porcentagem do valor que a junção tem no regime permanente. Um nível é uma porcentagem da profundidade do líquido acima da cota do fundo.',
       whatTitle: 'Trocar a grandeza',
       whatDiscard: 'As tabelas de {what} têm valores digitados por você. Outra grandeza as recomeça no seu valor de regime, com os mesmos tempos; o início, suas condições, a repetição e a interpolação ficam. Desfazer as traz de volta.',
       whatOk: 'Trocar',

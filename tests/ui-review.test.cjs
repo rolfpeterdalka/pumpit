@@ -682,6 +682,16 @@ console.log('\nA restore, a conversion and a change of basis keep the physics');
   ok('M4 and back to absolute: 90 and 81', abs && abs[0].v.join() === '90,81', abs && abs[0].v.join());
   const stopped = Object.assign(M.clone(j2), { speed: 0 });
   ok('M4 a steady value of zero cannot be a basis: nothing is converted', UI.timeData.rebase(stopped, qt, absolute.tables, 'relative') === null);
+  // own review of 5c9c0b5 (TODO): the level of an infinite reservoir is a share of its depth above its elevation, as the run
+  // reads a relative table (it was a share of the elevation of the surface): 103 and 102.7 m over an elevation of 100 m are
+  // 100 and 90 %, and back
+  const resv = Object.assign(M.newJunction('reservoir', 9, 0, 0), { elevation: M.q(100, 'm'), liquidElev: M.q(103, 'm') });
+  const qlev = P6.junctionTypes.get('reservoir').time.quantities(resv, {}).find((x) => x.what === 'level');
+  const levRel = UI.timeData.rebase(resv, qlev, [{ t: [0, 1], v: [103, 102.7], tUnit: 'h', vUnit: 'm' }], 'relative');
+  const levAbs = levRel && UI.timeData.rebase(resv, qlev, levRel, 'absolute');
+  ok('M4 a level of a reservoir to % of its depth above its elevation: 100 and 90, and back to 103 and 102.7 m',
+    !!levRel && levRel[0].v.map((x) => +x.toFixed(9)).join() === '100,90' && !!levAbs && levAbs[0].v.map((x) => +x.toFixed(9)).join() === '103,102.7',
+    JSON.stringify([levRel && levRel[0].v, levAbs && levAbs[0].v]));
 
   // review of ab3e0d1: the quantities of a condition follow the regime; a stored one outside it shows as '—'
   const find = (n, id) => (n.id === id ? n : n.children.reduce((o, c) => o || find(c, id), null));

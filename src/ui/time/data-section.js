@@ -67,11 +67,16 @@
   function rebase(j, qt, tables, v) {
     const ctx = fluidCtx(), cat = qt.cat === 'none' ? 'none' : qt.cat;
     const unit = unitFor(qt.cat, v);
-    let steady = NaN;
-    try { steady = qt.steady(j, (x, c) => U.toSI(x.value, x.unit, c, ctx)); } catch (e) { /* not known */ }
-    if (!Number.isFinite(steady) || steady === 0) return null;
+    // (zero: the value of 0 %, the bottom of a reservoir for its level, as tables.js reads a relative table)
+    let steady = NaN, zero = 0;
+    try {
+      const si = (x, c) => U.toSI(x.value, x.unit, c, ctx);
+      steady = qt.steady(j, si);
+      if (qt.zero) { const z = qt.zero(j, si); zero = Number.isFinite(z) ? z : 0; }
+    } catch (e) { /* not known */ }
+    if (!Number.isFinite(steady) || steady === zero) return null;
     const conv = (x, vUnit) => {
-      const y = v === 'relative' ? (U.toSI(x, vUnit, cat, ctx) / steady) * 100 : U.fromSI((x / 100) * steady, unit, cat, ctx);
+      const y = v === 'relative' ? ((U.toSI(x, vUnit, cat, ctx) - zero) / (steady - zero)) * 100 : U.fromSI(zero + (x / 100) * (steady - zero), unit, cat, ctx);
       if (!Number.isFinite(y)) throw new Error('not finite');
       // 15 digits: the binary noise goes (150 %, not 150.00000000000003), the number stays the one typed (12 digits made
       // 300 kPa(a) 299 999.9999996 Pa after a trip to relative and back, short of a limit of 300 kPa(a); item 70 of the

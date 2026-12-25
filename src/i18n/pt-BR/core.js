@@ -277,6 +277,7 @@ PumpIt.i18n.add('pt-BR', {
       temperatureNotPositive: 'Em {t} a temperatura de suprimento de J{id} pela segunda coluna da tabela, {T}, não é maior que o zero absoluto, então a simulação para ali. Revise a tabela (sua extrapolação).',
       vesselStart: 'J{id}: o primeiro passo não dá pressão nem temperatura no vaso, então o estado dele no início não é conhecido.',
       implicitFailed: 'Em {t}, o método implícito dos vasos de gás não convergiu em {n} iterações, e a simulação para aí.',
+      implicitStalled: 'Em {t}, o método implícito dos vasos de gás não encontrou um estado que equilibre o passo: depois de {n} iterações nenhuma mudança dos estados dos vasos reduziu o desequilíbrio, e o passo também não pôde ser calculado pelo método progressivo, então a simulação para aí.',
       warn: {
         firstPoint: 'J{id}: o primeiro ponto da tabela não é o valor do regime permanente, então o valor salta entre os dois primeiros passos.',
         dataEnd: 'J{id}: a tabela termina antes da simulação, e vale o último valor.',
@@ -289,8 +290,12 @@ PumpIt.i18n.add('pt-BR', {
         memory: 'As séries gravadas ocupam cerca de {mb} MB. Grave a cada N passos para usar menos memória.',
         belowBottom: 'P{pipe} se liga abaixo do fundo do tanque J{id}.',
         gasForward: 'Os vasos de gás são integrados pelo método progressivo: o método central não é usado para um gás.',
+        implicitForward: 'A partir de {t}, o método implícito dos vasos de gás não encontrou um estado que equilibre alguns passos, dentro das suas iterações ou de todo (um vaso ou uma válvula que muda entre dois estados dentro do passo não tem nenhum), e os calculou pelo método progressivo. Um passo mais curto acompanha esse equilíbrio mais de perto.',
+        centralForward: 'A partir de {t}, o método central não encontrou um nível dos tanques que equilibre alguns passos dentro das suas iterações e os calculou pelo método progressivo. Um passo mais curto, ou mais iterações, pode encontrá-lo.',
         implicitLiquid: 'Os tanques de um líquido são integrados pelo método progressivo: o método implícito é para os vasos de gás.',
         vesselVolume: 'J{id}: a tabela do vaso começa num volume diferente do volume do vaso; vale o volume da tabela.',
+        stateSwing: 'J{id} muda de estado em quase todos os passos a partir de {t}: o passo é longo demais para o equilíbrio que ele mantém, e os estados se alternam. Um passo mais curto acompanha o equilíbrio.',
+        vesselSwing: 'Vaso de gás J{id}: o fluxo dele muda de sentido em todos os passos a partir de {t}. O passo é longo demais perto do equilíbrio, e cada oscilação mistura o gás dos vasos que ele liga: um passo mais curto, ou o método implícito, acompanha o equilíbrio.',
       },
       log: {
         table: {

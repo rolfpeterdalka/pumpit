@@ -10,15 +10,17 @@
   // a table as typed → { t: [s], c: [values in the interpolation space], n, c2 (the second column in SI, when the
   // quantity takes one) }. q: the quantity the table drives (its unit category, its interpolation space, q.second for the
   // second column); basis 'relative': the values are % of the steady value (SI) of that quantity, steady2 that of the
-  // second column
-  function prepare(tt, q, { basis, steady, steady2, ctx }) {
+  // second column. zero: the value a relative 0 % stands for, where the quantity has no zero of its own (the bottom of a
+  // reservoir for its level, whose elevation stands on any datum: 90 % of a surface at 3 m fell 0.3 m, and the same
+  // reservoir 100 m higher 10.3 m; own review of 5c9c0b5, TODO)
+  function prepare(tt, q, { basis, steady, steady2, ctx, zero = 0 }) {
     const t = tt.t.map((x) => U.toSI(x, tt.tUnit, 'time'));
-    const col = (xs, unit, cat, st) => (basis === 'relative' ? xs.map((x) => (x / 100) * st) : xs.map((x) => U.toSI(x, unit, cat, ctx)));
-    const v = col(tt.v, tt.vUnit, q.cat, steady);
+    const col = (xs, unit, cat, st, z0) => (basis === 'relative' ? xs.map((x) => z0 + (x / 100) * (st - z0)) : xs.map((x) => U.toSI(x, unit, cat, ctx)));
+    const v = col(tt.v, tt.vUnit, q.cat, steady, Number.isFinite(zero) ? zero : 0);
     const c = q.space ? v.map(q.space.to) : v;
     // min and max: the domain of the quantity (an opening from 0 to 100 %), which an extrapolated value stays in
     const T = { t, c, n: t.length, space: q.space || null, min: q.min, max: q.range ? q.range[1] : undefined };
-    if (q.second && hasSecond(tt)) { T.c2 = col(tt.v2, tt.v2Unit, q.second.cat, steady2); T.min2 = q.second.min; }
+    if (q.second && hasSecond(tt)) { T.c2 = col(tt.v2, tt.v2Unit, q.second.cat, steady2, 0); T.min2 = q.second.min; }
     return T;
   }
   // a table typed with a second column of values, as long as its times

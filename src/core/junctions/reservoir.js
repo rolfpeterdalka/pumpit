@@ -38,7 +38,8 @@
       tank: true,
       quantities(j, ctx = {}) {
         const surfP = { what: 'surfP', cat: 'pressure', steady: (x, si) => si(x.surfP, 'pressure'), apply: (jc, v) => { jc.surfP = q(v, 'Pa(a)'); } };
-        const level = { what: 'level', cat: 'length', steady: (x, si) => si(x.liquidElev, 'length'), apply: (jc, v) => { jc.liquidElev = q(v, 'm'); } };
+        // (a relative table: % of the depth over the bottom, the elevation of the junction; zero in tables.js)
+        const level = { what: 'level', cat: 'length', steady: (x, si) => si(x.liquidElev, 'length'), zero: (x, si) => si(x.elevation, 'length'), apply: (jc, v) => { jc.liquidElev = q(v, 'm'); } };
         if (ctx.gas) {
           if (PumpIt.time.vessels.isFinite(j)) return [];
           return [level, Object.assign(surfP, { second: ctx.adiabatic ? PumpIt.junctionTypes.shared.gasTemperature : undefined })];
@@ -57,7 +58,7 @@
     // closed one takes the pressure of its gas
     surge: {
       quantities(j) {
-        const level = { what: 'level', cat: 'length', steady: (x, si) => si(x.liquidElev, 'length'), apply: (jc, v) => { jc.liquidElev = q(v, 'm'); } };
+        const level = { what: 'level', cat: 'length', steady: (x, si) => si(x.liquidElev, 'length'), zero: (x, si) => si(x.elevation, 'length'), apply: (jc, v) => { jc.liquidElev = q(v, 'm'); } };
         const surfP = { what: 'surfP', cat: 'pressure', steady: (x, si) => si(x.surfP, 'pressure'), apply: (jc, v) => { jc.surfP = q(v, 'Pa(a)'); } };
         const tanks = PumpIt.time.tanks;
         if (tanks.isClosed(j)) return [];

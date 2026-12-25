@@ -112,7 +112,7 @@ PumpIt.i18n.add('es', {
       whatGone: 'La magnitud de estos datos no sirve para el modo actual de la unión: elija otra.',
       basis: 'Valores',
       bases: { absolute: 'Absolutos', relative: '% del régimen permanente' },
-      basisHint: 'Los valores relativos son un porcentaje del valor que la unión tiene en el régimen permanente.',
+      basisHint: 'Los valores relativos son un porcentaje del valor que la unión tiene en el régimen permanente. Un nivel es un porcentaje de la profundidad del líquido sobre la cota del fondo.',
       whatTitle: 'Cambiar la magnitud',
       whatDiscard: 'Las tablas de {what} tienen valores que usted escribió. Otra magnitud las reinicia en su valor de régimen, con los mismos tiempos; el inicio, sus condiciones, la repetición y la interpolación se mantienen. Deshacer las recupera.',
       whatOk: 'Cambiar',

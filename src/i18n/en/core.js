@@ -278,6 +278,7 @@ PumpIt.i18n.add('en', {
       temperatureNotPositive: 'At {t} the supply temperature of J{id} from the second column of its table, {T}, is not above absolute zero, so the run stops there. Review the table (its extrapolation).',
       vesselStart: 'J{id}: the first step gives no pressure or temperature at the vessel, so its state at the start is not known.',
       implicitFailed: 'At {t} the implicit method of the gas vessels did not converge in {n} iterations, and the simulation stops there.',
+      implicitStalled: 'At {t} the implicit method of the gas vessels found no state that balances the step: after {n} iterations no change of the vessel states brought their misfit down, and the step could not be taken with the forward method either, so the simulation stops there.',
       warn: {
         firstPoint: 'J{id}: the first point of the table is not the steady value, so the value jumps between the first two steps.',
         dataEnd: 'J{id}: the table ends before the simulation does, and its last value is held.',
@@ -290,8 +291,12 @@ PumpIt.i18n.add('en', {
         memory: 'The recorded series take about {mb} MB. Record every N steps to use less memory.',
         belowBottom: 'P{pipe} connects below the bottom of tank J{id}.',
         gasForward: 'The gas vessels are integrated with the forward method: the central method is not used for a gas.',
+        implicitForward: 'From {t} on, the implicit method of the gas vessels found no state that balances some steps, within its iterations or at all (a vessel or a valve that changes between two states within the step has none), and took them with the forward method. A shorter step follows that balance more closely.',
+        centralForward: 'From {t} on, the central method found no level of the tanks that balances some steps within its iterations and took them with the forward method. A shorter step, or more iterations, may find it.',
         implicitLiquid: 'The tanks of a liquid are integrated with the forward method: the implicit method is for the gas vessels.',
         vesselVolume: 'J{id}: the table of the vessel starts at another volume than the vessel has; the volume of the table is used.',
+        stateSwing: 'J{id} changes its state at nearly every step from {t} on: the step is too long for the balance it holds, and its states take turns. A shorter step follows the balance.',
+        vesselSwing: 'Gas vessel J{id}: its flow changes direction at every step from {t} on. The step is too long near its balance, and each swing mixes the gas of the vessels it joins: a shorter step, or the implicit method, follows the balance.',
       },
       log: {
         table: {
