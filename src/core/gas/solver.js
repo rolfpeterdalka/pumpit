@@ -520,9 +520,13 @@
     // the budget counts every Newton iteration of the trials: those of the passes that failed counted none, nor those of a
     // trial whose states cut a part off in a later pass, and a search through states without a solution took two minutes
     // where its first states failed in 26 ms (own review of 5c9c0b5)
+    // The probes below, which only follow a trial that left fewer parts cut off, have a budget of their own, as the second
+    // solutions of a trial have in the incompressible mode (coldIts in src/core/solver/solver.js): a probe that converged
+    // in 1543 iterations, the first of its passes at the limit, spent the budget of the trials, and the search stopped
+    // with "Section without a pressure reference" before the one trial of its states that solved (own review of 6d47b58)
     const n0 = newtonIts;
-    let left = 40;
-    const spent = () => newtonIts - n0 > 3 * eff.solution.maxIter;
+    let left = 40, probeIts = 0;
+    const spent = () => newtonIts - n0 - probeIts > 3 * eff.solution.maxIter;
     // No states settle: the first trial whose solution converged while its states took turns or kept changing stands,
     // with its warning, as the first states would with their own, as for a liquid (src/core/solver/solver.js). A reducing
     // valve whose inlet is a dead end, beside two valves that took turns, stopped the calculation with "Section without a
@@ -534,7 +538,10 @@
     // flow control valves set above the withdrawals after them, each open alone, stopped with the four parts cut off
     // (own review of 5c9c0b5)
     const probe = (st1) => {
+      if (probeIts > 3 * eff.solution.maxIter) return null;
+      const i0 = newtonIts;
       const d = solveOnce(eff, Object.assign({}, opts, { states: st1, exactStates: true, dropUnsupplied: true, raw: true }));
+      probeIts += newtonIts - i0;
       if (!d.ok || !d.res) return null;
       if (!d.res.converged) return null;
       S.configure(d.prep, d.st);

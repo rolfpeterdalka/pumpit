@@ -2731,5 +2731,99 @@ if (PumpIt) {
     rs.every(({ dz, r }) => r.ok && r.converged && r.states[4] === 'closed' && r.pipes[2].m === 0 && Math.abs(r.junctions[3].T0 - (300 - 9.80665 * dz / cp)) < 1e-6),
     rs.map(({ r }) => (r.ok ? r.junctions[3].T0.toFixed(4) : r.errors[0])).join(' '));
 }
+// Own review of 6d47b58: the probes of the search of states have a budget of their own
+{
+  const M = PumpIt.model, q = M.q;
+  // a supply of 298 kg/h whose section leaves only by a reducing valve (it fails closed) and a sustaining valve, and a
+  // withdrawal of 146 kg/h fed through another sustaining valve: the first states cut both sections off. The probe of the
+  // trial that opens the reducing valve converged, its first pass at the limit of the iterations, and spent the budget of
+  // the search, which stopped with "Section without a pressure reference" before the trial of the second sustaining valve
+  // fully open that solves. maxIter 30: a second where 500 took half a minute
+  const run = (mode) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    m.solution.maxIter = 30;
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+    const J = (type, id, z, props) => m.junctions.push(Object.assign(M.newJunction(type, id, 0, 0), { elevation: q(z, 'm') }, props));
+    const cv = (id, z, ctype, setP, setQ, setDP, props) => J('control', id, z, Object.assign({ ctype, setP: q(setP, 'kPa(g)'), setQ: q(setQ, 'kg/h'), setDP: q(setDP, 'kPa'), alwaysControl: false }, props));
+    J('reservoir', 1, 21, { liquidElev: q(23, 'm'), surfP: q(246, 'kPa(g)') });
+    J('reservoir', 2, 21, { liquidElev: q(23, 'm'), surfP: q(241, 'kPa(g)') });
+    J('branch', 3, 14, {}); J('branch', 4, 11, {}); J('branch', 5, 30, {}); J('branch', 6, 14, {});
+    cv(7, 8, 'PRV', 371, 490, 44, { kOpen: 0.5, failAction: 'closed' });
+    J('valve', 8, 7, { lossModel: 'Kv', K: 1.84, Cv: 195, Kv: 123, CvMax: 106, open: 45 });
+    cv(9, 29, 'PRV', 482, 350, 20, { basis: 'stagnation', failAction: 'closed' });
+    cv(10, 12, 'PSV', 326, 649, 41, { basis: 'stagnation', kOpen: 2 });
+    cv(11, 25, 'PSV', 202, 632, 67, { basis: 'stagnation', kOpen: 2 });
+    cv(12, 4, 'PDCV', 326, 299, 40, { basis: 'stagnation', failAction: 'closed' });
+    J('spray', 13, 27, { sprayModel: 'K', dHole: q(13, 'mm'), nHoles: 4, Kf: q(156, 'L/min/bar½'), Pext: q(0, 'kPa(g)') });
+    J('flow', 14, 20, { Q: q(298, 'kg/h'), dir: 'in' });
+    J('flow', 15, 16, { Q: q(146, 'kg/h') });
+    const r = { model: 'roughness', eps: q(0.046, 'mm') }, rr = { model: 'roughness', eps: q(0.26, 'mm') }, hw = { model: 'hw', C: 120 };
+    for (const [id, a, b, L, D, f] of [[1, 2, 7, 124, 0.1, r], [2, 7, 1, 127, 0.1, hw], [3, 5, 8, 148, 0.1, rr], [4, 8, 2, 179, 0.1, hw],
+      [5, 4, 9, 360, 0.1, r], [6, 9, 1, 177, 0.1, rr], [7, 1, 10, 449, 0.1, r], [8, 10, 3, 47, 0.1, rr], [9, 2, 11, 476, 0.1, rr],
+      [10, 11, 6, 146, 0.1, hw], [11, 2, 1, 84, 0.08, r], [12, 4, 12, 289, 0.1, r], [13, 12, 3, 10, 0.1, r], [14, 5, 13, 467, 0.15, rr],
+      [15, 3, 14, 18, 0.08, rr], [16, 6, 15, 297, 0.08, hw]]) {
+      const p = M.newPipe(id, a, b); p.length = q(L, 'm'); p.geometry.d = q(D, 'm'); p.friction = JSON.parse(JSON.stringify(f)); m.pipes.push(p);
+    }
+    return PumpIt.solver.run(M.effective(m, 'base'));
+  };
+  const rs = ['isothermal', 'adiabatic'].map(run);
+  ok('own review of 6d47b58 a search of states whose probe spends the iterations of the search still tries its states: the reducing valve open, the second sustaining valve fully open (both models; "Section without a pressure reference" before)',
+    rs.every((r) => r.ok && r.converged && r.states[9] === 'open' && r.states[11] === 'open' && rel(r.junctions[14].m * 3600, 298) < 1e-9 && rel(r.junctions[15].m * 3600, 146) < 1e-9),
+    rs.map((r) => (r.ok ? JSON.stringify(r.states) : r.errors[0].slice(0, 80))).join(' | '));
+}
+// Own review of 6d47b58: a discharge at rest past a closed valve does not warn of an inflow
+{
+  const M = PumpIt.model, q = M.q;
+  // a supply at 300 kPa(g) → 100 m → a PRV set at 100 kPa(g) (it fails closed) → 100 m rising z → a nozzle or an exit
+  // valve to Pe: the PRV closes, and the discharge is at rest, its flow the rounding of the Newton method (−4·10⁻¹³ kg/s
+  // for the nozzle, −1.7·10⁻²¹ kg/s for the exit valve), which warned of gas coming in. Without the PRV the gas comes in
+  const run = (mode, type, Pe, z, prv) => {
+    const m = M.newModel();
+    m.system.patm = q(101.325, 'kPa(a)');
+    Object.assign(m.system, { regime: 'compressible', gasMode: mode, fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+    const J = (t, id, zz, props) => m.junctions.push(Object.assign(M.newJunction(t, id, 0, 0), { elevation: q(zz, 'm') }, props));
+    J('reservoir', 1, 0, { liquidElev: q(0, 'm'), surfP: q(300, 'kPa(g)') });
+    J(prv ? 'control' : 'branch', 2, 0, prv ? { ctype: 'PRV', setP: q(100, 'kPa(g)'), alwaysControl: false, failAction: 'closed' } : {});
+    J(type, 3, z, type === 'spray' ? { sprayModel: 'CdA', Pext: q(Pe, 'kPa(g)') } : { Pout: q(Pe, 'kPa(g)') });
+    for (const [id, a, b] of [[1, 1, 2], [2, 2, 3]]) { const pp = M.newPipe(id, a, b); pp.length = q(100, 'm'); pp.geometry.d = q(0.1, 'm'); m.pipes.push(pp); }
+    return PumpIt.solver.run(M.effective(m, 'base'));
+  };
+  const texts = [PumpIt.i18n.t('junctions.spray.warn.inflow', { id: 3 }), PumpIt.i18n.t('junctions.exitvalve.warn.inflow', { id: 3 })];
+  const warns = (r) => r.warnings.some((w) => texts.includes(w.text));
+  const rest = [['isothermal', 'spray', 222.2, 3.1], ['adiabatic', 'spray', 150, 3.1], ['adiabatic', 'spray', 171.1, 7.3], ['adiabatic', 'exitvalve', 188.8, 0], ['adiabatic', 'exitvalve', 201.3, 3.1]]
+    .map(([mode, type, Pe, z]) => run(mode, type, Pe, z, true));
+  const inflow = [['isothermal', 'spray'], ['adiabatic', 'exitvalve']].map(([mode, type]) => run(mode, type, 400, 0, false));
+  ok('own review of 6d47b58 a nozzle or an exit valve at rest past a closed reducing valve does not warn of gas coming in (its flow the rounding of the Newton method); one that takes gas in does',
+    rest.every((r) => r.ok && r.converged && r.states[2] === 'closed' && Math.abs(r.junctions[3].m) < 1e-9 && !warns(r)) && inflow.every((r) => r.ok && r.converged && r.junctions[3].m < -1e-3 && warns(r)),
+    rest.concat(inflow).map((r) => (r.ok ? r.junctions[3].m.toExponential(2) + (warns(r) ? ' warns' : '') : r.errors[0])).join(' | '));
+}
+// Own review of 6d47b58: the slopes of an adiabatic element at a small drive
+{
+  const M = PumpIt.model, q = M.q;
+  // a valve of K 1777 (laminar there: Re 206, K 33 773) between two branches, adiabatic, the drive 10⁻⁵ to 10⁻³ of
+  // 4.47 bar: the slope of its flow to the downstream pressure against central differences of the flow. The Mach number
+  // of its outlet came out of bisections to 10⁻¹⁵, absolute (5·10⁻¹¹ of itself), the loss to 4·10⁻⁶ of itself, and the
+  // slope from its differences a fortieth of what it is
+  const m = M.newModel();
+  m.system.patm = q(101.325, 'kPa(a)');
+  Object.assign(m.system, { regime: 'compressible', gasMode: 'adiabatic', fluidGas: Object.assign(M.newGasFluid(), { gas: 'custom', name: 'Air', MW: 28.9647, k: 1.4, Z: 1, mu: q(0.018, 'cP'), T: q(300, 'K') }) });
+  const J = (t, id, props) => m.junctions.push(Object.assign(M.newJunction(t, id, 0, 0), { elevation: q(0, 'm') }, props));
+  J('reservoir', 1, { liquidElev: q(0, 'm'), surfP: q(350, 'kPa(g)') }); J('branch', 2, {}); J('valve', 3, { lossModel: 'K', K: 1777 }); J('branch', 4, {});
+  J('reservoir', 5, { liquidElev: q(0, 'm'), surfP: q(340, 'kPa(g)') });
+  for (const [id, a, b] of [[1, 1, 2], [2, 2, 3], [3, 3, 4], [4, 4, 5]]) { const pp = M.newPipe(id, a, b); pp.length = q(10, 'm'); pp.geometry.d = q(0.1, 'm'); m.pipes.push(pp); }
+  const prep = PumpIt.gas.prepare(M.effective(m, 'base')), cx = prep.cx;
+  const l = prep.links.find((x) => x.kind === 'elem' && x.jid === 3 && x.mode === 'loss');
+  const flow = (Pa, Pb, der) => PumpIt.gas.linkFlow(cx, Object.assign({}, l, { cache: {} }), { P: Pa, pk: prep.nodes[l.a].pk, T0: 300 }, { P: Pb, pk: prep.nodes[l.b].pk, T0: 300 }, der);
+  // forty drives from 10⁻⁵ to 10⁻³ at two pressures (where the bisections came depends on the drive)
+  const ratios = [];
+  for (const Pa of [446931.6, 213456.7]) {
+    const h = 1e-7 * Pa;
+    for (let i = 0; i < 20; i++) { const Pb = Pa * (1 - 1e-5 * Math.pow(100, i / 19)); ratios.push(flow(Pa, Pb, true).dPb / ((flow(Pa, Pb + h, false).m - flow(Pa, Pb - h, false).m) / (2 * h))); }
+  }
+  const worst = ratios.reduce((a, x) => Math.max(a, Math.abs(x - 1)), 0);
+  ok('own review of 6d47b58 the slope of an adiabatic valve almost closed at drives of 10⁻⁵ to 10⁻³ is that of its flow (a fortieth of it before at some drives)',
+    !!l && worst < 1e-3, 'worst ' + worst.toExponential(2));
+}
 console.log(fails ? `\n${fails} failed` : '\nAll tests passed.');
 process.exit(fails ? 1 : 0);

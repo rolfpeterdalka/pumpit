@@ -92,7 +92,7 @@
   });
 
   function inflow(j, jr, rc) {
-    if (jr.m < 0) rc.warn('warning', t('junctions.spray.warn.inflow', { id: j.id }), 'j:' + j.id);
+    if (JS.inflowOf(jr, rc)) rc.warn('warning', t('junctions.spray.warn.inflow', { id: j.id }), 'j:' + j.id);
   }
 
   // the discharge coefficient of the holes: above 0 and at most 1 (the model by K factor has none). The solver refuses

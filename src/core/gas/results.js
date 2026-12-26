@@ -154,7 +154,9 @@
     };
     // refuse(text): the solution is not valid (as in the incompressible results)
     const refused = [];
-    const shared = { prep, env, cx, links, st, mOf, nodeOf, pipeOf, warn, pumps, valves, res, tolRel: eff.solution.tolRel, refuse: (text) => refused.push(text) };
+    // mTiny: the rounding of a flow that is zero, ten times the mass the Newton method leaves at a node at rest
+    // (10⁻¹² of the scale of the flows, newton.js)
+    const shared = { prep, env, cx, links, st, mOf, nodeOf, pipeOf, warn, pumps, valves, res, tolRel: eff.solution.tolRel, mTiny: 1e-11 * (meta.sc ? meta.sc.Mscale : 0), refuse: (text) => refused.push(text) };
 
     // ---- junctions
     for (const j of eff.junctions) {

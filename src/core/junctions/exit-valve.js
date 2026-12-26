@@ -60,7 +60,7 @@
       vr.Cv = JS.restCv(j, jr.m) ?? JS.flowCv(jr.m, jr.dP, rho);
       if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
       if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
-      if (jr.m < 0) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);
+      if (JS.inflowOf(jr, rc)) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);
       rc.valves[j.id] = vr;
     },
 
@@ -139,7 +139,7 @@
         }
         if (j.closed || JS.shutByOpening(j)) vr.state = t('junctions.states.closed');
         if (j.lossModel === 'opening') vr.open = j.closed ? 0 : j.open;
-        if (jr.m < 0) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);
+        if (JS.inflowOf(jr, rc)) rc.warn('warning', t('junctions.exitvalve.warn.inflow', { id: j.id }), 'j:' + j.id);
         rc.valves[j.id] = vr;
       },
     },

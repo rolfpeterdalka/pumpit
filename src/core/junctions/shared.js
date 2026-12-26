@@ -139,6 +139,17 @@
     Object.assign(lk, { mode: 'dP', value: 0, conScale: 'P', con: (m, na, nb) => na.P - lk.need(m, na, nb).P });
   }
 
+  // an inflow through a discharge (a nozzle, an exit valve) beyond the rounding of a flow that is zero: 10⁻⁹ of the flow
+  // at 0.01 m/s in its pipe, as a reverse flow in the results, and in the compressible mode ten times the mass that the
+  // Newton method leaves at a node at rest (rc.mTiny). A nozzle or an exit valve at rest past a closed valve, its flow
+  // −4·10⁻¹³ kg/s, warned of gas coming in from outside (own review of 6d47b58)
+  function inflowOf(jr, rc) {
+    let A = 0;
+    for (const p of rc.con || []) { const r = rc.pipeOf(p.id); if (r && r.A > 0) A = Math.max(A, r.A * (r.N || 1)); }
+    const rho = jr.rho > 0 ? jr.rho : rc.env && rc.env.rho > 0 ? rc.env.rho : 0;
+    return jr.m < -Math.max(1e-9 * rho * A * 0.01, rc.mTiny || 0);
+  }
+
   // flow and pressures through the discharge link of a single-node junction in the compressible mode
   function gasDischargeResults(j, jr, rc) {
     const el = rc.links.find((l) => l.kind === 'ext' && l.jid === j.id);
@@ -248,6 +259,6 @@
   PumpIt.junctionTypes.shared = {
     LOSS_FIELDS, keepsOnRetype, valveTime, gasTemperature, K_SPACE, CHARS, cvAtOpening, openingOfCv, openingCv, shutByOpening, checkCharacteristic,
     valveLoss, checkValveLoss, checkReopens, belowRange, equivalentCv, flowCv, restCv, inlineValveResult, dischargeResults, pipeEndK,
-    gasValveK, valveK: gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP,
+    gasValveK, valveK: gasValveK, gasEquivalentCv, gasExitTie, gasDischargeResults, gasNode, gasMachAt, gasBasisP, inflowOf,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -73,8 +73,12 @@
       const r = chi(M) - tau;
       if (r > 0) hi = M; else lo = M;
       let Mn = M - r / dchi(M);
+      // a Newton step within the tolerance ends the search before the bracket is tested: a step below the rounding of M
+      // left Mn equal to M, outside the open bracket, and the bisection that followed threw the root away (some thirty
+      // iterations where three do; own review of 6d47b58)
+      if (abs(Mn - M) <= 1e-15 * max(M, 1e-30)) { M = Mn; break; }
       if (!(Mn > lo && Mn < hi)) Mn = (lo + hi) / 2;
-      if (abs(Mn - M) <= 1e-15 * max(M, 1e-30) || hi - lo <= 1e-16) { M = Mn; break; }
+      if (hi - lo <= 1e-16) { M = Mn; break; }
       M = Mn;
     }
     const f = fac(cx, M);
@@ -118,8 +122,13 @@
       if (r > 0) lo = M; else hi = M;
       const d = -4 * (1 - M * M) / (k * M * M * M * (2 + (k - 1) * M * M));
       let Mn = d < 0 ? M - r / d : (lo + hi) / 2;
+      // the tolerance relative to M, a step within it ending the search before the bracket is tested (see inlet). A step
+      // equal to M sent the search to bisections that ended at a bracket of 10⁻¹⁵, absolute: a Mach number of 2·10⁻⁵ to
+      // 5·10⁻¹¹ of itself, the loss of a valve almost closed (4.5 Pa) to 4·10⁻⁶, and the slopes the Newton takes from its
+      // differences to the noise (a fortieth of the slope; own review of 6d47b58)
+      if (d < 0 && abs(Mn - M) <= 1e-15 * M) { M = Mn; break; }
       if (!(Mn > lo && Mn < hi)) Mn = (lo + hi) / 2;
-      if (abs(Mn - M) <= 1e-15 || hi - lo <= 1e-15) { M = Mn; break; }
+      if (hi - lo <= 1e-15 * hi) { M = Mn; break; }
       M = Mn;
     }
     return { P2: P1 * Gs.fannoP(g, M) / Gs.fannoP(g, M1), T2: T1 * Gs.fannoT(g, M) / Gs.fannoT(g, M1), M2: M };
