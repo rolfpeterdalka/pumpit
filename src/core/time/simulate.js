@@ -1101,7 +1101,14 @@
         stop = nextT.error || nextV.error || null;
       }
       const w = stop ? 0 : central || implicit ? tk - tLast : P.method !== 'forward' ? 0 : tn - tk;
-      wasOn = TM.record.recordTotals(R, P, w, out.sol, out.model, tanks, wasOn, tk);
+      // A step the central or the implicit method took as the forward method takes it moved its tanks and vessels with the
+      // flows of the step before: its interval counts with those flows, as the forward method counts the interval after a
+      // step. With the flows of the step itself the totals did not close: a vessel blown down with one iteration a step
+      // lost 1.1006 kg and delivered 1.0900 kg (own review of 6d47b58)
+      const back = !!out.forwardStep && w > 0 && !!prev && !!prev.tanksInfo;
+      if (back) TM.record.recordTotals(R, P, w, prev.sol, prev.model, prev.tanksInfo, wasOn, tk);
+      wasOn = TM.record.recordTotals(R, P, back ? 0 : w, out.sol, out.model, tanks, wasOn, tk);
+      out.tanksInfo = tanks;
       TM.record.recordExtremes(R, tk, out.sol, tanks);
       TM.record.recordStepWarnings(R, tk, out.sol);
       if (sub || TM.record.isRecorded(k, P.N, P.saveEvery)) {

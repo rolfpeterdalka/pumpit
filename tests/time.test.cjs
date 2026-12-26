@@ -3570,5 +3570,28 @@ const said = (r, re) => !!r && r.warnings.some((w) => re.test(w.text));
     !!r.stopped && r.stopped.t === 6 && /through P1 at the speed of sound, at most [0-9.]+ kg\/s, is less than the [0-9.]+ kg\/s drawn beyond at J2/.test(msg), msg || 'ran');
 }
 
+console.log('\nOwn review of 6d47b58: the totals of a step the central or the implicit method takes as the forward one');
+{
+  // a step the central or the implicit method cannot balance is taken as the forward method takes it, from the flows of the
+  // step before: its interval counts with those flows. With the flows of the step itself the totals did not close: the
+  // pump moved 23.392 m³ where 23.705 m³ left one tank for the other, and a vessel lost 1.1006 kg of air and delivered 1.0900 kg
+  const m = base();
+  junction(m, 'reservoir', 1, { elevation: q(0, 'm'), liquidElev: q(10, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 3) });
+  junction(m, 'reservoir', 2, { elevation: q(0, 'm'), liquidElev: q(2, 'm'), surfP: q(0, 'kPa(g)'), tank: tank(0, 20, 5) });
+  junction(m, 'pump', 3, { elevation: q(0, 'm'), mode: 'curve', speed: 100, nPumps: 1, state: 'on', curve: { x: [0, 40, 80], y: [20, 16, 0], xUnit: 'm³/h', yUnit: 'm', fit: '2' } });
+  pipe(m, 1, 1, 3, 50, 0.1, 0.02); pipe(m, 2, 3, 2, 50, 0.1, 0.02);
+  control(m, 1200, 60, 's', { method: 'central', maxIter: 1 });
+  const r = simulate(m), T = r.totals.tanks, moved = T[1].V0 - T[1].Vf;
+  check('central method taken forward: the volume pumped is the one that left the tank, and the balances close',
+    said(r, /central method found no level/) && Math.abs(r.totals.pumps[3].V - moved) <= 1e-9 * moved && Math.abs(T[1].closure) <= 1e-9 * moved && Math.abs(T[2].closure) <= 1e-9 * moved,
+    r.totals.pumps[3].V.toFixed(6) + ' m³ pumped, ' + moved.toFixed(6) + ' m³ moved');
+  const g = blowdown('isothermal', 1, 10);
+  Object.assign(g.solution.time, { method: 'implicit', maxIter: 1 });
+  const rg = simulate(g), o = rg.totals.tanks[1];
+  check('implicit method taken forward: the mass delivered is the one the vessel lost',
+    said(rg, /implicit method of the gas vessels found no state/) && Math.abs(o.closure) <= 1e-12 * o.M0 && Math.abs(o.Mout - (o.M0 - o.Mf)) <= 1e-12 * o.M0,
+    o.Mout.toFixed(6) + ' kg delivered, ' + (o.M0 - o.Mf).toFixed(6) + ' kg lost');
+}
+
 console.log(`\n${pass} checks passed, ${fail} failed`);
 if (fail) process.exitCode = 1;
